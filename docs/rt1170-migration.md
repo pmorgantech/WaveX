@@ -114,6 +114,14 @@ This supports DSP source reuse; it does not make startup, peripheral drivers,
 linker placement or binaries interchangeable. Measure the real memory/interrupt
 workload rather than assuming callback time scales exactly with clock speed.
 
+**Performance reassessment (user decision, 2026-10-13):** remeasure every retained
+Daisy performance assumption on RT1176, including Pattern publication and lazy
+edit-mirror refresh, sample locality, code/data placement, burst admission and
+IRQ/bus contention. Preserve ownership and musical-timing contracts, but reassess
+optimization choices using identified RT1176 images, worst-case callback windows
+and physical output/soak evidence. Neither Daisy cycle savings nor clock-ratio
+projections qualify the new backend.
+
 ### 7.2 Code expected to port with minimal change
 
 Because the codebase already separates HAL-touching code from DSP/logic (a discipline `AGENTS.md` already enforces), most of the *interesting* code shouldn't need a rewrite, only a recompile against new peripheral handles:

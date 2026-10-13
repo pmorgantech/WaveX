@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Callback cost of a whole-Pattern swap (bench diagnostic).
+"""Callback cost of Pattern publication (bench diagnostic).
 
 Plays one Pattern for QUIET_S seconds with no launches (baseline windows),
-then launches Pattern slots 1 and 2 alternately while playing, so every
-launch commits a whole Pattern inside the audio callback. Prints each
+then launches Pattern slots 1 and 2 alternately while playing. Compare the
+owned-pointer implementation with the historical whole-Pattern copy. Prints
+each
 5000-callback window's peak callback and its seq_commit stage.
 
 Needs the Daisy detail-profiling image (WAVEX_PROFILE_CALLBACK_DETAIL=ON,

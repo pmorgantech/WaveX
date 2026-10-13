@@ -490,16 +490,16 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 
-- **Pattern publication without a callback copy:** a whole-Pattern commit (launch, Song
-  transition, `ReplacePattern`) copies the 56 KiB pending Pattern inside the audio
-  callback: about 63,500 cycles, 13% of a 480,000-cycle Daisy block, per launch
-  ([callback log](callback-performance-log.md#2026-10-11--whole-pattern-swap-cost);
-  rerun with `scripts/bench_pattern_swap.py`). Publish the committed Pattern by pointer
-  swap (a double-buffered active Pattern) so a launch costs a pointer exchange; ordinary
-  edits keep their dirty-row and dirty-step commits. The sequencer is shared with the
-  RT1176 backend, so the saving carries over. This is a real-time design change: design
-  it first, then host tests, `seq_commit` remeasured on the detail-profiling image and
-  the HIL sequencer suite.
+- **Pattern publication qualification:** follow the
+  [light-load comparison](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)
+  with loaded measurements of owned-pointer install/launch. Include
+  edits immediately after replacement, queued-launch cancellation, outgoing edits,
+  capture/load and Song exit (which still copies once to release the Project lease).
+  Use `scripts/bench_pattern_swap.py`, the HIL sequencer suite and HV-005/HV-019;
+  a light launch screen does not close loaded timing or the one-hour soak.
+  Reassess all performance assumptions on RT1176: copy/locality costs, code/data
+  placement and IRQ/bus contention need new target measurements, not scaled Daisy
+  cycle counts or inherited optimization acceptance.
 - **ESP32 rendering on two draw units:** LVGL draws in software on one unit
   (`CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1`, no PPA, no IRAM placement). A full Voices or
   Presets grid frame takes about 118 ms, and navigation to first frame is 200-290 ms on

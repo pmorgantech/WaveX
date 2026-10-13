@@ -88,8 +88,9 @@ TEST(SequencerTransportTest, StepRowHeaderAndRecordedEditsComposeAtOneBoundary) 
     EXPECT_EQ(playing.tracks[15].steps[63].PadVelocity(5), 99);
     // The held recording's later release still patches the committed row.
     t.RecordInput(0, 65, 1, 0, 0);
-    const auto& pending = static_cast<const SequencerTransport&>(t).pattern();
-    const auto gate = pending.tracks[0].steps[0].notes[0].gate_ticks;
+    auto pending = std::make_unique<WaveX::Sequencer::Pattern>();
+    t.CopyPatternRow(*pending, 0);
+    const auto gate = pending->tracks[0].steps[0].notes[0].gate_ticks;
     RunTicks(t, 126);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].gate_ticks, gate);
 }
@@ -836,7 +837,8 @@ TEST(SequencerTransportTest, LiveRecordQuantizationDurationAndSongSafeEpochs) {
     t.RecordInput(0, 72, 1, 110, 1);  // 67.2 ticks -> step 2 + 19 ticks
     EXPECT_EQ(t.pattern().tracks[0].steps[2].micro_offset, 19);
     auto replacement = std::make_unique<WaveX::Sequencer::Pattern>();
-    t.ReplacePattern(*replacement);
+    auto* replacement_buffer = replacement.get();
+    t.ReplacePattern(replacement_buffer);
     t.RecordInput(0, 72, 1, 0, 0);
     EXPECT_EQ(t.pattern().tracks[0].steps[2].notes[0].velocity, 0);
 }
@@ -930,7 +932,8 @@ TEST(SequencerTransportTest, LiveLocksRejectInactiveWrongTrackAndStalePattern) {
     EXPECT_TRUE(t.RecordControl(control, t.PatternEpoch()));
     const auto epoch = t.PatternEpoch();
     auto replacement = std::make_unique<WaveX::Sequencer::Pattern>();
-    t.ReplacePattern(*replacement);
+    auto* replacement_buffer = replacement.get();
+    t.ReplacePattern(replacement_buffer);
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     EXPECT_FALSE(t.RecordControl(control, epoch));
     t.StopForProject();
@@ -1050,7 +1053,8 @@ TEST(SequencerTransportTest, RecordedTracksComposeWithFullEditsAndReplacement) {
     auto replacement = std::make_unique<WaveX::Sequencer::Pattern>();
     replacement->length = 4;
     replacement->tracks[0].steps[0].SetPad(1, 77);
-    t.ReplacePattern(*replacement);
+    auto* replacement_buffer = replacement.get();
+    t.ReplacePattern(replacement_buffer);
     RunTicks(t, 1);
     EXPECT_EQ(t.PlaybackPattern().length, 4);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);

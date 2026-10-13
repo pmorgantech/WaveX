@@ -74,32 +74,56 @@ class SequencerTransport {
         launch_cancelled_ = false;
         active_slot_ = 0;
         active_epoch_ = 1;
-        active_pattern_ = *pending_pattern_;
+        active_pattern_ = &active_storage_;
+        *active_pattern_ = *pending_pattern_;
+        InvalidatePendingMirror();
         pending_pattern_dirty_ = false;
         sample_rate_ = sample_rate > 0 ? sample_rate : 48000;
         block_size_ = block_size > 0 ? block_size : 48;
         scheduler_.Init(sample_rate_, block_size_);
-        scheduler_.SetPattern(&active_pattern_);
+        scheduler_.SetPattern(active_pattern_);
         scheduler_.SetTempo(static_cast<float>(tempo_bpm_));
         follower_.Init(sample_rate_, block_size_);
         follower_.SetNominalBpm(static_cast<float>(tempo_bpm_));
     }
 
-    // Direct pattern access is for pre-play test setup only. Runtime edits use
-    // ApplyPatternOp(), which marks the pending copy for the next safe swap.
+    // Direct access materializes the complete mirror for test setup only.
+    // Runtime edits/readback use bounded step/row access below.
     Pattern& pattern() {
         // Mutable setup access cannot describe its eventual write footprint.
+        for (uint8_t track = 0; track < kMaxTracks; ++track)
+            SyncPendingTrack(track);
         pending_pattern_dirty_ = true;
         return *pending_pattern_;
     }
-    const Pattern& pattern() const {
-        return song_project_ ? song_project_->patterns[active_slot_].pattern : *pending_pattern_;
+    // Callback readback/capture: one row, including unpublished edits. Never
+    // materialize the entire edit mirror just to save or display a Pattern.
+    void CopyPatternRow(Pattern& destination, uint8_t track) const {
+        const auto& header = song_project_ ? PlaybackPattern() : *pending_pattern_;
+        destination.length = header.length;
+        destination.scale = header.scale;
+        destination.swing = header.swing;
+        if (song_project_) {
+            destination.tracks[track] = header.tracks[track];
+            return;
+        }
+        const auto* valid = pending_valid_steps_[track];
+        if ((valid[0] == 0 && valid[1] == 0) ||
+            (valid[0] == UINT32_MAX && valid[1] == UINT32_MAX)) {
+            destination.tracks[track] =
+                (valid[0] ? pending_pattern_ : active_pattern_)->tracks[track];
+            destination.tracks[track].enabled = ReadTrackEnabled(track);
+            return;
+        }
+        destination.tracks[track].enabled = ReadTrackEnabled(track);
+        for (uint8_t step = 0; step < kMaxSteps; ++step)
+            destination.tracks[track].steps[step] = ReadStep(track, step);
     }
 
     // Callback playback decisions must use the committed pattern, not pending
     // editor state. Song playback borrows the foreground-frozen Project slot.
     const Pattern& PlaybackPattern() const {
-        return song_project_ ? song_project_->patterns[active_slot_].pattern : active_pattern_;
+        return song_project_ ? song_project_->patterns[active_slot_].pattern : *active_pattern_;
     }
 
     uint32_t PatternEpoch() const { return active_epoch_; }
@@ -108,17 +132,14 @@ class SequencerTransport {
     // locks, live erase) only; unlike PatternRevision it does not move when a Pattern
     // is swapped in or a Song advances. The Project's unsaved-changes digest reads it.
     uint32_t EditRevision() const { return edit_revision_; }
-    // Callback only. Persistence validates before handing this private buffer
-    // over. Stop without changing tempo, sync configuration or Track bindings.
-    void ReplacePattern(const Pattern& pattern) {
+    // Callback only. Exchange ownership of an engine-lifetime validated buffer.
+    // Return the outgoing Pattern; stop without changing session settings.
+    void ReplacePattern(Pattern*& buffer) {
         StopSong();
         scheduler_.Stop();
         follower_.OnStop();
         armed_ = midi_enabled_ = awaiting_clock_ = false;
-        *pending_pattern_ = pattern;
-        pending_pattern_dirty_ = true;
-        ++pattern_revision_;
-        AdvanceEpoch();
+        AdoptPattern(buffer);
     }
 
     // Callback-only Project boundary: stop without replacing session settings.
@@ -351,6 +372,7 @@ class SequencerTransport {
             case SEQ_OP_TRACK_MUTE:
                 if (m.track >= kMaxTracks)
                     return;
+                SyncPendingTrack(m.track);
                 pending_pattern_->tracks[m.track].enabled = m.arg_u8 != 0;
                 row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
                 break;
@@ -380,6 +402,7 @@ class SequencerTransport {
             case SEQ_OP_CLEAR_TRACK:
                 if (m.track >= kMaxTracks)
                     return;
+                SyncPendingTrack(m.track);
                 for (auto& step: pending_pattern_->tracks[m.track].steps)
                     step = Step{};
                 row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
@@ -388,7 +411,7 @@ class SequencerTransport {
                 if (!StepValid(m.track, m.step) || m.arg_s16 < 0 || m.arg_s16 >= kMaxParamLocks ||
                     (m.arg_u8 != 0 && !IsVoiceLockParameter(m.arg_u8)))
                     return;
-                const auto& locks = pending_pattern_->tracks[m.track].steps[m.step].param_locks;
+                const auto& locks = ReadStep(m.track, m.step).param_locks;
                 for (int i = 0; i < kMaxParamLocks; ++i)
                     if (m.arg_u8 != 0 && i != m.arg_s16 && locks[i].param_id == m.arg_u8)
                         return;
@@ -442,6 +465,8 @@ class SequencerTransport {
     void RecordInput(
         uint8_t source, uint8_t note, uint32_t serial, uint8_t velocity, uint16_t tracks) {
         SyncRecorderEpoch();
+        if (!song_project_ && input_mode_ && recorder_.Track() < kMaxTracks)
+            SyncPendingTrack(recorder_.Track());
         if (!song_project_ && recorder_.Input(*pending_pattern_,
                                               input_mode_,
                                               quantize_,
@@ -472,6 +497,7 @@ class SequencerTransport {
             static_cast<uint8_t>(static_cast<uint64_t>(scheduler_.PatternPositionTicks() /
                                                        StepIntervalTicks(pending_pattern_->scale)) %
                                  pending_pattern_->length);
+        SyncPendingStep(control.channel, step_index);
         auto& step = pending_pattern_->tracks[control.channel].steps[step_index];
         for (const auto& lock: step.param_locks)
             if (lock.param_id == control.parameter && lock.value == control.value)
@@ -501,16 +527,15 @@ class SequencerTransport {
         reply.read_only = SongActive();
         reply.input_mode = input_mode_;
         reply.quantize = quantize_;
-        const auto& row = pattern().tracks[request.track];
         reply.clock_source = using_midi_ ? 1 : 0;
         reply.playing = IsPlaying();
         reply.tempo_bpm_x100 = SessionSettings().tempo_bpm_x100;
         reply.record_step = recorder_.StepIndex();
         for (uint8_t i = 0; i < kNoteLanes; ++i) {
-            const auto& n = row.steps[request.first_step].notes[i];
+            const auto& n = ReadStep(request.track, request.first_step).notes[i];
             reply.notes[i] = {n.note, n.velocity, n.gate_ticks};
         }
-        const auto& step = row.steps[request.first_step];
+        const auto& step = ReadStep(request.track, request.first_step);
         reply.pad_mask = step.pad_mask;
         for (uint8_t p = 0; p < kPadCount; ++p)
             reply.pad_velocity[p] = step.PadOn(p) ? step.PadVelocity(p) : 0;
@@ -616,9 +641,10 @@ class SequencerTransport {
                                        scheduler_.BlockEndTick() - scheduler_.PositionTicks()) /
                                       interval) %
                 pending_pattern_->length);
+            SyncPendingTrack(recorder_.Track());
             if (recorder_.Erase(
                     *pending_pattern_, step, RowIsDrum(drum_tracks_, recorder_.Track()))) {
-                active_pattern_.tracks[recorder_.Track()].steps[step] =
+                active_pattern_->tracks[recorder_.Track()].steps[step] =
                     pending_pattern_->tracks[recorder_.Track()].steps[step];
                 row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
                 ++pattern_revision_;
@@ -744,16 +770,17 @@ class SequencerTransport {
         if (!Protocol::IsValidSeqPatternRequest(request))
             return;
         out.valid = 1;
-        out.length = pattern().length;
-        out.scale = static_cast<uint8_t>(pattern().scale);
-        out.swing = pattern().swing;
-        out.enabled = pattern().tracks[request.track].enabled;
+        const auto& header = song_project_ ? PlaybackPattern() : *pending_pattern_;
+        out.length = header.length;
+        out.scale = static_cast<uint8_t>(header.scale);
+        out.swing = header.swing;
+        out.enabled = ReadTrackEnabled(request.track);
         out.clock_source = using_midi_ ? Protocol::SEQ_CLOCK_MIDI : Protocol::SEQ_CLOCK_INTERNAL;
         out.input_mode = input_mode_;
         out.quantize = quantize_;
         out.tempo_bpm_x100 = static_cast<uint16_t>(tempo_bpm_ * 100.0 + 0.5);
         for (uint8_t i = 0; i < Protocol::SEQ_PAGE_STEPS; ++i) {
-            const auto& step = pattern().tracks[request.track].steps[request.first_step + i];
+            const auto& step = ReadStep(request.track, request.first_step + i);
             auto& wire = out.steps[i];
             wire.on = step.on;
             wire.velocity = step.velocity;
@@ -929,15 +956,78 @@ class SequencerTransport {
             ++active_epoch_;
     }
     void SwapWorkingPattern(Pattern*& buffer) {
-        AdvanceEpoch();
-        std::swap(pending_pattern_, buffer);
-        pending_pattern_dirty_ = true;
-        ++pattern_revision_;
+        AdoptPattern(buffer);
         active_slot_ = launch_slot_;
-        CommitPendingPattern();
+    }
+    void AdoptPattern(Pattern*& buffer) {
+        // Finish outgoing edits before returning its complete committed buffer.
+        // The scheduler may already have crossed into the incoming Pattern;
+        // do not refresh it against the outgoing data at this point.
+        if (PendingPatternDirty())
+            CommitPendingPattern(false, false);
+        CALLBACK_DETAIL_SCOPE(SeqCommit);
+        std::swap(active_pattern_, buffer);
+        InvalidatePendingMirror();
+        ClearDirtyPattern();
+        AdvanceEpoch();
+        ++pattern_revision_;
+        scheduler_.SetPattern(active_pattern_);
+    }
+    void InvalidatePendingMirror() {
+        pending_pattern_->length = active_pattern_->length;
+        pending_pattern_->scale = active_pattern_->scale;
+        pending_pattern_->swing = active_pattern_->swing;
+        pending_valid_tracks_ = 0;
+        for (auto& track: pending_valid_steps_)
+            track[0] = track[1] = 0;
+    }
+    const Step& ReadStep(uint8_t track, uint8_t step) const {
+        if (song_project_)
+            return PlaybackPattern().tracks[track].steps[step];
+        const bool valid = pending_valid_steps_[track][step / 32] & (1u << (step % 32));
+        return (valid ? pending_pattern_ : active_pattern_)->tracks[track].steps[step];
+    }
+    bool ReadTrackEnabled(uint8_t track) const {
+        if (song_project_)
+            return PlaybackPattern().tracks[track].enabled;
+        return ((pending_valid_tracks_ & (1u << track)) ? pending_pattern_ : active_pattern_)
+            ->tracks[track]
+            .enabled;
+    }
+    void SyncPendingStep(uint8_t track, uint8_t step) {
+        auto& valid = pending_valid_steps_[track][step / 32];
+        const uint32_t bit = 1u << (step % 32);
+        if (!(valid & bit)) {
+            pending_pattern_->tracks[track].steps[step] =
+                active_pattern_->tracks[track].steps[step];
+            valid |= bit;
+        }
+    }
+    void SyncPendingTrack(uint8_t track) {
+        if (!(pending_valid_tracks_ & (1u << track))) {
+            pending_pattern_->tracks[track].enabled = active_pattern_->tracks[track].enabled;
+            pending_valid_tracks_ |= static_cast<uint16_t>(1u << track);
+        }
+        auto* valid = pending_valid_steps_[track];
+        if (valid[0] == 0 && valid[1] == 0) {
+            std::copy_n(active_pattern_->tracks[track].steps,
+                        kMaxSteps,
+                        pending_pattern_->tracks[track].steps);
+            valid[0] = valid[1] = UINT32_MAX;
+            return;
+        }
+        for (uint8_t half = 0; half < 2; ++half) {
+            uint32_t stale = ~pending_valid_steps_[track][half];
+            while (stale) {
+                const auto bit = static_cast<uint8_t>(__builtin_ctz(stale));
+                SyncPendingStep(track, static_cast<uint8_t>(half * 32 + bit));
+                stale &= stale - 1;
+            }
+        }
     }
 
     Step& EditStep(uint8_t track, uint8_t step) {
+        SyncPendingStep(track, step);
         step_dirty_tracks_ |= static_cast<uint16_t>(1u << track);
         step_dirty_steps_[track][step / 32] |= 1u << (step % 32);
         return pending_pattern_->tracks[track].steps[step];
@@ -956,19 +1046,20 @@ class SequencerTransport {
             for (auto& half: track)
                 half = 0;
     }
-    void CommitPendingPattern(bool reset_schedule = true) {
+    void CommitPendingPattern(bool reset_schedule = true, bool refresh_schedule = true) {
         CALLBACK_DETAIL_SCOPE(SeqCommit);
         if (pending_pattern_dirty_) {
-            active_pattern_ = *pending_pattern_;
+            std::swap(active_pattern_, pending_pattern_);
+            InvalidatePendingMirror();
         } else {
             if (header_dirty_) {
-                active_pattern_.length = pending_pattern_->length;
-                active_pattern_.scale = pending_pattern_->scale;
-                active_pattern_.swing = pending_pattern_->swing;
+                active_pattern_->length = pending_pattern_->length;
+                active_pattern_->scale = pending_pattern_->scale;
+                active_pattern_->swing = pending_pattern_->swing;
             }
             for (uint8_t track = 0; track < kMaxTracks; ++track) {
                 if (row_dirty_tracks_ & (1u << track)) {
-                    active_pattern_.tracks[track] = pending_pattern_->tracks[track];
+                    active_pattern_->tracks[track] = pending_pattern_->tracks[track];
                     continue;  // a whole row subsumes both step and lock edits
                 }
                 if (!(step_dirty_tracks_ & (1u << track)) && !lock_dirty_)
@@ -978,7 +1069,7 @@ class SequencerTransport {
                     while (mask) {
                         const auto bit = static_cast<uint8_t>(__builtin_ctz(mask));
                         const auto step = static_cast<uint8_t>(half * 32 + bit);
-                        auto& destination = active_pattern_.tracks[track].steps[step];
+                        auto& destination = active_pattern_->tracks[track].steps[step];
                         const auto& source = pending_pattern_->tracks[track].steps[step];
                         if (step_dirty_steps_[track][half] & (1u << bit))
                             destination = source;
@@ -993,9 +1084,9 @@ class SequencerTransport {
         // Publication remains after Process's shared step boundary. Global
         // timing edits refresh all rows; ordinary edits refresh touched rows.
         // Play/Continue still reset scheduling, without copying unchanged data.
-        if (reset_schedule || pending_pattern_dirty_ || header_dirty_)
-            scheduler_.SetPattern(&active_pattern_, !reset_schedule);
-        else if (row_dirty_tracks_ || step_dirty_tracks_)
+        if (refresh_schedule && (reset_schedule || pending_pattern_dirty_ || header_dirty_))
+            scheduler_.SetPattern(active_pattern_, !reset_schedule);
+        else if (refresh_schedule && (row_dirty_tracks_ || step_dirty_tracks_))
             scheduler_.RefreshTracks(static_cast<uint16_t>(row_dirty_tracks_ | step_dirty_tracks_));
         ClearDirtyPattern();
     }
@@ -1017,7 +1108,12 @@ class SequencerTransport {
     Pattern** launch_buffer_ = nullptr;
     uint8_t launch_slot_ = 0, active_slot_ = 0;
     bool launch_cancelled_ = false;
-    Pattern active_pattern_;
+    Pattern active_storage_;
+    Pattern* active_pattern_ = &active_storage_;
+    // Scratch validity is independent of dirty edits. A full publication makes
+    // every mirror row stale; untouched reads borrow the committed buffer.
+    uint16_t pending_valid_tracks_ = 0;
+    uint32_t pending_valid_steps_[kMaxTracks][2]{};
     bool pending_pattern_dirty_ = false;
     bool header_dirty_ = false;
     uint16_t row_dirty_tracks_ = 0, step_dirty_tracks_ = 0;

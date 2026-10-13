@@ -229,6 +229,98 @@ TEST(PatternExchangeTest, ScopedEditsRejectOutgoingEpochIncludingReturnToSameSlo
     EXPECT_NE(after.epoch, before.epoch);
     edit.epoch = after.epoch;
     EXPECT_TRUE(transport.ApplySlotEdit(edit));
-    transport.ReplacePattern(Pattern{});
+    Pattern replacement;
+    auto* replacement_buffer = &replacement;
+    transport.ReplacePattern(replacement_buffer);
     EXPECT_FALSE(transport.ApplySlotEdit(edit));
+}
+
+TEST(PatternExchangeTest, LaunchAndInstallAdoptExactBuffersAndRetireCompleteOutgoingEdits) {
+    SequencerTransport transport;
+    transport.Init(48000, 48);
+    PatternExchange exchange;
+    TriggerEvent events[32];
+    for (uint8_t generation = 1; generation <= 8; ++generation) {
+        auto* incoming = &exchange.foreground();
+        *incoming = Pattern{};
+        incoming->length = generation;
+        incoming->tracks[15].steps[63].SetPad(15, generation);
+        const auto* outgoing = &transport.PlaybackPattern();
+        transport.ApplyPatternOp({SEQ_OP_SET_PAD, 2, 33, 5, uint16_t(90 + generation), 0});
+        transport.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK, 2, 33, PARAM_PAN, 12345, 0});
+        transport.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 3, 0, 0, 0, 0});
+        transport.ApplyPatternOp({SEQ_OP_PATTERN_SWING, 0, 0, 65, 0, 0});
+        ASSERT_TRUE(generation % 2 ? exchange.Launch(generation) : exchange.Install(generation));
+        exchange.Process(transport);
+        EXPECT_EQ(&transport.PlaybackPattern(), incoming);
+        EXPECT_EQ(&exchange.foreground(), outgoing);
+        EXPECT_EQ(exchange.foreground().tracks[2].steps[33].PadVelocity(5), 90 + generation);
+        EXPECT_EQ(exchange.foreground().tracks[2].steps[33].param_locks[0].value, 12345);
+        EXPECT_FALSE(exchange.foreground().tracks[3].enabled);
+        EXPECT_EQ(exchange.foreground().swing, 65);
+        exchange.Retire();
+        // Foreground may immediately overwrite retired storage. Neither playback
+        // nor stale edit-mirror reads may retain an alias to that Pattern.
+        exchange.foreground() = Pattern{};
+        EXPECT_EQ(transport.PlaybackPattern().length, generation);
+        EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[63].PadVelocity(15), generation);
+        transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 0, 2, 101, 0});
+        transport.Tick(events, 32);
+        EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[0].PadVelocity(2), 101);
+        EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[63].PadVelocity(15), generation);
+    }
+}
+
+TEST(PatternExchangeTest, CaptureAndPageReadbackMergeStaleMirrorWithUnpublishedEdits) {
+    SequencerTransport transport;
+    transport.Init(48000, 48);
+    PatternExchange exchange;
+    auto& incoming = exchange.foreground();
+    incoming.length = 64;
+    incoming.tracks[15].enabled = false;
+    incoming.tracks[15].steps[63].SetPad(15, 127);
+    incoming.tracks[15].steps[63].notes[3] = {72, 95, 333};
+    incoming.tracks[15].steps[63].param_locks[0] = {PARAM_PAN, 4567};
+    ASSERT_TRUE(exchange.Install());
+    exchange.Process(transport);
+    exchange.Retire();
+    transport.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 32, 2, 88, 0});
+    transport.ApplyPatternOp({SEQ_OP_PATTERN_SWING, 0, 0, 70, 0, 0});
+    EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[32].pad_mask, 0);
+    ASSERT_TRUE(exchange.Capture());
+    for (uint8_t row = 0; row < kMaxTracks; ++row)
+        exchange.Process(transport);
+    ASSERT_EQ(exchange.state(), PatternExchange::State::Captured);
+    const auto& captured = exchange.foreground();
+    EXPECT_EQ(captured.length, 64);
+    EXPECT_EQ(captured.swing, 70);
+    EXPECT_FALSE(captured.tracks[15].enabled);
+    EXPECT_EQ(captured.tracks[15].steps[32].PadVelocity(2), 88);
+    EXPECT_EQ(captured.tracks[15].steps[63].PadVelocity(15), 127);
+    EXPECT_EQ(captured.tracks[15].steps[63].notes[3].gate_ticks, 333);
+    EXPECT_EQ(captured.tracks[15].steps[63].param_locks[0].value, 4567);
+    SeqPatternRequestMessage request;
+    request.request_id = 1;
+    request.track = 15;
+    request.first_step = 48;
+    SeqPatternSyncMessage page;
+    transport.BuildPatternPage(request, page);
+    EXPECT_TRUE(page.valid);
+    EXPECT_FALSE(page.enabled);
+    EXPECT_EQ(page.swing, 70);
+    EXPECT_EQ(page.steps[15].pad_mask, 1u << 15);
+    request.first_step = 63;
+    SeqNotesMessage notes;
+    transport.BuildNotes(request, notes);
+    EXPECT_EQ(notes.notes[3].gate_ticks, 333);
+    EXPECT_EQ(notes.pad_velocity[15], 127);
+    // A later row edit must refresh only stale steps, retaining the earlier
+    // pending step edit as well as untouched hidden content.
+    transport.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 15, 0, 1, 0, 0});
+    TriggerEvent events[32];
+    transport.Tick(events, 32);
+    EXPECT_TRUE(transport.PlaybackPattern().tracks[15].enabled);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[32].PadVelocity(2), 88);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[63].notes[3].gate_ticks, 333);
 }

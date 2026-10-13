@@ -7,7 +7,7 @@ namespace Sequencer {
 // One exchange-owned buffer at a time: foreground fills an install or reads a
 // completed capture; the callback owns it only between request and completion.
 // Capture copies one row per block and retries if any intervening edit occurs.
-// Launch swaps this buffer with the transport working buffer. Both objects and
+// Install/launch swap this buffer with the transport committed buffer. Both objects and
 // their original storage must have engine lifetime; neither may be moved.
 class PatternExchange {
    public:
@@ -133,7 +133,7 @@ class PatternExchange {
             return true;
         }
         if (s == State::Install) {
-            transport.ReplacePattern(*buffer_);
+            transport.ReplacePattern(buffer_);
             if (slot_ != 0xff)
                 transport.SetPatternSlot(slot_);
             if (install_settings_) {
@@ -155,15 +155,11 @@ class PatternExchange {
             if (!allow_capture)
                 return false;
             const auto revision = transport.PatternRevision();
-            const auto& source = static_cast<const SequencerTransport&>(transport).pattern();
             if (!rows_ || revision != revision_) {
                 rows_ = 0;
                 revision_ = revision;
-                buffer_->length = source.length;
-                buffer_->scale = source.scale;
-                buffer_->swing = source.swing;
             }
-            buffer_->tracks[rows_] = source.tracks[rows_];
+            transport.CopyPatternRow(*buffer_, rows_);
             if (++rows_ == kMaxTracks) {
                 settings_ = transport.SessionSettings();
                 state_.store(State::Captured, std::memory_order_release);

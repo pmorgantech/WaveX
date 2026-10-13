@@ -9297,3 +9297,68 @@ added to whatever else that block renders. This screen ran a light load (no voic
 held) and closes no capacity gate; a launch landing on a block near the recorded
 melodic peaks (77.2% eight-note, 94.6% 32-note) would add the same amount. Both boards
 were restored to normal images afterwards.
+
+## 2026-10-13 — Owned-pointer Pattern publication
+
+Launch and install exchange the existing engine-lifetime Pattern buffers. A
+lazy edit mirror refreshes only the step or row needed by an edit; capture and
+page readback merge pending edits with committed storage. The scheduler still
+refreshes its timing state during publication, so the measured scope is more
+than the pointer exchange alone. Song sections already borrow Project pointers;
+Song exit retains one full copy to release that lease, removing its former
+second publication copy. See [ownership details](features/sequencer.md#4-edits-and-protocol).
+
+The same `scripts/bench_pattern_swap.py` workload ran on both images: 30 seconds
+playing, then 40 alternating slot launches, all 40 confirmed in each run. Both
+used 480 MHz, 48 kHz, 48-frame blocks, QSPI `-O2`, UART and callback detail
+profiling. No voices were held. Each run supplied five quiet and 18 launch
+windows, with 115,000 inner callback samples total and zero >=70% or over-budget
+samples. Detail stages describe the **peak block in each window**, not every
+individual launch.
+
+The baseline predates foreground SD/save diagnostics added before `b1c65639`;
+that range contains no callback or sequencer runtime changes. This is a matched
+workload comparison of identified binaries, not an identical-layout microbenchmark.
+
+| Image | Launch-window peak callback maximum | `seq_commit` range in commit-bearing peak blocks | Median `seq_commit` |
+| --- | ---: | ---: | ---: |
+| Whole-copy baseline | 94,907 cycles (19.7723%) | 59,996–65,284 cycles, 16 windows | 63,057 cycles |
+| Owned-pointer candidate | 35,765 cycles (7.4510%) | 7,825–8,644 cycles, 17 windows | 8,208 cycles |
+
+The median observed commit cost fell by **54,849 cycles (87.0%)**. The remaining
+launch windows selected a peak block with no commit. Quiet-window peaks ranged
+from 25,845–33,372 baseline and 23,760–27,958 candidate cycles. These are short,
+light-load measurements; do not extrapolate a fixed saving to a loaded callback
+or claim the capacity gate passed.
+
+Binary SHA-256 identities:
+
+- Whole-copy detail image (`1cd8805c`, same image as the October 11 screen):
+  `71810561120797e0c3b3bfb48c4d35d6bdc338e8ac3d817c3fc1496ce330f01f`.
+- Candidate detail image (working tree atop `b1c65639`):
+  `b72b529db693f0e3082f95042036987eec144cb4238fc37dbe237334e39a3607`.
+- Candidate normal image used for subsequent HIL:
+  `a6c19edd89f07315b9ea2db78649514ab9a538c55b8a29afd59379fe8a682bf4`.
+- Unchanged frontend:
+  `583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+
+An initial candidate setup exposed a foreground race: capture could complete
+between the Project allocation check and its consumer's state read, producing
+`SEQ_SLOT_NO_MEMORY` without an allocation attempt. The fix defers consumption
+when the pump observed capture still in flight. The successful candidate above
+includes it. A separate stale `.bin` attempt was stopped and excluded; the
+default build refreshes ELF/HEX, and the flash target regenerates BIN.
+
+Evidence is under `logs/pattern-pointer-20261013/`: `{baseline,candidate}-bench.log`,
+`{baseline,candidate}-daisy.log`, image hashes, build/flash logs and the preserved
+`capture-race-attempt.log`. Host ownership/readback/Song tests and sanitizer
+checks passed (78 sequencer tests and 22 storage tests). The normal candidate
+then passed all eight selected grid, Track, solo and Pattern-file HIL tests in
+104.13 seconds (`hil.{log,xml}`); it remains installed. These checks are separate
+from physical output acceptance. Remaining work is
+[HV-005d](hardware-validation.md#hv-005--phase-2-timing-and-soak-gate): first-edit row
+refresh, the single Song-exit copy and launches under full MIDI/SD contention,
+physical listening/release timing and the one-hour mixed-channel soak. Preserve
+the earlier 85.3713%/86.5040% findings and later deadline breaches. Reassess all
+placement, locality and callback assumptions on identified RT1176 images;
+Daisy savings do not qualify that target.

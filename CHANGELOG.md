@@ -257,6 +257,15 @@ versioning and release process.
 
 ### Changed
 
+- Pattern install and launch now exchange owned buffers instead of copying a
+  complete 56 KiB Pattern into playback storage. A lazy edit mirror preserves
+  step/row publication, outgoing edits, cancellation and coherent capture without
+  another Pattern allocation. First-Project capture waits for an observed
+  completion before allocation and consumption, avoiding a false no-memory race.
+  Song exit retains one copy before releasing the
+  Project lease. RT1176 performance assumptions require fresh target measurements;
+  Daisy timing and physical acceptance are recorded separately.
+
 - The repaired-card develop baseline is green: fresh-boot full HIL completed
   with 168 passed, 3 skipped, 1 deselected and zero failures/errors in 32:48.
   Successful-test cleanup left no HIL files or malformed directory entries.

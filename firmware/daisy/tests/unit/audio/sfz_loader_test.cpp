@@ -2856,7 +2856,17 @@ TEST_F(SfzLoaderTest, ProjectPatternMemoryRefusalReturnsExchangeAndKeepsWorkingD
     wxsamp_t occupied{};
     ASSERT_TRUE(memory_.alloc(stats.largest_free_bytes, &occupied));
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5200, SEQ_SLOT_COPY, 127, "Copy")));
-    RunProject(session, exchange, transport);
+    for (uint8_t row = 0; row < WaveX::Sequencer::kMaxTracks; ++row) {
+        session.Pump();
+        EXPECT_TRUE(session.Busy());
+        EXPECT_EQ(session.Current(), nullptr);
+        EXPECT_EQ(session.Patterns().Status().error, SEQ_SLOT_OK);
+        EXPECT_EQ(exchange.state(), WaveX::Sequencer::PatternExchange::State::Capture);
+        exchange.Process(transport);
+    }
+    // Allocation failure may be reported only after the callback releases its
+    // capture, never while that ownership is still in flight.
+    session.Pump();
     EXPECT_EQ(session.Patterns().Status().error, SEQ_SLOT_NO_MEMORY);
     EXPECT_EQ(session.Current(), nullptr);
     EXPECT_EQ(exchange.state(), WaveX::Sequencer::PatternExchange::State::Idle);

@@ -79,6 +79,23 @@ TEST_F(SongPlaybackTest, PlaybackRowsFollowSongSectionsInsteadOfWorkingPattern) 
     EXPECT_FALSE(transport.SongActive());
     EXPECT_EQ(transport.PlaybackPattern().tracks[1].steps[0].velocity, 92);
 }
+TEST_F(SongPlaybackTest, ReleasedProjectStorageCannotChangeWorkingPatternOrLaterEdits) {
+    project->patterns[1].pattern.tracks[15].steps[63].SetPad(15, 117);
+    Start(false, 1);
+    exchange.StopSong();
+    std::vector<TriggerEvent> events;
+    Block(events);
+    ASSERT_EQ(exchange.state(), PatternExchange::State::SongEnded);
+    EXPECT_NE(&transport.PlaybackPattern(), &project->patterns[1].pattern);
+    exchange.Retire();
+    project->patterns[1].pattern = Pattern{};
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 0, 2, 88, 0});
+    transport.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 15, 0, 0, 0, 0});
+    Block(events);
+    EXPECT_FALSE(transport.PlaybackPattern().tracks[15].enabled);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[0].PadVelocity(2), 88);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[63].PadVelocity(15), 117);
+}
 TEST_F(SongPlaybackTest, LoopSeekAndPatternEditsHaveExplicitLifetimes) {
     Start(true, 1);
     std::vector<TriggerEvent> events;

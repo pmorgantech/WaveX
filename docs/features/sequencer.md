@@ -140,28 +140,52 @@ Daisy, not inferred from the frontend metadata cache.
 
 ## 4. Edits and protocol
 
-`SequencerTransport` keeps pending and active pattern copies. Commands change
-the pending copy; it is committed while stopped or after a processed step
-boundary. The callback is the sole runtime writer of both copies.
+`SequencerTransport` owns a complete committed Pattern and a lazily refreshed
+edit mirror. The callback is their sole runtime writer. Playback and the
+scheduler borrow the committed pointer. A separate `PatternExchange` buffer
+belongs to the foreground only before a request or after its release/acquire
+completion; all three backing allocations have engine lifetime and never move.
 
-Publication follows the changed data: ordinary step edits copy their touched
-steps; Track changes and note recording copy dirty rows; length/scale/swing
-copy only the header fields and reschedule all rows. Motion recording retains
-its lock-only copies. A row subsumes its step/lock edits, and a full replacement
-subsumes all dirty ranges. Replacements, launches and returning from a Song
-still copy a complete Pattern at their existing ownership boundary. The
-mutable setup-only `pattern()` accessor marks a full copy; persistence uses
-const access. Invalid editor operations do not advance the snapshot revision.
+A launch first commits any outgoing edits, then exchanges the committed pointer
+with the incoming exchange buffer. The foreground receives a complete outgoing
+Pattern, including edits accepted while the launch was queued. Install/load uses
+the same ownership exchange after stopping. Neither path copies a whole Pattern.
+A cancelled queued launch returns the untouched incoming buffer. Epoch changes
+still reject commands addressed to the old Pattern.
 
-Play/Continue retain restart/seek semantics while avoiding a full copy when no
-Pattern data changed. The callback drains at most 32 queued commands because
-its sole producer is the interrupted foreground; order and Stop responsiveness
-are preserved. One Song-stop transition can return its frozen Project lease,
-copying the Song Pattern into pending and active storage; later stops in that
-drain see no active Song. Page/note readback is
-coalesced and the Pattern exchange processes one owned request per callback.
-This bounds work structurally; complete full-queue/MIDI/SD DWT and physical
-output acceptance still belong to HV-005/HV-019.
+After replacement the edit mirror is stale. Its header is refreshed immediately;
+fixed validity masks make an untouched step read from committed storage. The
+first step edit copies only that step into the mirror; Track changes and note
+recording refresh only their affected row, preserving previously edited steps.
+At the existing stopped/step boundary, dirty steps, rows, header fields or motion
+locks copy back to committed storage. A row subsumes step/lock edits. Page/note
+readback and one-row-per-callback capture merge committed and pending data without
+materializing the entire mirror. The mutable `pattern()` accessor materializes a
+complete mirror for tests only; runtime code must use edits and row readback.
+
+Song playback continues to borrow immutable Project Patterns directly. On Song
+exit, one full copy into callback-owned storage is still necessary before the
+foreground regains its Project lease; publication swaps the committed/edit
+pointers and does not make a second copy. Ordinary Song section transitions
+already change the scheduler's borrowed pointer. Play/Continue retain their
+restart/seek and retrigger behavior. Invalid edits do not advance revisions.
+
+The callback drains at most 32 queued commands because its sole producer is the
+interrupted foreground; order and Stop responsiveness are preserved. Page/note
+readback is coalesced and the Pattern exchange processes one owned request per
+callback. The mirror adds validity metadata, not another Pattern allocation or
+background resynchronization pass. Complete full-queue/MIDI/SD DWT and physical
+output acceptance remain in HV-005/HV-019.
+
+The foreground Project pump observes capture completion before both allocation
+and consumption. If the callback still owns capture at that observation, it
+defers the consumer to the next pump; completion between two state reads cannot
+skip first-Project allocation and produce a false no-memory result.
+
+The ownership model is portable to RT1176; the performance conclusions are not.
+Reassess copy costs, cache locality, code/data placement, interrupt contention and
+callback headroom on identified RT1176 images and workloads. Daisy cycle counts
+and accepted optimizations are baselines for comparison, not RT1176 acceptance.
 
 Use the existing transport, pattern-op, playhead and MIDI messages in
 [inter-mcu-protocol.md](inter-mcu-protocol.md).

@@ -1405,6 +1405,36 @@ and [performance acceptance policy](performance_monitoring.md).
 - [ ] **005c — Matched comparison:** capture the requested before/after stereo
   renderer comparison with equivalent workload/build conditions and image
   attribution in the callback performance log.
+- [ ] **005d — Pattern pointer publication (2026-10-13):** use identified normal
+  and detail-profiling images. Run `scripts/bench_pattern_swap.py`, then the HIL
+  sequencer grid/Track and Pattern-file suites. Exercise queued launches with
+  outgoing edits and Stop cancellation; immediately edit hidden steps/locks and
+  record notes after each replacement, capture/save/reload, and exit a Song.
+  Require exact readback, unchanged sample-offset triggers and release behavior,
+  no buffer corruption after foreground reuse, and reduced launch `seq_commit`
+  cost against the recorded whole-copy baseline. Measure first-edit row refresh
+  and the remaining single Song-exit copy under full MIDI/SD load. Complete
+  physical output/listening and the one-hour mixed-channel gate separately.
+  RT1176 must repeat these measurements; Daisy results do not qualify that target.
+
+**2026-10-13 — 005d partial / PASS:** the identified detail images and matched
+light-load workload in the [callback log](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)
+confirmed 40/40 launches on each image. Median commit cost in recorded peak
+blocks fell from 63,057 to 8,208 cycles; launch-window peak callback maximum fell
+from 19.7723% to 7.4510%. Both runs supplied 115,000 inner callback samples with
+zero >=70% or over-budget samples. Normal candidate Daisy SHA-256
+`a6c19edd89f07315b9ea2db78649514ab9a538c55b8a29afd59379fe8a682bf4`
+and unchanged frontend
+`583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`
+passed all eight selected grid, Track, solo and Pattern-file HIL tests in
+104.13 seconds. These include hidden-step persistence and save/load with
+streamed audition. Evidence: `logs/pattern-pointer-20261013/hil.{log,xml}` and
+the callback-log artifacts. The normal image remains installed. The initial HIL
+invocation ran before USB re-enumeration and skipped all eight; it is preserved
+as `hil-before-usb-ready.{log,xml}` and is not counted as validation. Host and
+sanitizer checks separately passed 78 transport/exchange/Song tests and 22
+Project/Pattern/Song storage tests. First-edit and Song-exit timing under full
+MIDI/SD load, physical output/listening and the one-hour gate remain unrun.
 
 **2026-09-20 — 005b partial / REVIEW:** The full channel-budget workload ran
 for 3,667.23 seconds with all five stereo/Mono mixes, live transitions and 61

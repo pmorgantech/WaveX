@@ -418,8 +418,15 @@ void ProjectSession::Pump() {
     PumpScene();
     if ((++dirty_tick_ & 0xff) == 0)
         RefreshDirty();
+    const auto exchange_state = exchange_.state();
+    // Capture can finish in the IRQ between the allocation check and the
+    // consumer's state read. Defer both until this pump observes completion;
+    // otherwise a successful capture can be reported as NO_MEMORY before we
+    // have tried to allocate the first Project.
+    if (exchange_state == Exchange::State::Capture && (songs_.Busy() || patterns_.Busy()))
+        return;
     if (songs_.Busy()) {
-        if (!current_ && exchange_.state() == Exchange::State::Captured) {
+        if (!current_ && exchange_state == Exchange::State::Captured) {
             void* bytes = nullptr;
             if (Allocate(sizeof(Project), current_mem_, &bytes))
                 current_ = new (bytes) Project();
@@ -430,7 +437,7 @@ void ProjectSession::Pump() {
     if (patterns_.Busy()) {
         // Wait for ownership return before allocating or reporting allocation
         // failure; never retire a callback-owned capture buffer.
-        if (!current_ && exchange_.state() == Exchange::State::Captured) {
+        if (!current_ && exchange_state == Exchange::State::Captured) {
             void* bytes = nullptr;
             if (Allocate(sizeof(Project), current_mem_, &bytes))
                 current_ = new (bytes) Project();
