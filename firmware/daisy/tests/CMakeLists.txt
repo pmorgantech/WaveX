@@ -93,6 +93,7 @@ include_directories(
 
 # Test the same portable sine kernel/table used by the device.
 add_library(wavex_lfo_math_host OBJECT
+    ../libs/libDaisy/Drivers/CMSIS-DSP/Source/InterpolationFunctions/arm_linear_interp_q31.c
     ../libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_dot_prod_f32.c
     ../libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_scale_f32.c
     ../libs/libDaisy/Drivers/CMSIS-DSP/Source/StatisticsFunctions/arm_absmax_no_idx_f32.c
@@ -120,6 +121,7 @@ wavex_rom_waveform_source(WAVEX_ROM_WAVEFORM_SOURCE)
 # Test library with WaveX source files (excluding hardware-dependent code)
 # Only include components that can be tested without full hardware dependencies
 add_library(wavex_test_lib STATIC
+    ../src/audio/modulation_exp.cpp
     # Storage filesystem browsing (uses FatFS mock)
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/fs_browse.cpp
     # FatFS mock implementation

@@ -1332,6 +1332,13 @@ the already recorded ten-minute captures do not satisfy the one-hour gate.
 
 ## HV-005 — Phase 2 timing and soak gate
 
+**2026-10-13 fixture correction:** the default full-channel benchmark wrote pad
+triggers for keyboard Voices. The earlier loaded Pattern/Beads runs on this date
+measured live/arp-driven audio, edits, publication and storage, but not the
+claimed sequencer retrigger pressure. Their numbers remain valid for that
+narrower scope. The corrected fixture uses note lanes and requires fresh loaded
+qualification; see the [correction and evidence](callback-performance-log.md#fixture-correction-and-sequencer-driven-qualification).
+
 - [ ] **005-stop — Stop without row readiness:** On identified paired images,
   start a Pattern, delay/drop row readbacks and change Track/step windows.
   Press Stop in Grid and Locks while the rows remain unreadable. Repeat with
@@ -1397,7 +1404,7 @@ and [performance acceptance policy](performance_monitoring.md).
 - [ ] **005a — Timing:** capture the four-Track sequencer's sample-offset timing
   and edit boundaries on hardware; compare measured results to the canonical
   sequencer gate and retain traces.
-- [ ] **005b — Capacity/soak:** run the full channel-budget workload with
+- [x] **005b — Capacity/soak:** run the full channel-budget workload with
   streaming audition, modulation and Pattern save/load for one hour. Record
   worst-case callback headroom, underruns, queue drops and file errors. Require
   zero underruns and the performance guide's acceptance decision; retain the
@@ -1416,6 +1423,88 @@ and [performance acceptance policy](performance_monitoring.md).
   and the remaining single Song-exit copy under full MIDI/SD load. Complete
   physical output/listening and the one-hour mixed-channel gate separately.
   RT1176 must repeat these measurements; Daisy results do not qualify that target.
+- [ ] **005e — Beads-inspired DSP qualification (2026-10-13):** compare identified
+  baseline and candidate QSPI `-O2` images under the same eight-Mono loaded
+  workload, then run the complete mixed-channel one-hour workload. Include
+  moving modulation, locks, MIDI bursts, arp, streamed audition, recording and
+  Pattern publication/first edits; exercise Song exit separately. Require no
+  missing profiling windows, zero stream underruns/drops and the performance
+  guide's acceptance decision. Run modulation/renderer host and sanitizer
+  regressions, selected two-board sequencing/modulation/playback HIL, and
+  independent output continuity. Keep numerical accuracy, listening and physical
+  MIDI/IRQ latency as distinct checks. Retain rejected trials and historical
+  pressure findings. Repeat placement, numerical and timing qualification on
+  RT1176 rather than scaling Daisy results.
+
+**2026-10-13 — 005b corrected-fixture PASS / 005e partial:** the retained
+q31-table-only profiling image
+`9a75f0d60cafcce085527bf57199f9b71a498f14c490974638ff4ea84048690b`
+with unchanged frontend
+`583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`
+completes 3,669.881 seconds across all five stereo/Mono mixes and repeated
+transitions, with 61 successful Pattern save/load cycles. Mean callback cost
+is 126,007 cycles, peak 236,106 cycles / 49.1888% (**COMFORTABLE**). All 734
+inner windows / 3,670,000 callbacks are present, with zero >=70% samples,
+missing reports or overruns; sampled stream underruns
+and console drops remain zero. The initial 960,000-frame internal recording
+has zero errors and zero clips. The corrected fixed-Mono MIDI/arp/publication
+screen separately measures 143,720 mean cycles and a 61.3996% peak (**STAY**),
+with 625,000 complete inner samples, zero thresholds/gaps, 61 launches and ten
+file cycles. Mean cost improves 0.95–0.97% against controls; no sustained peak
+gain is established. The extra Mono-reader specialization is not retained.
+
+This closes 005b only for the identified shared-PCM recipe. Independent output
+continuity, listening, physical MIDI/IRQ timing, distinct working sets and
+historical high-pressure cases remain separate. Full Phase 2 capacity is not
+accepted. See the [full comparison and limits](callback-performance-log.md#retained-table-only-comparison)
+and [soak evidence](callback-performance-log.md#corrected-fixture-one-hour-mixed-channel-soak).
+Raw soak: `logs/stereo-0-ladder-20261013-231252.{json,log}`; commands, hashes and
+summaries: `logs/beads-dsp-20261013/`.
+
+**2026-10-13 — 005d/e loaded Song exit: capacity FAIL / functional PASS:**
+The retained profiling candidate above reaches **439,891 cycles / 91.6440%**
+in 90.394 seconds; the unchanged baseline
+`5a348d228fd40499fd9952b5960a51ba4bc1469b30df49af7ec316be5d31f4cf`
+reaches **441,886 cycles / 92.0596%** in 90.634 seconds. Both have detail OFF,
+five confirmed exits, one file cycle, 56 MIDI bursts, zero sampled stream
+underruns/drops and no missing reports. Candidate/baseline inner counts are
+90,000/95,000, each with five >=70%, five >=80%, three >=90% and zero overruns.
+The normal-firmware risk predates the table change. The candidate recording
+has three clips; baseline has zero. Neither this short screen nor the passing
+mixed-channel soak closes Song-exit capacity or listening acceptance.
+
+Detail traces attribute 167,462–173,487 cycles to the remaining Song-exit owned
+copy in selected peak blocks. First-edit row-refresh totals reach 13,644 cycles
+in the separate Pattern screen. The normal retained image
+`39e0a7aac4e39949c98cb480d40112aa50ecb8c342da974428c0de5a66bda238`
+passes all **36 selected two-board HIL tests** in 628.56 seconds (zero skips),
+covering sequencing, Pattern files, modulation, stereo/Mono admission,
+oscillators and sample editing. Host verification separately passes 1,187
+Daisy tests and 204 focused sanitizer tests; all six firmware variants build.
+
+Evidence: [Song confirmation](callback-performance-log.md#loaded-pattern-and-song-attribution),
+`logs/stereo-0-ladder-20261014-{001536,001745,003231,003537}.{json,log}` and
+`logs/beads-dsp-20261013/hil.{log,xml}`. The required follow-up is a prepared
+owned Song-exit handoff with unchanged Project lifetime/edit semantics, then
+renewed detail-OFF timing and physical output qualification. HV-005d/e remain
+open; RT1176 must repeat the ownership, placement and timing qualification.
+
+**2026-10-13 — 005d/e independent output check: selected captures PASS:**
+Output-probe image
+`dd077c1373d34d70ee4906768be508b2e0857fa61aaf3229d15dedc7c9bae9a9`
+with the unchanged frontend above passes a 15-second idle control and separate
+90-second SSL physical captures during loaded Pattern and Song workloads.
+Input 2 carries the known final-output probe. All captures contain the exact
+requested frames, zero ALSA errors and zero clipped ADC samples. At the existing
+0.82 correlation threshold, there are no suspect events or bad coarse windows;
+minimum fine correlations are 0.849667, 0.837182 and 0.838701 respectively.
+The initial input-1 identification failure is preserved; input 2 passed on that
+same capture and on a fresh idle control. See the
+[physical evidence and limits](callback-performance-log.md#retained-image-physical-output-continuity).
+These short probe captures do not qualify rendered-audio quality, the known
+eight-frame analyzer blind spot, physical MIDI/IRQ timing or Song-exit capacity.
+HV-005d/e remain open. Normal image `39e0a7aa…` was restored and both boards
+confirmed ready after the checks.
 
 **2026-10-13 — 005d partial / PASS:** the identified detail images and matched
 light-load workload in the [callback log](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)

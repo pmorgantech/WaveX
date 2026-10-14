@@ -444,6 +444,7 @@ class VoiceManager {
         next_age_ = 0;
         track_bindings_.fill(1);
         note_pitch_.Init();
+        InitModulationExpTable();
         SetTempo(120);
         live_pitch_scales_.fill(1.0f);
         live_pan_offsets_.fill(0.0f);

@@ -802,6 +802,13 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
    invalidate the owned admission-group cache. See the
    [accepted optimization notes](callback-optimization-notes.md) for the measured
    bundle, memory budget and open hardware validation.
+9. **Modulation octave table (as built):** five voice-owned exponent/value
+   caches share a 4,100-byte q31 table in CPU-only D2 foreground data. Explicit
+   initialization precedes audio startup; callbacks only read it. CMSIS linear
+   interpolation returns the multiplier to the existing float DSP path. It is
+   neither a PCM cache nor a DMA buffer. See the
+   [modulation contract](features/param-locks-and-modulation.md) and
+   [measured trials](callback-performance-log.md#2026-10-13--beads-inspired-modulation-and-playback-trials).
 
 ### 7.2 ESP32-P4
 

@@ -491,14 +491,27 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 
+- **Loaded Song-exit capacity:** replace the remaining callback bulk copy with
+  a prepared owned handoff, preserving immediate Pattern edits and the Project
+  lease/retirement contract. The corrected loaded exit screen exceeds 90% of
+  the block budget on both the retained DSP candidate and unchanged baseline;
+  see [Song attribution and confirmation](callback-performance-log.md#loaded-pattern-and-song-attribution)
+  and HV-005d/e. Model ownership before changing the handoff, then compare
+  detail-OFF tails, threshold counts and physical output under MIDI/SD pressure.
+  The shared-PCM mix soak does not qualify this exit path.
 - **Pattern publication qualification:** follow the
   [light-load comparison](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)
   and [matched eight-Mono loaded comparison](callback-performance-log.md#2026-10-13--matched-loaded-pattern-publication-comparison)
-  with isolated first-edit/Song-exit costs and the complete mixed-channel soak. Include
+  with a matched whole-copy/pointer run on the corrected keyboard-note fixture
+  and isolated first-edit/Song-exit costs. The earlier default benchmark used
+  silent pad triggers on keyboard Voices; its loaded timing covers live/arp audio,
+  not sequencer retrigger pressure. Include
   edits immediately after replacement, queued-launch cancellation, outgoing edits,
   capture/load and Song exit (which still copies once to release the Project lease).
   Use `scripts/bench_pattern_swap.py`, the HIL sequencer suite and HV-005/HV-019;
-  a light launch screen does not close loaded timing or the one-hour soak.
+  a light launch screen does not close loaded timing or physical acceptance.
+  Extend the corrected shared-PCM soak to distinct working sets and retain
+  the historical higher-pressure cases.
   Retain the baseline repeat's single recording clip for level/listening checks;
   callback timing success does not establish clean output.
   Reassess all performance assumptions on RT1176: copy/locality costs, code/data
@@ -538,14 +551,14 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   Do not move unmeasured transitive callees with a retained math wrapper/kernel.
   A persistent bootloader-SRAM alternative requires an image below 480 KiB,
   D1/D2/D3 headroom, matched streaming/voice soak and flash/boot/DWT evidence.
-- **Exponential preparation:** measure the remaining moving-exponent cost before
-  adding a shared one-octave `2^x` table beyond the existing libm implementation.
-  Keep table and code-placement trials separate. A WaveX table must use the
-  existing CMSIS interpolation kernel, explicit startup initialization,
-  finite/range handling and exact unity; measure numerical/pitch error and DWT
-  cost before adoption. Isolate cutoff/pitch lock mapping cost and image-layout
-  effects before retrying a cache or introducing foreground-prepared Pattern
-  data; keep callback Pattern ownership and lookup memory explicit. Sine LFOs, fades and integer note ratios are already tabulated.
+- **DSP preparation qualification — HV-005e:** extend the
+  [Beads-inspired octave-table and common-reader trials](callback-performance-log.md#2026-10-13--beads-inspired-modulation-and-playback-trials)
+  to the remaining physical timing/listening and distinct working-set checks.
+  Keep image-layout effects separate from algorithm cost and retain historical
+  high-pressure findings. Isolate cutoff/pitch lock mapping cost before retrying
+  a cache or introducing foreground-prepared Pattern data; keep callback Pattern
+  ownership and lookup memory explicit. Sine LFOs, fades and integer note ratios
+  are already tabulated. Repeat all placement and performance assumptions on RT1176.
   Filter tuning above 12 kHz and saturation tables need independent
   response/stability/listening checks.
 - **Callback measurement:** use matched profiling images with observed threshold

@@ -20,6 +20,7 @@
 #include "memory_sections.h"
 #include "spi_protocol/protocol.h"
 
+#include "modulation_exp.hpp"
 #include "profiling/callback_detail.hpp"
 #include <cmath>
 #include <cstdint>
@@ -149,14 +150,15 @@ struct ModSources {
 // VoiceInstance-owned memoization of the exponential destination mappings.
 // Keys are the final base-2 exponents, so changed routes/curves need no
 // separate invalidation and identical sums produce identical sound.
-// libm exp2 uses its existing table for changing inputs; no per-voice LUT is needed.
+// Changing inputs use the shared immutable octave table.
 struct ModScaleCache {
     float exponent[5] = {};
     float value[5] = {1, 1, 1, 1, 1};
     float Scale(uint8_t index, float power) {
         if (power != exponent[index]) {
+            CALLBACK_DETAIL_SCOPE(ModExp);
             exponent[index] = power;
-            value[index] = power != 0.f ? std::exp2(power) : 1.f;
+            value[index] = power != 0.f ? ModulationExp2(power) : 1.f;
         }
         return value[index];
     }
@@ -289,7 +291,7 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
 
     ModDestinations out;
     const auto scale = [cache](uint8_t index, float power) {
-        return cache ? cache->Scale(index, power) : (power != 0.f ? std::exp2(power) : 1.f);
+        return cache ? cache->Scale(index, power) : (power != 0.f ? ModulationExp2(power) : 1.f);
     };
     // Exponential in octaves: modulation of a frequency has to be
     // multiplicative or the same depth means something different at 200 Hz

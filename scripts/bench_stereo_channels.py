@@ -303,6 +303,12 @@ def main():
     )
     parser.add_argument("--seconds", type=float, default=605)
     parser.add_argument(
+        "--song-exit-seconds",
+        type=float,
+        default=0,
+        help="Periodically enter a looping Song, then exit through Play",
+    )
+    parser.add_argument(
         "--pattern-launch-seconds",
         type=float,
         default=0,
@@ -409,8 +415,16 @@ def main():
         parser.error("--seconds must be positive")
     if args.pattern_launch_seconds < 0:
         parser.error("--pattern-launch-seconds must be nonnegative")
+    if args.song_exit_seconds < 0:
+        parser.error("--song-exit-seconds must be nonnegative")
+    if args.song_exit_seconds and args.cycle_mixes:
+        parser.error("Song exits require a fixed channel mix")
+    if args.song_exit_seconds and args.pattern_launch_seconds:
+        parser.error("Measure Song exits separately from Pattern launches")
     if args.pattern_launch_seconds and args.cycle_mixes:
         parser.error("Pattern launches require a fixed channel mix")
+    if args.arpeggiator and args.cycle_mixes:
+        parser.error("Arp releases vary voice counts; use a fixed-mix arp run")
     if args.render_under_load is not None and args.seconds <= 90:
         parser.error("--render-under-load needs more than 90 seconds")
     if args.mix_seconds <= 0:
@@ -439,6 +453,7 @@ def main():
     d, e = Daisy(), Esp32()
     d.peer = e  # Resident edits require the current backend boot nonce.
     offset = None
+    benchmark_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     data = {
         "source_commit": args.commit,
         "prepare_eii": args.prepare_eii,
@@ -448,6 +463,7 @@ def main():
         "record_source": args.record_source,
         "arpeggiator": args.arpeggiator,
         "image_sha256": hashlib.sha256(args.image.read_bytes()).hexdigest(),
+        "benchmark_sha256": benchmark_hash,
         "stereo": args.stereo,
         "mono": mono,
         "voices": voices,
@@ -465,6 +481,8 @@ def main():
         "live_lock_recording": args.live_lock_recording,
         "mono_keys": args.mono_keys,
         "melodic": args.melodic,
+        "sequence_lanes": 4 if args.melodic else 1,
+        "sequence_gate_ticks": 96,
         "mix_interval_seconds": args.mix_seconds if args.cycle_mixes else None,
         "topology": args.topology,
         "seconds_requested": args.seconds,
@@ -473,6 +491,8 @@ def main():
         "file_cycles": [],
         "pattern_launch_seconds": args.pattern_launch_seconds,
         "pattern_launches": [],
+        "song_exit_seconds": args.song_exit_seconds,
+        "song_exits": [],
         "mixes": [],
         "scenario": (
             f"{active_tracks} active Tracks, {args.layers} layers per note; "
@@ -481,7 +501,8 @@ def main():
             "two sine LFOs (20 Hz base); "
             f"pitch-follow {'on' if args.lfo_pitch_follow else 'off'}; "
             "eight routes per Instrument; "
-            "four locks per enabled step; sequencer; looped SD audition; "
+            "four locks per enabled step; keyboard note-lane sequencer; "
+            "looped SD audition; "
             "live filter edits; pattern save/load every 60 seconds"
         ),
     }
@@ -499,8 +520,8 @@ def main():
             0,
         )
 
-    def pattern_op(op, track=0, step=0, value8=0, value16=0):
-        send(d, 0x51, "<BBBBHh", op, track, step, value8, value16, 0)
+    def pattern_op(op, track=0, step=0, value8=0, value16=0, value_s16=0):
+        send(d, 0x51, "<BBBBHh", op, track, step, value8, value16, value_s16)
 
     def persist():
         if offset is not None:
@@ -660,9 +681,12 @@ def main():
             for step in range(16):
                 enabled = int(track < active_tracks and step % 2 == 0)
                 pattern_op(0, track, step, enabled, 100)
-                if not args.melodic:
-                    # SET_PAD: pad 1 at velocity 100.
-                    pattern_op(11, track, step, 0, 100)
+                # Sample-bound Tracks own keyboard Voices. Pad triggers do not
+                # play them: use note lane 0, or all four lanes for the chord
+                # workload. Overlapping gates keep the channel budget full
+                # between retriggers without injected live notes.
+                lane_note = 60 | (100 << 8) if enabled else 60
+                pattern_op(14, track, step, 0, lane_note, 96)
                 if args.melodic and enabled:
                     for lane, note in enumerate((60, 64, 67, 72)):
                         send(
@@ -691,6 +715,15 @@ def main():
             e.page("NAME", "Loaded swap")
             e.softkey("Copy active")
             e.wait_state(slot=2, slotready=1, slotused=1, sloterror=0)
+        if args.song_exit_seconds:
+            e.open_mode("Sequence", "Songs")
+            e.wait_state(songready=1, songplaying=0)
+            e.page("NAME", "Loaded Song exit")
+            e.softkey("Create")
+            e.wait_state(songready=1, songlength=1, sk4="Play_here")
+            if e.state().get("sk5") == "Loop:_off":
+                e.softkey("Loop: off")
+            e.wait_state(sk5="Loop:_on")
         send(d, 0x4B, "<H", sid)
         transport(True)
         e.open_mode("Sequence", "Steps")
@@ -743,6 +776,7 @@ def main():
         )
         tick, next_file, next_report = 0, 60.0, 0.0
         next_launch = args.pattern_launch_seconds
+        next_song_exit = args.song_exit_seconds
         launch_slot = 2
         next_mix = args.mix_seconds
         stereo = args.stereo
@@ -762,6 +796,35 @@ def main():
         )
         while time.monotonic() - start < args.seconds:
             elapsed = time.monotonic() - start
+            if args.song_exit_seconds and elapsed >= next_song_exit:
+                # Song structural setup is already complete. Enter the frozen
+                # Project view, then return to the working Pattern through the
+                # normal Play command, which performs the remaining owned copy.
+                transport(False)
+                e.open_mode("Sequence", "Songs")
+                e.wait_state(songready=1, songplaying=0)
+                e.softkey("Play here")
+                playing = e.wait_state(songplaying=1)
+                d.wait_state(voices=voices, streaming=1)
+                # Inject a real MIDI fan-out immediately before exit when the
+                # workload requests it; this is not physical MIDI latency.
+                if args.midi_bursts:
+                    d.midi_note(1, 60, 100)
+                    data["midi_bursts"] += 1
+                transport(True)
+                stopped = e.wait_state(songplaying=0, songready=1)
+                pattern_op(8, 0, 63, 2, 50000)
+                pattern_op(4, 0, value8=1)
+                data["song_exits"].append(
+                    {
+                        "elapsed": time.monotonic() - start,
+                        "playing": playing,
+                        "stopped": stopped,
+                    }
+                )
+                next_song_exit += args.song_exit_seconds
+                e.open_mode("Sequence", "Steps")
+                e.wait_state(seqready=1, seqplaying=1)
             if args.pattern_launch_seconds and elapsed >= next_launch:
                 e.open_mode("Sequence", "Patterns")
                 e.page("SLOT", launch_slot)

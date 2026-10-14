@@ -310,6 +310,15 @@ clients or log rotation during a run. Restore normal firmware afterward.
 These runs do not establish matched before/after performance, analog quality,
 physical input timing or the complete Phase 2 gate.
 
+The imported sample binds keyboard Voices, so the default fixture writes note
+lane 0 with overlapping 96-tick gates; `--melodic` selects four-note chords.
+The JSON records lane count, gate length and benchmark-script SHA-256. Older
+default fixtures wrote silent pad triggers: live/arp activity could fill the
+voice count while sequencer retrigger pressure was absent. Do not mix those
+results with the corrected workload. `--cycle-mixes` keeps the channel budget
+continuously filled and excludes arp releases; test arp and injected MIDI bursts
+in separate fixed-mix runs.
+
 Add `--pattern-launch-seconds 10` to a fixed-mix run to alternate two copies of
 the workload Pattern while playing, then immediately edit a hidden step and
 its row. The JSON records each confirmed launch. This option cannot be combined
@@ -319,6 +328,14 @@ eight-Mono workload, use `--stereo 0 --seconds 620 --extended-modulation
 --arpeggiator --record-source 3 --pattern-launch-seconds 10`. The recording lasts
 20 seconds; file save/load runs every minute. Read the recorded durations and
 counts rather than assuming every stressor runs continuously.
+
+For the remaining Song-exit copy, replace `--pattern-launch-seconds 10` with
+`--song-exit-seconds 15`. The harness creates a looping Song while stopped,
+enters it during the workload, exits through normal Play and immediately edits
+the working Pattern. `song_exits` retains confirmed before/after states. Song
+exit is a separate fixed-mix scenario; it cannot be combined with Pattern
+launches or mix cycling. Detail images expose `song_exit` and `seq_mirror`
+stage costs but do not qualify callback capacity.
 
 The harness uses the current Voice slot/id contract and backend session nonce.
 It verifies loop bounds, fades, crossfade and channel selection before timing.

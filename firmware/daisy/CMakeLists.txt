@@ -106,6 +106,7 @@ set(FIRMWARE_SOURCES
     src/comm/log_stdio.cpp
     src/comm/daisy_filesystem.cpp
     src/audio/audio_engine.cpp
+    src/audio/modulation_exp.cpp
     src/audio/note_event_queue.hpp
     src/audio/sample_load_info.hpp
     src/audio/sfz_import.hpp
@@ -492,6 +493,7 @@ endif()
 # Compile the vendored CMSIS kernels used by LFOs and foreground sample rendering,
 # plus the sine kernel's 513-entry table, with the target toolchain.
 add_library(wavex_lfo_math OBJECT
+    libs/libDaisy/Drivers/CMSIS-DSP/Source/InterpolationFunctions/arm_linear_interp_q31.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_dot_prod_f32.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_scale_f32.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/StatisticsFunctions/arm_absmax_no_idx_f32.c

@@ -2680,7 +2680,7 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                 p.loop = block % 5 != 0;
                 p.loop_start = 7;
                 p.loop_end = 197;
-                p.loop_crossfade_ms = 1;
+                p.loop_crossfade_ms = static_cast<uint8_t>((block / 3) % 2);
                 p.fade_in_ms = 1;
                 p.fade_out_ms = 1;
                 p.pitch_ratio_mul = 1.037f;

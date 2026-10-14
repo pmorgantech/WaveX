@@ -160,6 +160,12 @@ callback-counted, while outer profiler windows are foreground-timed; neither is
 automatically aligned to the start of a benchmark. Preserve this distinction
 when comparing captures near workload transitions.
 
+The foreground drains completed inner-budget and detail mailboxes on each main
+loop pass, independently of the five-second outer report timer. Polling both
+only at that timer could lose a report when the two schedules drifted apart.
+Window IDs still expose genuine skipped publications or dropped log records;
+do not infer missing counts even with the independent drain.
+
 Use the host parser for a short diagnostic capture:
 
 ```bash
@@ -267,7 +273,7 @@ do not imply there were no handoffs elsewhere in that window.
 `seq_schedule` isolates `SequencerScheduler::Process` inside the transport tick;
 `seq_exchange` isolates the Pattern-exchange service; `seq_publish` counts only
 actual playhead construction/publication. All three nest inside `seq_tick`.
-`seq_commit` times the actual pending-Pattern commit, including copy and
+`seq_commit` times the actual pending-Pattern commit, including publication and
 rescheduling, inside transport Tick when it occurs there. Forced commits from
 commands nest under their caller instead. The remaining `seq_tick` exclusive
 time includes transport bookkeeping and boundary cleanup.
@@ -283,6 +289,16 @@ nests inside `modulation`, leaving envelope/LFO/source preparation in the
 parent's exclusive time. Scope calls count render voices/slices or matrix
 evaluations, not musical events. These nested elapsed times still include IRQ
 overlap; they cannot separate memory stalls from instruction cost.
+
+`mod_exp` nests inside `mod_matrix` only when a voice-owned exponent key changes;
+it includes the cache update and exact-zero shortcut, so its call count is not
+necessarily the number of library exponential calls. `seq_mirror` measures a
+requested edit-row synchronization, including already-current rows. `song_exit`
+measures the remaining owned Pattern copy and scheduler handoff only when a Song
+is active. Like the other detail stages, these describe the selected peak block
+of each window, not every edit or exit in the run. They compile out with detail
+OFF. Use `scripts/bench_stereo_channels.py --song-exit-seconds 15` for repeated
+loaded Song exits, separately from its Pattern-launch workload.
 
 The detail image also copies the STM32H750 vector table into a 1,024-byte aligned
 AXI RAM table before audio starts. A bounded wrapper forwards SysTick and every

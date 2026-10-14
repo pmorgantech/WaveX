@@ -5,6 +5,12 @@
 This supersedes the historical rejection/restoration decisions below; original
 measurements and open hardware checks remain unchanged.
 
+**2026-10-13 benchmark correction:** that day's default `bench_stereo_channels.py`
+fixture wrote pad triggers for keyboard Voices. Its live/arp-driven audio,
+Pattern publication and file operations were measured, but the claimed
+sequencer retrigger pressure was absent. Retain those timings with this scope
+limitation; see the [fixture correction and new qualification](#fixture-correction-and-sequencer-driven-qualification).
+
 This is the durable report for the recurring callback-headroom gate defined in
 [`performance_monitoring.md`](performance_monitoring.md#callback-headroom-gate).
 One row represents one scenario, captured in its own serial log, on the
@@ -9516,3 +9522,380 @@ firmware after the final run or a benchmark failure.
 files record the aggregation and matched workload checks. Normal firmware
 (`a6c19edd89f07315b9ea2db78649514ab9a538c55b8a29afd59379fe8a682bf4`)
 was restored, and both boards answered afterward (`restore-normal-state.json`).
+
+## 2026-10-13 — Beads-inspired modulation and playback trials
+
+Starting source: `99ebc75d`, following the matched Pattern-publication comparison
+above. Upstream Beads is local at `/home/petem/git/src/Synth/eurorack`, revision
+`f4cfa7697095a28d292bff758beb51deb49b5a86`. Its small pitch tables and compile-time
+render choices motivate separate experiments; its internal-SRAM delay buffer
+and grain capacity are not WaveX SDRAM or RT1176 performance evidence.
+
+The data contract stays the same: each voice owns five exponent/value cache
+entries; the final accumulated exponent is the key. A candidate shared table is
+initialized before audio and read-only thereafter, outside DMA memory. Event
+subdivision, modulation advancement, route order, exact unity and exceptional
+libm behavior remain unchanged. Playback selection moves outside the sample
+loop without changing the source clock, trim/loop boundaries, crossfade math,
+release offsets or sample representation. No general PCM cache is added.
+
+**Numerical preflight:** the original 2,048-interval float table passes the
+existing 65,537-point sweep but fails a new 4,194,305-point sweep at relative
+error `1.22257e-7`, above the unchanged `1.2e-7` bound. A 4,096-interval float
+table passes (16,388 bytes; measured maximum below 117 ppb / 202 microcents).
+The smaller candidate stores 1,025 q31 values (4,100 bytes), interpolates through
+the pinned CMSIS `arm_linear_interp_q31`, then converts once to the existing
+float multiplier. The denser sweep plus one million non-grid inputs pass the
+same bound (maxima below 115 / 116 ppb, respectively; dense-sweep pitch error
+below 198 microcents). Integer powers and adjacent-float boundaries, monotonicity
+on the sweep, signed zero, NaN/infinities and libm fallback are checked. This is
+host numerical evidence, not listening acceptance.
+
+The following independent 90-second screens all use eight Mono voices, one
+oscillator per voice, the same stereo PCM/one-second loop, ladder filters,
+three envelopes, two pitch-following LFOs, eight routes, locks/live edits,
+MIDI bursts/expression, arp, streamed audition, internal recording and Pattern
+launches every ten seconds with immediate hidden-step/row edits. Each finishes
+eight launches and one save/load cycle. Mean values are weighted outer DWT
+cycles; maxima are observed maxima, not estimates of the worst possible block.
+
+| Image | Duration (s) | Mean cycles | Peak cycles | Peak budget |
+|---|---:|---:|---:|---:|
+| Unchanged baseline | 91.069 | 147,456 | 236,817 | 49.3369% |
+| Float table only | 91.234 | 146,330 | 244,838 | 51.0079% |
+| Mono/stereo common-reader specialization only | 90.309 | 144,658 | 261,706 | 54.5221% |
+| Unchanged baseline repeat | 90.954 | 147,559 | 238,899 | 49.7706% |
+
+All four have 18 complete inner windows / 90,000 callbacks, no >=70% blocks,
+no overruns, no missing outer/inner windows and zero sampled stream underruns
+and console drops. The lower candidate means do not establish improved tails.
+The full Mono/stereo specialization adds about 5 KiB of ITCM; the combined
+candidate instead specializes only the common Mono reader to bound code size.
+
+The separate detail baseline observes changing-exponent stage totals of
+2,365–7,044 cycles (median 5,463; 19–48 calls) in its selected peak callbacks.
+These inclusive measurements include timing-scope overhead and only describe
+those selected blocks. Detail images are excluded from capacity comparisons.
+
+Evidence so far: `logs/beads-dsp-20261013/` contains immutable candidate images,
+source snapshots, numerical results, builds/disassembly, manifests, and
+`summary.json`. Raw short captures are
+`logs/stereo-0-ladder-20261013-{211322,211640,211945,212257,212603}.{json,log}`;
+`211322` is detail instrumentation. Further qualification and final disposition
+are recorded below; these short screens alone do not close HV-005/HV-019.
+
+The q31-only 90-second screen (`214023`) measured mean **145,565 cycles** and
+peak **233,092 cycles / 48.5608%**. It completed eight launches, one file cycle
+and 90,000 inner samples with zero >=70% samples, overruns, report gaps,
+sampled stream underruns or console drops. Its mean is about 1.3% below the
+short baseline/repeat; this screen does not establish a sustained tail benefit.
+The float-table and full Mono/stereo variants are not retained.
+
+**Reporting correction:** the initial 621.142-second baseline (`212827`)
+measured mean 146,461 cycles and peak 263,945 cycles / 54.9885%, completing 61
+launches and ten file cycles. Its 124 observed inner windows contain 620,000
+samples with no threshold crossings, but window 157 is absent (156 → 158).
+The callback publishes every 5,000 calls while the foreground previously read
+the latest-value mailbox on a separate five-second wall timer. Drift can replace
+an unread report. Completed inner/detail reports now drain every foreground
+iteration, independently of the outer report timer. No callback timing boundary
+changes, and the normal binary remains byte-identical. The original gap is
+retained; only a fresh comparison with the same correction on both images can
+qualify that corrected measurement path.
+
+Host verification separately passes all **1,187 Daisy tests** and **203 focused
+ASan/UBSan tests**. The renderer differential test compares exact output with
+the established reference across playback/channel/filter/loop/release cases,
+now alternating crossfade on/off to exercise both selected paths. Normal,
+profiling, detail, output-probe, Stage B and direct-SRAM debug configurations
+build; linked callback placement checks pass. The combined profile uses
+62,880 bytes of ITCM, 30,664 bytes of DTCM, 498,024 bytes of AXI SRAM and 191,456
+bytes of CPU D2 SRAM. These builds do not establish physical timing or listening.
+
+The initial combined candidate (`214326`, prior reporting schedule) completed
+**621.254 seconds**, 61 launches and ten file cycles. Its mean was **142,233
+cycles / 29.6319%**, peak **246,561 cycles / 51.3669%**. All 124 inner windows
+were present: 620,000 callbacks, zero >=70% samples and zero overruns. Sampled
+stream underruns and console drops stayed zero. The 960,000-frame internal take
+reported no recording/capture error and no clipping. Against the preceding long
+baseline, mean cost fell **2.89%** and observed peak cost **6.59%**; the baseline's
+missing inner report remains a qualification limitation. Corrected-profile
+comparison and soak results follow below.
+
+### Matched comparison with complete report draining
+
+Both images use the same foreground reporting correction and matching CMake
+settings (480 MHz, 48 kHz / 48 frames, QSPI `-O2`, detail and hot-path logging
+OFF; GCC 13.2.1). The baseline is an isolated `99ebc75d` archive with only the
+`main.cpp` reporting correction. The candidate adds the q31 table and Mono
+reader specialization. The frontend remains unchanged.
+
+| Image | Duration (s) | Mean cycles | Mean budget | Peak cycles | Peak budget |
+|---|---:|---:|---:|---:|---:|
+| Baseline + reporting fix | 620.845 | 146,501 | 30.5210% | 265,671 | 55.3481% |
+| Combined candidate + reporting fix | 621.079 | 142,252 | 29.6358% | 265,688 | 55.3517% |
+
+**This workload shows 2.90% lower average callback cost. No peak reduction is
+established:** the maxima differ by only 17 cycles, and the
+earlier candidate's 51.37% peak did not repeat. Each run completes 61 launches,
+ten file cycles and 124 complete inner windows / 620,000 samples, with zero
+>=70% samples, overruns, missing outer/inner windows, sampled stream underruns
+or console drops. Both 960,000-frame internal recordings report zero
+recording/capture errors and **one clipped sample**; these are timing passes,
+not clean-output/listening acceptance.
+
+Raw captures: `logs/stereo-0-ladder-20261013-{215520,220712}.{json,log}`.
+Evidence under `logs/beads-dsp-20261013/` includes commands/manifests, source
+patches, `matched-configs.json`, `compiler-version.txt`, `final-placement.txt`
+and `elf-bin-checks.json`. The table occupies 4,100 bytes at CPU D2 address
+`0x30035a8c`; the existing CMSIS kernel remains in QSPI. No independent code
+placement optimization is included.
+
+SHA-256 image identities:
+
+- Corrected baseline: `5a348d228fd40499fd9952b5960a51ba4bc1469b30df49af7ec316be5d31f4cf`.
+- Combined profiling trial: `af79c1fd732d5b7fa604a73d4f1d6f02c04b7badfc4b871fcf6fde9f22e4273b`.
+- Combined normal trial: `94b012c6c98d6166e6617440086ad52a05dde58849699dbcf22fd211f033f735`.
+- Combined detail trial: `d4702f93c8b1a3f1b344821f59d463ec78043a584ad8a455630164903da540d1`.
+- Combined output-probe build: `768c5375a99165ec38207323453bfe66faa563b327f56e3cee9248f71ee9813e`.
+- Unchanged frontend: `583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+
+### Fixture correction and sequencer-driven qualification
+
+The first mixed-channel attempt (`221812`) failed immediately: eight voices
+were expected but six were active. Removing arp from the short transition
+preflight (`222004`) then exposed **zero** sequencer voices. Inspection against
+the current HIL sequencer fixture identified the cause: sample-bound Tracks own
+keyboard Voices, while the benchmark's default path wrote pad triggers.
+The existing `--melodic` four-lane path used notes, but the default path did not.
+
+The benchmark now writes note lane 0 on enabled steps (note 60, velocity 100,
+96-tick overlapping gates), clearing the lane on other steps. The optional
+four-lane chord workload remains separate. The corrected mixed-channel workload
+omits arp and MIDI bursts; the fixed-mix workload exercises those separately.
+No firmware or timing-image change is involved in this fixture correction.
+
+All preceding default-fixture measurements on this date remain evidence for
+live/arp-driven audio with Pattern publication, edits and file operations. They
+**do not** establish sequencer-retrigger load, including the earlier loaded
+Pattern-pointer comparisons. Their reported callback values are retained; new
+fixture results must not be compared to them as matched workloads. Both failed
+setup captures and their exact commands remain under
+`logs/beads-dsp-20261013/`; neither contributes soak time.
+
+
+The corrected fixture's short mixed-channel preflight (`222214`) completes all
+five channel mixes and repeated transitions in 76.792 seconds (75 requested), with the expected
+8/7/6/5/4 voice counts, one file cycle and uninterrupted streamed audition.
+Its 75,000 inner samples contain zero threshold crossings, overruns or report
+gaps; the observed outer peak is 226,239 cycles / 47.1331%. This is a fixture
+preflight, not the one-hour gate.
+
+The first matched corrected-fixture pair keeps both firmware images unchanged:
+
+| Image | Duration (s) | Mean cycles | Peak cycles | Peak budget |
+|---|---:|---:|---:|---:|
+| Baseline + reporting fix (`222520`) | 620.011 | 145,099 | 274,330 | 57.1521% |
+| q31 + Mono-reader candidate (`223711`) | 621.271 | 140,942 | 290,300 | 60.4792% |
+
+Each completes 61 Pattern launches and ten file cycles. Both provide 125
+complete inner windows / 625,000 samples with zero >=70% samples, overruns,
+missing outer/inner windows, sampled stream underruns or console drops.
+The candidate lowers mean cost by 2.87%, but its observed maximum is higher.
+The longer soak is therefore deferred while an unchanged baseline repeat and
+table-only candidate distinguish repeatability from renderer/image-layout
+cost. No peak-headroom improvement is claimed from this pair.
+
+
+**Renderer disposition:** retain the existing reader. The additional Mono
+specialization improves mean cost in the combined image, but a repeat control
+also reaches above 60%: the initial peak difference does not prove a renderer
+regression. Its sustained tail benefit remains unestablished, and it consumes
+another 2,016 bytes of ITCM over the q31-only candidate. Prefer the smaller
+change while keeping this experiment available for a separately justified retry. Its source is preserved as `combined-reader-final.hpp`; the expanded
+crossfade-on/off differential regression remains. The table-only comparison
+and qualification below determine the final DSP change.
+
+
+The unchanged control repeat (`224938`, same baseline SHA-256) completes
+620.343 seconds with mean **145,125 cycles** and peak **294,455 cycles /
+61.3448%**. It completes 61 launches and ten file cycles, with 625,000 complete
+inner samples, zero threshold crossings, gaps, sampled underruns or drops.
+Its internal recording has 960,000 frames, zero errors and zero clips. The
+baseline means agree within 26 cycles, while their maxima differ by 20,125
+cycles. The combined candidate's 60.4792% maximum lies between these controls;
+there is no demonstrated renderer tail regression or sustained peak benefit.
+
+
+The retained table-only source passes **1,187/1,187 Daisy host tests** and
+**204 focused ASan/UBSan tests** (184 plus 20 additional curve/Song/reader
+checks). Normal, profiling, detail, output-probe, Stage B and direct-SRAM debug
+builds pass. The profiling image uses **60,864 bytes of ITCM**, leaving 4,672
+bytes; the shared table remains 4,100 bytes in CPU D2 SRAM at `0x30035a8c`.
+The CMSIS interpolation kernel is at QSPI `0x9008d628`. The normal/profile/
+detail/probe binaries built from the working tree match the isolated q31-only
+trial binaries byte-for-byte. Evidence: `selected-image-identities.json`,
+`selected-placement.txt`, `selected-sections.txt`, `q31-final-host-tests.log`
+and `q31-final-asan-{tests,additional}.log` under the experiment directory.
+
+
+### Retained table-only comparison
+
+The q31-only image (`230131`) completes **620.147 seconds**, with mean
+**143,720 cycles / 29.9417%** and observed peak **294,718 cycles / 61.3996%**.
+It completes 61 Pattern launches, ten file cycles and 282 injected MIDI bursts.
+All 125 inner windows / 625,000 samples are present, with zero >=70% samples,
+report gaps or overruns. Stream underruns and console drops remain zero.
+The 960,000-frame internal recording reports zero errors and zero clips.
+
+Against the two corrected-fixture controls (145,099 / 145,125 mean cycles),
+this is **0.95–0.97% lower mean cost**, or about 2.9 microseconds per callback.
+The peak differs from the repeat control by 263 cycles (0.055 percentage points
+of budget), far below the observed control-to-control variation. **No sustained
+peak-headroom improvement is established.** Both images fall in the performance
+guide's **STAY** band for this workload; they do not supersede the historical
+high-pressure findings or qualify different assets/targets.
+
+Retain the q31 table and existing voice caches, reporting correction, benchmark
+fixture correction and diagnostic stages. Reject the extra reader specialization
+for this change. The table-only image identities used for remaining qualification
+are:
+
+- Profiling: `9a75f0d60cafcce085527bf57199f9b71a498f14c490974638ff4ea84048690b`.
+- Normal: `39e0a7aac4e39949c98cb480d40112aa50ecb8c342da974428c0de5a66bda238`.
+- Detail: `f6e34af0dd77386737a8bc2bc7de468cfa043f48476d8c6bfd7c1c287aed3111`.
+- Output probe: `dd077c1373d34d70ee4906768be508b2e0857fa61aaf3229d15dedc7c9bae9a9`.
+- Frontend unchanged: `583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+
+
+### Corrected-fixture one-hour mixed-channel soak
+
+The retained profiling image completes **3,669.881 seconds** (3,665 requested)
+on the corrected note-lane fixture, switching every 610 seconds through all
+five full-channel mixes (8/7/6/5/4 voices), then returning to Mono and repeating
+the first stereo transition. All **61 Pattern save/load cycles** pass. Streamed
+audition, extended modulation, pitch-follow, live lock recording/edits and MIDI
+expression remain active; the initial internal capture is 20 seconds. Arp,
+MIDI bursts and Pattern launches are covered by the separate fixed-mix screen,
+not this constant-voice-count mix cycle.
+
+The outer result is mean **126,007 cycles / 26.2515%**, peak **236,106 cycles /
+49.1888%**, in the **COMFORTABLE** band for this scenario. All **734 complete
+inner windows / 3,670,000 callbacks** are present: zero >=70%, >=80%, >=90% or
+over-budget samples, longest over-budget run zero, no missing outer/inner
+windows. Sampled stream underruns and console drops remain zero. All five
+voice counts match the channel budget, with streaming active throughout. The
+960,000-frame recording reports zero recording/capture errors and zero clips.
+
+This passes **HV-005b for this identified shared-PCM workload**. It does not
+qualify distinct large resident assets, physical MIDI/IRQ-entry latency,
+listening, the historical higher-pressure cases, or RT1176. Inner DWT counters
+also do not independently prove output-DMA continuity. Do not compare the
+mixed-soak mean/peak with the fixed-Mono MIDI/arp screen as an optimization gain.
+
+Evidence: `logs/stereo-0-ladder-20261013-231252.{json,log}` and
+`logs/beads-dsp-20261013/selected-soak-{manifest.json,run.log,ready.json}`.
+The profiling SHA-256 is the retained `9a75f0d6…` identity above; the benchmark
+SHA-256 is `48594055f7a399cba0257460b1127a21ceb34a767ab7dabf844d6bc9bf8c3a7a`.
+
+
+### Loaded Pattern and Song attribution
+
+Detail image `f6e34af0…` completes the corrected 90.334-second Pattern workload
+(`logs/stereo-0-ladder-20261014-001536.{json,log}`): eight launches, one file
+cycle, 19 complete peak reports and no sampled underruns/drops. In selected
+peak callbacks, inclusive `seq_commit` totals range 4,098–12,712 cycles
+(median 5,687; one or two calls); `seq_mirror` ranges 1,825–13,644 (median
+2,839; one call). The latter includes requests where the row is already valid;
+it is not a per-copy average. `mod_exp` totals range 2,734–7,895 cycles
+(median 4,015; 16–40 calls). These are diagnostic selected-block totals with
+instrumentation overhead, not capacity measurements or a matched kernel speedup.
+
+The 90.950-second looping Song workload (`001745`) completes five confirmed
+Song entries/exits and one file cycle. All 18 peak reports are present, with
+no sampled stream underruns or console drops. Every exit appears in a selected
+peak block: `song_exit` spans **167,462–173,487 cycles** (median 171,922).
+The largest instrumented outer callback reaches **100.5852%** of budget;
+inner observed windows have five >=90% samples but zero over-budget samples.
+This exposes a large remaining owned-copy cost. The instrumented result cannot
+qualify ordinary firmware; paired detail-OFF Song confirmation follows below.
+
+
+The retained **normal image** `39e0a7aa…` and unchanged frontend pass **all 36
+selected two-board HIL tests**, covering the sequencer grid/Track/Solo paths,
+Pattern files, modulation destinations/envelopes/LFOs, stereo/Mono channel
+admission, oscillator edits and sample-edit/audition/save controls. Evidence:
+`logs/beads-dsp-20261013/hil.{log,xml}`, `hil-command.json` and the final
+`selected-normal-ready.json`. These functional checks do not substitute for
+callback capacity, listening or physical MIDI/IRQ latency.
+
+
+**Detail-OFF Song confirmation — capacity gate blocked:** the retained profiling
+image (`logs/stereo-0-ladder-20261014-003231.{json,log}`) completes 90.394
+seconds, five confirmed exits, one file cycle and 56 MIDI bursts. Mean cost is
+142,696 cycles; the outer maximum is **439,891 cycles / 91.6440%**. All 18
+inner windows / 90,000 samples are present: five >=70%, five >=80%, three >=90%,
+zero over-budget samples and no report gaps. Sampled stream underruns and
+console drops remain zero. The internal recording reports zero errors but
+**three clips**. Functional workload assertions pass; capacity acceptance does
+not. This short screen already exceeds the performance threshold and is not
+claimed as a ten-minute capacity pass. The baseline confirmation follows.
+
+
+The unchanged baseline (`003537`, SHA-256 `5a348d22…`) completes 90.634
+seconds with the same five exits, one file cycle and 56 MIDI bursts. Mean is
+143,819 cycles; peak is **441,886 cycles / 92.0596%**. Its 19 complete inner
+windows / 95,000 samples likewise contain five >=70%, five >=80%, three >=90%,
+zero overruns and no report gaps. Stream underruns/drops remain zero; its
+960,000-frame recording has zero errors and zero clips. Thus the loaded
+Song-exit capacity failure **predates the DSP table**. The candidate's small
+improvement does not resolve it. The scripted workload's `result: passed`
+means its functional assertions passed; both images fail the performance
+acceptance threshold for this exit path. Keep HV-005d/e and overall Phase 2
+capacity open. The next change needs an explicit prepared ownership handoff,
+not removal of the Project lease or an unqualified single-pattern shortcut.
+
+
+The same diagnostic scopes on the original `exp2` implementation
+(`003842`, 91.172 seconds, eight launches, one file cycle, 19 complete peak
+reports) observe `mod_exp` totals of 2,826–8,487 cycles, median 4,268, with
+16–24 calls. The q31 detail screen observes median 4,015 cycles with 16–40
+calls. These selected-block totals include scope/IRQ overhead and different
+winning callbacks; they support attribution but do not isolate a universal
+per-call speedup or separate every code-layout effect. The defensible retained
+performance claim remains the 0.95–0.97% detail-OFF whole-callback mean reduction,
+with no established sustained peak improvement. Control detail SHA-256:
+`bdb7292cfd9fc3c5e5be5d639b9b2aead5464eebb1146c7b443b5a72adf9bd21`.
+
+### Retained-image physical output continuity
+
+The identified output-probe image `dd077c13…`, with the unchanged frontend,
+passes a 15-second idle control and separate 90-second physical captures during
+120-second loaded Pattern and Song workloads. SSL 2+ Mk II acquisition uses
+48 kHz PCM32, retaining physical inputs 1/2 and excluding USB loopback channels.
+The probe is on physical input 2. Each capture has exactly its requested frame
+count (720,000 / 4,320,000 / 4,320,000), no ALSA errors and no clipped ADC samples.
+
+| Capture | Minimum fine correlation | Fine windows | Suspect events / bad coarse windows |
+| --- | ---: | ---: | ---: |
+| Idle control | 0.849667 | 29,597 | 0 / 0 |
+| Loaded Pattern | 0.837182 | 179,597 | 0 / 0 |
+| Loaded Song | 0.838701 | 179,597 | 0 / 0 |
+
+Analysis keeps the existing 0.82 threshold, compensates approximately 232 ppm
+clock drift and excludes 100 ms at each edge. The initial channel-1 analysis
+failed to identify the probe; analyzing input 2 of that same saved acquisition
+passed, followed by the fresh idle control above. Preserve that channel-selection
+failure in `probe-idle-analysis.log` and `probe-channel-note.txt`.
+
+This is a bounded negative continuity result for the final-output test signal,
+which replaces one output channel after mixing/recording. It does not validate
+rendered-audio quality, rule out the analyzer's known eight-frame blind spot,
+or clear the measured Song-exit capacity failure. Listening, physical MIDI/IRQ
+timing and broader working-set qualification remain open.
+
+Evidence: `logs/beads-dsp-20261013/probe-{idle-confirm,loaded,song}.{wav,json}`,
+the matching `*-continuity.json` and `*-analysis.log`, and
+`selected-probe{,-song}-manifest.json`. After both loaded captures passed, the
+runner restored normal image `39e0a7aa…` and confirmed both boards ready with
+a nonzero frontend session in `selected-normal-ready.json`.

@@ -204,6 +204,7 @@ class SequencerTransport {
     void StopSong() {
         if (!song_project_)
             return;
+        CALLBACK_DETAIL_SCOPE(SongExit);
         scheduler_.Stop();
         follower_.OnStop();
         armed_ = midi_enabled_ = awaiting_clock_ = false;
@@ -1004,6 +1005,7 @@ class SequencerTransport {
         }
     }
     void SyncPendingTrack(uint8_t track) {
+        CALLBACK_DETAIL_SCOPE(SeqMirror);
         if (!(pending_valid_tracks_ & (1u << track))) {
             pending_pattern_->tracks[track].enabled = active_pattern_->tracks[track].enabled;
             pending_valid_tracks_ |= static_cast<uint16_t>(1u << track);

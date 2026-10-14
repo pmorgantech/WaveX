@@ -111,12 +111,16 @@ and resonance use combined `VoiceFilter::SetParameters`; gain/pan multipliers
 and pitch increment remain constant within that slice. Callback cost is a
 measured gate, not an assumed constant; changes require a fresh DWT capacity run.
 
-Six voice-owned cache entries retain the final exponent and multiplier for
+Five voice-owned cache entries retain the final exponent and multiplier for
 cutoff, common/oscillator pitch and both LFO rates. Unchanged exponents reuse the
-value; changing exponents use the existing libm base-2 exponential (`exp2f`),
-whose installed implementation already contains a lookup table. Zero is exact
-unity. Slot accumulation order, clamping and per-slice evaluation are unchanged;
-there is no additional WaveX lookup table or cross-voice mutable cache.
+value; changing finite exponents in `[-64, 64]` use a shared 1,025-entry q31
+octave table and CMSIS `arm_linear_interp_q31`, converted once to the existing
+float multiplier. The 4,100-byte CPU-only D2 table initializes explicitly before
+audio and is immutable afterward. Integer powers and zero are exact; values
+outside that range, including NaN/infinities, retain libm behavior. Slot
+accumulation order, clamping and per-slice evaluation are unchanged. There is no
+cross-voice mutable cache. See the [numerical and device qualification](../callback-performance-log.md#2026-10-13--beads-inspired-modulation-and-playback-trials);
+these Daisy measurements must be repeated on RT1176.
 
 Resonance modulation uses a signed normalized offset. A full-depth source 1
 produces `+1`; routes are summed before the offset is clamped to `[-1, 1]`,

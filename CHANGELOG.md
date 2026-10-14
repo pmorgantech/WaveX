@@ -257,6 +257,21 @@ versioning and release process.
 
 ### Changed
 
+- Daisy modulation uses an explicitly initialized 4,100-byte q31 octave table
+  with CMSIS interpolation for changing exponents. Existing voice caches,
+  sub-block timing and playback behavior are retained;
+  numerical, timing and hardware acceptance are recorded in HV-005e. The
+  corrected loaded comparison saves 0.95–0.97% mean callback cost, with no
+  established peak reduction. The corrected 61-minute mixed-channel soak
+  passes with zero observed overruns, underruns, drops or report gaps; distinct
+  working sets, physical timing/listening and RT1176 qualification remain open.
+  Loaded Song exit still exceeds 90% on both candidate and unchanged baseline;
+  its remaining callback copy is a separate open capacity blocker.
+
+- The full-channel benchmark can exercise looping Song entry/exit and immediate
+  Pattern edits separately from Pattern launches. Detail profiling identifies
+  exponent preparation, edit-row refresh and Song-exit work.
+
 - Recorded a matched full-channel Pattern-publication comparison: baseline /
   candidate / baseline peaks of 56.16% / 54.64% / 56.40%, with zero measured
   overruns across three ten-minute runs. The loaded benefit is modest; the 87%
@@ -523,6 +538,17 @@ versioning and release process.
   `WAVEX_UI_LATENCY_PROFILE_ENABLED` image) render time.
 
 ### Fixed
+
+- The full-channel benchmark now writes note lanes for its keyboard Voices.
+  Pad triggers were silent on those Tracks, so earlier default-fixture runs
+  exercised live/arp-driven audio and Pattern publication without the claimed
+  sequencer retrigger pressure. Earlier timing is retained with that limitation;
+  corrected fixtures require new measurements.
+
+- Profiling drains completed callback reports independently of the foreground
+  five-second report timer, preventing clock drift between the two reporting
+  schedules from silently replacing an unread callback window. Profiling is
+  still disabled in the normal image.
 
 - Sample Edit retains the latest desired values when the UART queue rejects
   an edit, retries only its enqueue, and holds navigation/seam work until

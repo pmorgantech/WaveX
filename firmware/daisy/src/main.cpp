@@ -811,6 +811,61 @@ void InitDSP(bool sdram_available) {
 }
 
 #if WAVEX_PROFILING_ENABLED
+// Callback-counted mailboxes must be drained independently of the foreground
+// wall-clock report interval: their two five-second clocks can drift apart.
+static void PrintCallbackReports() {
+    WaveX::Profiling::CallbackBudgetReport budget;
+    if (WaveX::Profiling::callback_budget_mailbox.ConsumeLatest(budget)) {
+        WaveX::Log::PrintLine(
+            "callback_budget: window=%u calls=%u budget=%u avg=%u min=%u max=%u "
+            "ge70=%u ge80=%u ge90=%u over=%u longest=%u inner=1",
+            (unsigned)budget.window,
+            (unsigned)budget.calls,
+            (unsigned)budget.budget,
+            (unsigned)(budget.calls ? budget.total_cycles / budget.calls : 0),
+            (unsigned)budget.min,
+            (unsigned)budget.max,
+            (unsigned)budget.ge70,
+            (unsigned)budget.ge80,
+            (unsigned)budget.ge90,
+            (unsigned)budget.over,
+            (unsigned)budget.longest);
+    }
+#if WAVEX_PROFILE_CALLBACK_DETAIL
+    WaveX::Profiling::CallbackPeak peak;
+    if (WaveX::Profiling::callback_detail_mailbox.ConsumeLatest(peak)) {
+        // Every stage below belongs to this exact winning callback. These
+        // 5000-block windows are independent of the main-loop dump interval.
+        WaveX::Log::PrintLine("callback_peak: window=%u block=%u total_cycles=%u detail=1",
+                              (unsigned)peak.window,
+                              (unsigned)peak.block,
+                              (unsigned)peak.total);
+        for (size_t i = 0; i < WaveX::Profiling::kCallbackStages; ++i)
+            WaveX::Log::PrintLine("peak_stage: window=%u name=%s cycles=%u calls=%u exclusive=%u",
+                                  (unsigned)peak.window,
+                                  WaveX::Profiling::kCallbackStageNames[i],
+                                  (unsigned)peak.cycles[i],
+                                  (unsigned)peak.calls[i],
+                                  (unsigned)peak.exclusive[i]);
+        WaveX::Log::PrintLine(
+            "peak_dispatch: window=%u exception=%u cycles=%u overflow_calls=%u overflow_cycles=%u",
+            (unsigned)peak.window,
+            (unsigned)peak.irqs.callback_exception,
+            (unsigned)peak.irqs.dispatch_cycles,
+            (unsigned)peak.irqs.overflow_calls,
+            (unsigned)peak.irqs.overflow_cycles);
+        for (const auto& irq: peak.irqs.handlers)
+            if (irq.exception)
+                WaveX::Log::PrintLine("peak_irq: window=%u exception=%u irqn=%d calls=%u cycles=%u",
+                                      (unsigned)peak.window,
+                                      (unsigned)irq.exception,
+                                      (int)irq.exception - 16,
+                                      (unsigned)irq.calls,
+                                      (unsigned)irq.cycles);
+    }
+#endif
+}
+
 static void PrintProfilingStats(DaisySeed& hw) {
     const auto window = WaveX::Profiling::Profiler::TakeWindow();
     WaveX::Log::PrintLine("\n=== Profiling Stats ===");
@@ -864,56 +919,6 @@ static void PrintProfilingStats(DaisySeed& hw) {
             (unsigned)min_ns,
             (unsigned)WaveX::Profiling::CyclesToNanoseconds(zone->last_cycles));
     }
-    WaveX::Profiling::CallbackBudgetReport budget;
-    if (WaveX::Profiling::callback_budget_mailbox.ConsumeLatest(budget)) {
-        WaveX::Log::PrintLine(
-            "callback_budget: window=%u calls=%u budget=%u avg=%u min=%u max=%u "
-            "ge70=%u ge80=%u ge90=%u over=%u longest=%u inner=1",
-            (unsigned)budget.window,
-            (unsigned)budget.calls,
-            (unsigned)budget.budget,
-            (unsigned)(budget.calls ? budget.total_cycles / budget.calls : 0),
-            (unsigned)budget.min,
-            (unsigned)budget.max,
-            (unsigned)budget.ge70,
-            (unsigned)budget.ge80,
-            (unsigned)budget.ge90,
-            (unsigned)budget.over,
-            (unsigned)budget.longest);
-    }
-#if WAVEX_PROFILE_CALLBACK_DETAIL
-    WaveX::Profiling::CallbackPeak peak;
-    if (WaveX::Profiling::callback_detail_mailbox.ConsumeLatest(peak)) {
-        // Every stage below belongs to this exact winning callback. These
-        // 5000-block windows are independent of the main-loop dump interval.
-        WaveX::Log::PrintLine("callback_peak: window=%u block=%u total_cycles=%u detail=1",
-                              (unsigned)peak.window,
-                              (unsigned)peak.block,
-                              (unsigned)peak.total);
-        for (size_t i = 0; i < WaveX::Profiling::kCallbackStages; ++i)
-            WaveX::Log::PrintLine("peak_stage: window=%u name=%s cycles=%u calls=%u exclusive=%u",
-                                  (unsigned)peak.window,
-                                  WaveX::Profiling::kCallbackStageNames[i],
-                                  (unsigned)peak.cycles[i],
-                                  (unsigned)peak.calls[i],
-                                  (unsigned)peak.exclusive[i]);
-        WaveX::Log::PrintLine(
-            "peak_dispatch: window=%u exception=%u cycles=%u overflow_calls=%u overflow_cycles=%u",
-            (unsigned)peak.window,
-            (unsigned)peak.irqs.callback_exception,
-            (unsigned)peak.irqs.dispatch_cycles,
-            (unsigned)peak.irqs.overflow_calls,
-            (unsigned)peak.irqs.overflow_cycles);
-        for (const auto& irq: peak.irqs.handlers)
-            if (irq.exception)
-                WaveX::Log::PrintLine("peak_irq: window=%u exception=%u irqn=%d calls=%u cycles=%u",
-                                      (unsigned)peak.window,
-                                      (unsigned)irq.exception,
-                                      (int)irq.exception - 16,
-                                      (unsigned)irq.calls,
-                                      (unsigned)irq.cycles);
-    }
-#endif
     WaveX::Log::PrintLine("=======================\n");
 }
 #endif
@@ -1620,6 +1625,7 @@ int main(void) {
 #endif
 
 #if WAVEX_PROFILING_ENABLED
+        PrintCallbackReports();
         if (current_time - last_profile_print >= 5000) {
             PrintProfilingStats(hw);
             last_profile_print = current_time;
