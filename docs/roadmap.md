@@ -491,8 +491,8 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 
-- **Song-exit handoff qualification:** extend HV-005f beyond the shared-PCM load
-  recipe to distinct working sets, physical MIDI/IRQ latency and listening.
+- **Song-exit handoff qualification:** complete HV-005f physical MIDI/IRQ latency
+  and listening beyond the shared/distinct-source timing recipes in HV-005g.
   Exercise exits immediately around section boundaries and foreground stalls:
   scheduling must stop promptly, the Project loan must survive until adoption,
   and queued edits must retain order. Measure fallback restart latency separately
@@ -509,8 +509,8 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   capture/load and Song exit through the prepared ownership handoff.
   Use `scripts/bench_pattern_swap.py`, the HIL sequencer suite and HV-005/HV-019;
   a light launch screen does not close loaded timing or physical acceptance.
-  Extend the corrected shared-PCM soak to distinct working sets and retain
-  the historical higher-pressure cases.
+  Retain the historical higher-pressure cases and complete independent output
+  for the distinct-source fixture in HV-005g.
   Retain the baseline repeat's single recording clip for level/listening checks;
   callback timing success does not establish clean output.
   Reassess all performance assumptions on RT1176: copy/locality costs, code/data
@@ -552,7 +552,7 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   D1/D2/D3 headroom, matched streaming/voice soak and flash/boot/DWT evidence.
 - **DSP preparation qualification — HV-005e:** extend the
   [Beads-inspired octave-table and common-reader trials](callback-performance-log.md#2026-10-13--beads-inspired-modulation-and-playback-trials)
-  to the remaining physical timing/listening and distinct working-set checks.
+  to the remaining physical timing/listening checks.
   Keep image-layout effects separate from algorithm cost and retain historical
   high-pressure findings. Isolate cutoff/pitch lock mapping cost before retrying
   a cache or introducing foreground-prepared Pattern data; keep callback Pattern

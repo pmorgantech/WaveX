@@ -393,6 +393,13 @@ def main():
     parser.add_argument("--fade-in-ms", type=int, default=0)
     parser.add_argument("--fade-out-ms", type=int, default=0)
     parser.add_argument("--sample", default="/Drums/Loops/loop15_3.wav.wav")
+    parser.add_argument(
+        "--sample-per-track",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Distinct PCM path per active Track; audition uses Track 1",
+    )
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument(
         "--commit", required=True, help="Source commit used to build --image"
@@ -450,6 +457,26 @@ def main():
     )  # noqa: E501
     if active_tracks * args.layers * notes_per_track < voices:
         parser.error("burst must fill the channel budget")
+    if args.sample_per_track:
+        if (
+            args.layers != 1
+            or args.melodic
+            or args.prepare_eii
+            or args.prepare_capture is not None
+        ):
+            parser.error("distinct PCM needs one layer/lane, no preparation")
+        if len(args.sample_per_track) != active_tracks:
+            parser.error("supply --sample-per-track once per active Track")
+        if any(
+            not path.startswith("/")
+            or any(part in ("", ".", "..") for part in path[1:].split("/"))
+            for path in args.sample_per_track
+        ):
+            parser.error("distinct samples need canonical absolute card paths")
+        distinct_paths = {path.casefold() for path in args.sample_per_track}
+        if len(distinct_paths) != active_tracks:
+            parser.error("--sample-per-track paths must be distinct")
+    sample_paths = args.sample_per_track or [args.sample]
     d, e = Daisy(), Esp32()
     d.peer = e  # Resident edits require the current backend boot nonce.
     offset = None
@@ -486,7 +513,9 @@ def main():
         "mix_interval_seconds": args.mix_seconds if args.cycle_mixes else None,
         "topology": args.topology,
         "seconds_requested": args.seconds,
-        "sample": args.sample,
+        "sample": sample_paths[0],
+        "sample_per_track": args.sample_per_track,
+        "resident_samples": [],
         "states": [],
         "file_cycles": [],
         "pattern_launch_seconds": args.pattern_launch_seconds,
@@ -496,7 +525,8 @@ def main():
         "mixes": [],
         "scenario": (
             f"{active_tracks} active Tracks, {args.layers} layers per note; "
-            "one oscillator per voice from the stereo PCM; "
+            "one oscillator per voice from "
+            f"{'distinct' if args.sample_per_track else 'shared'} stereo PCM; "
             "full-drive 24 dB filter; three envelopes; "
             "two sine LFOs (20 Hz base); "
             f"pitch-follow {'on' if args.lfo_pitch_follow else 'off'}; "
@@ -551,64 +581,94 @@ def main():
         send(d, 0x78, "<BBH", 5, 0, 0)
         send(d, 0x78, "<BBH", 8, 0, 0)
         e.track(0)
-        from test_load_to_track import _open_browser
+        from test_load_to_track import _load_and_wait, _open_browser
 
-        _open_browser(e, args.sample)
-        e.softkey("Load")
-        loaded = e.wait_state(
-            status=lambda v: "Imported_to_Sample_Pool" in v,
-            timeout=40,
-        )
-        sid = int(loaded["lastid"])
-        data["original_sample"] = d.cmd("SAMPLE", sid)
-        if args.prepare_eii or args.prepare_capture is not None:
-            sid = prepare_capture(
-                e, sid, 6 if args.prepare_eii else args.prepare_capture
+        for path in sample_paths:
+            _open_browser(e, path)
+            loaded = _load_and_wait(e, timeout=40)
+            sample_id = int(loaded["lastid"])
+            original = d.cmd("SAMPLE", sample_id)
+            if args.prepare_eii or args.prepare_capture is not None:
+                sample_id = prepare_capture(
+                    e,
+                    sample_id,
+                    6 if args.prepare_eii else args.prepare_capture,
+                )
+            meta = d.cmd("SAMPLE", sample_id)
+            rate = int(meta["rate"])
+            frames = int(meta["frames"])
+            region_start = min(rate * 10, max(0, frames - rate))
+            region_end = min(region_start + (args.loop_frames or rate), frames)
+            assert region_end - region_start >= 256, meta
+            if args.loop_frames:
+                assert region_end - region_start == args.loop_frames, meta
+            send(
+                d,
+                0x3C,
+                "<HBBhIIIIHHx",
+                sample_id,
+                1,
+                args.crossfade_ms,
+                0,
+                region_start,
+                region_end,
+                region_start,
+                region_end,
+                args.fade_in_ms,
+                args.fade_out_ms,
             )
-        meta = d.cmd("SAMPLE", sid)
-        rate = int(meta["rate"])
-        frames = int(meta["frames"])
-        region_start = min(rate * 10, max(0, frames - rate))
-        region_end = min(region_start + (args.loop_frames or rate), frames)
-        assert region_end - region_start >= 256, meta
-        if args.loop_frames:
-            assert region_end - region_start == args.loop_frames, meta
-        send(
-            d,
-            0x3C,
-            "<HBBhIIIIHHx",
-            sid,
-            1,
-            args.crossfade_ms,
-            0,
-            region_start,
-            region_end,
-            region_start,
-            region_end,
-            args.fade_in_ms,
-            args.fade_out_ms,
-        )
-        data["region"] = d.cmd("SAMPLE", sid)
-        expected_region = {
-            "start": region_start,
-            "end": region_end,
-            "ls": region_start,
-            "le": region_end,
-            "loop": 1,
-            "xf": args.crossfade_ms,
-            "fi": args.fade_in_ms,
-            "fo": args.fade_out_ms,
-            "channelmode": 0,
+            region = d.cmd("SAMPLE", sample_id)
+            expected_region = {
+                "start": region_start,
+                "end": region_end,
+                "ls": region_start,
+                "le": region_end,
+                "loop": 1,
+                "xf": args.crossfade_ms,
+                "fi": args.fade_in_ms,
+                "fo": args.fade_out_ms,
+                "channelmode": 0,
+            }
+            for key, value in expected_region.items():
+                assert int(region[key]) == value, region
+            row = {
+                "path": path,
+                "sample_id": sample_id,
+                "original": original,
+                "region": region,
+            }
+            if args.sample_per_track:
+                # Verify each WAV's physical format through the existing stream
+                # header readback before timing. Pool metadata omits format.
+                send(d, 0x33, "<I", 0)
+                d.wait_state(streaming=0)
+                send(d, 0x4B, "<H", sample_id)
+                d.wait_state(streaming=1)
+                row["format"] = d.cmd("STREAM")
+                assert int(row["format"]["id"]) == sample_id, row
+                assert row["format"]["channels"] == "2", row
+                assert row["format"]["bits"] == "16", row
+                send(d, 0x33, "<I", 0)
+                d.wait_state(streaming=0)
+            data["resident_samples"].append(row)
+        sample_ids = [row["sample_id"] for row in data["resident_samples"]]
+        if args.sample_per_track:
+            assert len(set(sample_ids)) == active_tracks, sample_ids
+        else:
+            sample_ids *= active_tracks
+        sid = sample_ids[0]  # Audition uses the first resident asset.
+        data["original_sample"] = data["resident_samples"][0]["original"]
+        data["region"] = data["resident_samples"][0]["region"]
+        data["memory_before_playback"] = {
+            name: d.cmd(name) for name in ("MEMSTATS", "SAMPLEMEM")
         }
-        for key, value in expected_region.items():
-            assert int(data["region"][key]) == value, data["region"]
         data["instruments"] = []
         if args.midi_bursts or args.midi_expression:
             for track in range(16):
                 d.set_midi_in(track, 1 if track < active_tracks else 255)
         for track in range(active_tracks):
-            d.bind_track(track, sid)
-            add_layers(d, track, sid, args.layers)
+            d.bind_track(track, sample_ids[track])
+            add_layers(d, track, sample_ids[track], args.layers)
             force_mono = (
                 args.stereo == 0
                 if args.layers > 1 or args.burst_tracks
@@ -982,6 +1042,9 @@ def main():
             tick += 1
             time.sleep(1)
         data["duration_actual"] = time.monotonic() - start
+        data["memory_after_playback"] = {
+            name: d.cmd(name) for name in ("MEMSTATS", "SAMPLEMEM")
+        }
         data["result"] = "passed"
     except BaseException as error:
         data["result"] = "failed"

@@ -280,6 +280,13 @@ versioning and release process.
   At that revision, loaded Song exit exceeded 90% on both candidate and unchanged
   baseline; the subsequent prepared-handoff qualification is tracked in HV-005f.
 
+- The full-channel benchmark supports a distinct PCM16 stereo source per Track,
+  verifies unique Pool identities and per-source loop/format readbacks before
+  timing, and retains sample-arena/heap snapshots for working-set qualification
+  in HV-005g. The eight-source 61-minute mixed-channel soak passes at 48.62%
+  peak, and the ten-minute loaded Song-exit run passes at 58.41%; both have zero
+  recorded overruns, stream underruns, drops, report gaps or recording clips.
+
 - The full-channel benchmark can exercise looping Song entry/exit and immediate
   Pattern edits separately from Pattern launches. Detail profiling identifies
   exponent preparation, edit-row refresh and Song-exit work.

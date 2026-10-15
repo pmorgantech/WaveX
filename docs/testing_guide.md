@@ -337,6 +337,17 @@ exit is a separate fixed-mix scenario; it cannot be combined with Pattern
 launches or mix cycling. Detail images expose `song_exit` and `seq_mirror`
 stage costs but do not qualify callback capacity.
 
+For distinct resident working sets, repeat `--sample-per-track /card/path.wav`
+once per initially active Track (eight paths for `--stereo 0 --cycle-mixes`).
+The benchmark rejects duplicate/case-alias paths and requires unique Pool IDs;
+it verifies each source's stereo PCM16 stream header and loop region before
+timing, then binds each Track to its own sample. Audition uses the first source.
+The JSON retains `resident_samples`, source formats and `memory_before_playback`
+/ `memory_after_playback` snapshots. A mixed-channel run keeps all eight assets
+resident while changing which Tracks sound. Use `--seconds 3665 --cycle-mixes
+--mix-seconds 610` for the hour and ten minutes per mix; run Song exits separately.
+Layered/chord/preparation recipes are excluded from this mode. See HV-005g.
+
 `tests/hil/test_song_exit.py` separately exercises natural completion across two
 distinct Pattern sections, then Stop and Play/Continue from an explicitly selected
 second section with an immediately queued hidden-step edit. Its cleanup stops

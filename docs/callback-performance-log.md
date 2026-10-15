@@ -10043,3 +10043,123 @@ the evidence directory.
 After the probe passed, the runner restored normal image `bf98fc5f…` and
 confirmed both boards ready with a nonzero frontend session in
 `candidate-normal-ready.json`. No detailed/probe image remains deployed.
+
+## 2026-10-15 — Distinct resident working-set qualification
+
+### Fixture and measurement scope
+
+HV-005g extends the shared-source workload on the retained prepared-Song-handoff
+QSPI profile image `5b6f21f56c00f66e6b0d90fee1a5a76752d536430debbc823ae3961b46db57e6`
+(firmware source `970699db`; 480 MHz, 48 kHz, 48 frames, `-O2`, detail OFF,
+UART). Frontend image remains
+`583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+The benchmark extension changes host fixture preparation and evidence only.
+No DSP, memory placement, channel budget or firmware implementation changes.
+
+Each initially active Track owns a different sample identity. Startup verifies
+canonical distinct paths, eight unique resident Pool IDs, matching stream
+header IDs, stereo PCM16 source format and exact loop readback before timing.
+All eight sources are 44.1 kHz. Together they contain **5,294,892 bytes PCM**;
+the eight one-second loop regions total **1,411,200 bytes**, versus 176,400 bytes
+for the earlier shared source. These are resident data/loop sizes, not a measured
+cache-miss count or a claim that all PCM is simultaneously accessed each block.
+Audition still streams the first drum source; the voice channel-selection policy
+chooses Mono or stereo processing without replacing the resident assets.
+
+| Initial Track | Source under card root | Frames | Loop frames |
+| --- | --- | ---: | ---: |
+| 1 | `Drums/Loops/loop15_3.wav.wav` | 74,887 | 44,100 |
+| 2 | `Drums/Loops/loop18_2.wav.wav` | 188,384 | 44,100 |
+| 3 | `Drums/Loops/loop7_1.wav.wav` | 136,946 | 44,100 |
+| 4 | `21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(01).wav` | 96,513 | 44,100 |
+| 5 | `21 - Vocals/16 Monks/16 Monks(01)-.wav` | 183,767 | 44,100 |
+| 6 | `21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(02).wav` | 182,905 | 44,100 |
+| 7 | `21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(08).wav` | 222,591 | 44,100 |
+| 8 | `21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(12).wav` | 237,730 | 44,100 |
+
+Evidence directory `logs/distinct-soak-20261015/` retains exact commands and
+image hashes in manifests, `samples.json`, source inventories/format probes,
+Python hook results, invalid-argument checks, memory snapshots and raw captures.
+The first candidate vocal probe encountered a PCM24 source that resident import
+correctly refused; it was excluded before timing. The selected fixtures pass
+stereo PCM16 readback. Source files and sidecars are not saved or overwritten;
+the workload creates uniquely named Pattern copies and discards its capture.
+
+### Distinct-source loaded Song exits
+
+`logs/stereo-0-ladder-20261015-102104.{json,log}` completes **620.045 seconds**,
+41 exits, ten Pattern save/load cycles and 381 MIDI bursts. Eight Mono voices
+run ladder filtering, extended modulation, pitch-follow, live lock recording,
+MIDI expression, arp and streamed audition. The initial internal capture records
+960,000 frames with zero errors and clips. The benchmark hash is
+`631280ef254941f209b4b637ca461cad1a2bdf71c617be5dae72db9f9c0793fd`.
+
+Mean callback cost is **143,725 cycles / 29.9427%**; peak **280,346 cycles /
+58.4054%**. All 124 complete inner windows / 620,000 callbacks have zero >=70%,
+>=80%, >=90% or overrun counts and longest overrun run zero. The 124 outer
+windows cover 620,189 callbacks. Neither report stream has missing windows;
+sampled stream underruns and console drops are zero. This clears the unchanged
+callback threshold for this distinct-source recipe. It is a different PCM
+workload from the shared-source A/B; its smaller peak does not demonstrate an
+additional firmware optimization. Physical MIDI/IRQ timing, listening and the
+foreground-stall restart-latency gate remain separate.
+
+### Complete mixed-channel soak
+
+`logs/stereo-0-ladder-20261015-103319.{json,log}` completes **3,665.634 seconds
+(61.094 minutes)** and **61 Pattern save/load cycles**. The benchmark/image
+hashes match the distinct-source Song run. Ladder filtering, extended modulation,
+pitch-follow, live lock recording/edits, MIDI expression and streamed audition
+remain active. The initial 20-second internal capture again records 960,000
+frames with zero errors and clips. MIDI note bursts and arp are exercised by
+the separate Song run; they are excluded from this steady channel-count recipe.
+
+| Reported mix interval | Stereo voices | Mono voices | Seconds |
+| --- | ---: | ---: | ---: |
+| Initial | 0 | 8 | 614.900 |
+| 2 | 1 | 6 | 610.038 |
+| 3 | 2 | 4 | 610.089 |
+| 4 | 3 | 2 | 608.753 |
+| 5 | 4 | 0 | 610.954 |
+| Final repeat | 0 | 8 | 610.899 |
+
+Intervals use the benchmark's confirmed-transition timestamps, not physical
+event-to-audio latency measurements. All five mixes run for nominal 610-second
+holds and pass the recorded >=600-second interval check. All eight assets remain
+resident throughout; only the admitted active Tracks/channel modes change.
+
+Mean callback cost is **129,626 cycles / 27.0054%**; peak **233,375 cycles /
+48.6198%**, including transitions. The 733 outer windows cover 3,666,109
+callbacks; 734 complete inner windows cover **3,670,000 callbacks** with zero
+>=70%, >=80%, >=90%, overruns or longest overrun run. Inner and outer windows
+use independent publication boundaries, including the timed capture edges;
+their counts need not match the host stopwatch exactly. Neither stream has
+missing windows. Sampled stream underruns and console drops remain zero;
+expected voice counts 8/7/6/5/4 and active streaming are confirmed by the harness.
+
+Both runs have identical before/after sample-arena snapshots: **15,212,876 bytes
+requested, 15,712,256 reserved, 44 objects, 46,940,160-byte largest free run and
+zero allocation failures**. These figures include Project/sequencer and default
+sample storage, not just the eight PCM assets. Newlib heap use/high-water/failure
+counts remain zero. The 65,536-byte reserved stack's minimum untouched watermark
+is 58,552 bytes for Song and 58,480 for mixed; neither watermark changes during
+timed playback. This shows no observed growth/failure in these workloads, not
+universal stack or full-arena admission acceptance.
+
+`summary.json` and `fixture-verification.json` retain counts, exact mix intervals,
+asset identities, matching hashes and memory snapshots. Python formatting/lint
+and four invalid-argument checks pass; the actual board runs validate the new
+distinct-source path. Firmware is unchanged, so prior firmware host/build checks
+are not presented as newly rerun tests.
+
+**HV-005g passes for this fixture and these two workloads.** The results extend
+resident working-set coverage beyond the shared-source recipe. They do not
+erase historical higher-pressure deadline findings or close the Phase 2 gate,
+physical MIDI/IRQ timing, listening, independent output under this distinct
+fixture, foreground-stall restart latency or RT1176 qualification.
+
+The runner restores normal image
+`bf98fc5fa6d04eb5ee067a62eb01ebcf9de02a4bf68247b5b36fa10974f42550`
+after the runs and confirms both boards ready with a nonzero frontend session
+(`normal-ready.json`). `exit-codes.json` records successful Song, mixed and
+normal-restore commands. No profiling image remains deployed.

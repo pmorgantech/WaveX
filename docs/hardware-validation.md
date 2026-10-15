@@ -1452,6 +1452,40 @@ and [performance acceptance policy](performance_monitoring.md).
   and restore the identified normal firmware. Host/sanitizer tests cover ownership
   interleavings; they do not close physical MIDI, listening or RT1176 acceptance.
 
+- [x] **005g — Distinct resident working sets (2026-10-15):** extend 005b/005f
+  using `bench_stereo_channels.py --sample-per-track PATH` once per active
+  Track. Require canonical distinct source paths, unique resident Pool IDs,
+  matching audition header IDs, PCM16 stereo format and verified loop bounds
+  before timing. Use identified QSPI detail-OFF firmware. Run loaded eight-Mono
+  Song exits for at least ten minutes, then the complete mixed-channel soak for
+  at least one hour, with each of the five channel mixes held at least ten
+  minutes. Retain per-asset metadata/regions, arena/heap snapshots, transition
+  offsets, full raw callback windows and threshold counts, stream underruns,
+  console drops, file results and recording clips/errors. Apply the unchanged
+  performance thresholds; passing a functional harness is not capacity evidence.
+  Restore the identified normal firmware and keep physical timing/listening,
+  foreground-stall restart latency and RT1176 qualification separate.
+
+**2026-10-15 — 005g PASS for the recorded fixture:** retained profile image
+`5b6f21f5…`, firmware source `970699db`, unchanged frontend `583b806b…` and
+benchmark hash `631280ef…` use eight distinct stereo PCM16 sources, unique Pool
+IDs and verified 44,100-frame loop regions. Resident PCM totals 5,294,892 bytes;
+loop regions total 1,411,200 bytes. The **620.045-second** eight-Mono loaded Song
+run completes 41 exits, ten file cycles and 381 MIDI bursts, with **58.4054%**
+peak and 29.9427% mean callback cost. The **3,665.634-second** mixed-channel soak
+completes 61 file cycles and all five channel mixes with nominal 610-second
+holds, then repeats eight Mono: **48.6198%** peak and 27.0054% mean. All 858
+complete inner windows / 4,290,000 callbacks across both runs have zero >=70%,
+>=80%, >=90% and overrun counts. Inner/outer reports have no gaps; sampled stream
+underruns and console drops are zero. Both initial 960,000-frame internal
+recordings have zero errors/clips. Arena and heap snapshots show no growth or
+allocation failures. Normal image `bf98fc5f…` was restored and both boards
+reported ready. See the
+[fixture, exact identities, intervals and raw evidence](callback-performance-log.md#2026-10-15--distinct-resident-working-set-qualification).
+This closes 005g for the specified workloads; historical deadline findings,
+independent output for this fixture, physical timing/listening, fallback restart
+latency, full Phase 2 acceptance and RT1176 qualification remain open.
+
 **2026-10-15 — 005f timing/ownership partial:** matched 620-second loaded Song
 runs on baseline profile `9a75f0d6…` and candidate profile `5b6f21f5…`, with
 unchanged frontend `583b806b…`, complete 41 exits each. Peak callback cost falls
