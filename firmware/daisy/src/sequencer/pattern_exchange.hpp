@@ -27,6 +27,7 @@ class PatternExchange {
         Cancelled,
         SongStart,
         SongPlaying,
+        SongPreparing,
         SongEnded
     };
     State state() const { return state_.load(std::memory_order_acquire); }
@@ -73,8 +74,17 @@ class PatternExchange {
         return true;
     }
     bool PlaySong(const Project* project, uint8_t song, uint8_t entry, bool loop) {
-        if (state() != State::Idle)
+        if (state() != State::Idle || !project || song >= kMaxSongs || !project->songs[song].used ||
+            project->songs[song].length > kMaxSongEntries || entry >= project->songs[song].length)
             return false;
+        const auto slot = project->songs[song].entries[entry].pattern;
+        if (slot >= kMaxPatterns || !project->patterns[slot].used ||
+            !project->songs[song].entries[entry].repeats)
+            return false;
+        // Foreground owns the exchange buffer before publication. Prime the
+        // first section so an immediate Stop/Play needs no preparation round trip.
+        *buffer_ = project->patterns[slot].pattern;
+        song_prepared_slot_ = slot;
         song_project_ = project;
         song_slot_ = song;
         song_entry_ = entry;
@@ -85,6 +95,36 @@ class PatternExchange {
         return true;
     }
     void StopSong() { song_stop_.store(true, std::memory_order_release); }
+    // Foreground only. The callback publishes a stable slot and keeps the
+    // immutable Project loan until it has adopted a matching prepared buffer.
+    // It may keep playing through section changes while this copy is in flight.
+    void PrepareSongExit() {
+        if (state() != State::SongPreparing)
+            return;
+        *buffer_ = song_project_->patterns[song_prepared_slot_].pattern;
+        state_.store(State::SongPlaying, std::memory_order_release);
+    }
+    // Callback only, also serviced between queued commands. A matching prepared
+    // exit preserves same-block Play/Continue and following edit command order.
+    // A miss freezes scheduling and leaves that queue suffix unconsumed.
+    bool CompleteSongExit(SequencerTransport& transport) {
+        if (!transport.SongExitPending() || state() != State::SongPlaying)
+            return false;
+        const auto slot = static_cast<uint8_t>(transport.SongPosition() & 0x7f);
+        if (slot != song_prepared_slot_) {
+            song_prepared_slot_ = slot;
+            state_.store(State::SongPreparing, std::memory_order_release);
+            return false;
+        }
+        transport.CompleteSongExit(buffer_);
+        song_position_.store(transport.SongPosition(), std::memory_order_release);
+        state_.store(State::SongEnded, std::memory_order_release);
+        return true;
+    }
+    bool ReadyForCommands(SequencerTransport& transport) {
+        CompleteSongExit(transport);
+        return !transport.SongExitPending();
+    }
     uint32_t SongPosition() const { return song_position_.load(std::memory_order_acquire); }
     void Retire() {  // only completed states; never cancel callback ownership
         const auto s = state();
@@ -104,13 +144,19 @@ class PatternExchange {
             state_.store(started ? State::SongPlaying : State::Running, std::memory_order_release);
             return started;
         }
-        if (s == State::SongPlaying) {
+        if (s == State::SongPlaying || s == State::SongPreparing) {
             const bool stop = song_stop_.load(std::memory_order_acquire);
             if (stop)
                 transport.StopSong();
             song_position_.store(transport.SongPosition(), std::memory_order_release);
-            if (!transport.SongActive())
-                state_.store(State::SongEnded, std::memory_order_release);
+            if (!CompleteSongExit(transport) && s == State::SongPlaying &&
+                !transport.SongExitPending()) {
+                const auto slot = static_cast<uint8_t>(transport.SongPosition() & 0x7f);
+                if (slot != song_prepared_slot_) {
+                    song_prepared_slot_ = slot;
+                    state_.store(State::SongPreparing, std::memory_order_release);
+                }
+            }
             return stop;
         }
         if (s == State::Launch) {
@@ -133,7 +179,10 @@ class PatternExchange {
             return true;
         }
         if (s == State::Install) {
-            transport.ReplacePattern(buffer_);
+            if (!transport.ReplacePattern(buffer_)) {
+                state_.store(State::Running, std::memory_order_release);
+                return false;
+            }
             if (slot_ != 0xff)
                 transport.SetPatternSlot(slot_);
             if (install_settings_) {
@@ -171,6 +220,7 @@ class PatternExchange {
    private:
     const Project* song_project_ = nullptr;
     uint8_t song_slot_ = 0, song_entry_ = 0;
+    uint8_t song_prepared_slot_ = 0;
     bool song_loop_ = false;
     std::atomic<bool> song_stop_{false};
     std::atomic<uint32_t> song_position_{0};

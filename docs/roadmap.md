@@ -491,14 +491,13 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 
-- **Loaded Song-exit capacity:** replace the remaining callback bulk copy with
-  a prepared owned handoff, preserving immediate Pattern edits and the Project
-  lease/retirement contract. The corrected loaded exit screen exceeds 90% of
-  the block budget on both the retained DSP candidate and unchanged baseline;
-  see [Song attribution and confirmation](callback-performance-log.md#loaded-pattern-and-song-attribution)
-  and HV-005d/e. Model ownership before changing the handoff, then compare
-  detail-OFF tails, threshold counts and physical output under MIDI/SD pressure.
-  The shared-PCM mix soak does not qualify this exit path.
+- **Song-exit handoff qualification:** extend HV-005f beyond the shared-PCM load
+  recipe to distinct working sets, physical MIDI/IRQ latency and listening.
+  Exercise exits immediately around section boundaries and foreground stalls:
+  scheduling must stop promptly, the Project loan must survive until adoption,
+  and queued edits must retain order. Measure fallback restart latency separately
+  from callback capacity. Preserve the prior >90% copy-based exit findings in
+  [Song attribution and confirmation](callback-performance-log.md#loaded-pattern-and-song-attribution).
 - **Pattern publication qualification:** follow the
   [light-load comparison](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)
   and [matched eight-Mono loaded comparison](callback-performance-log.md#2026-10-13--matched-loaded-pattern-publication-comparison)
@@ -507,7 +506,7 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   silent pad triggers on keyboard Voices; its loaded timing covers live/arp audio,
   not sequencer retrigger pressure. Include
   edits immediately after replacement, queued-launch cancellation, outgoing edits,
-  capture/load and Song exit (which still copies once to release the Project lease).
+  capture/load and Song exit through the prepared ownership handoff.
   Use `scripts/bench_pattern_swap.py`, the HIL sequencer suite and HV-005/HV-019;
   a light launch screen does not close loaded timing or physical acceptance.
   Extend the corrected shared-PCM soak to distinct working sets and retain

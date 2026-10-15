@@ -846,6 +846,13 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 
 ### Daisy Seed
 
+Song playback borrows immutable Project Patterns. Its foreground owner prepares
+an exit copy in the existing engine-lifetime Pattern exchange buffer; the callback
+adopts it by pointer swap before acknowledging Project release. A preparation miss
+stops scheduling and preserves the queued command suffix while the foreground
+prepares the frozen final slot. It adds no Pattern allocation or callback bulk
+copy; see [Song ownership](features/song-sequencing.md#data-and-ownership).
+
 | Region | Size | Use |
 |---|---|---|
 | ITCM/DTCM | 64/128 KB | measured hot code/read-only tables / stack, **not DMA-reachable**; static DTCM is link-capped at 64 KB to preserve at least 64 KB for descending stacks |

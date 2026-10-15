@@ -257,6 +257,18 @@ versioning and release process.
 
 ### Changed
 
+- Song exit adopts a foreground-prepared Pattern through the existing owned
+  buffer exchange, removing the callback's full-Pattern copy. Section changes
+  retain immutable Project playback; a stale preparation stops scheduling and
+  preserves queued command order until the correct snapshot is ready. Project
+  release follows adoption, and prepared Play/Continue exits accept subsequent
+  edits in the same block. No additional Pattern allocation is required. The
+  fallback's restart latency depends on foreground service. Matched ten-minute
+  loaded Song runs reduce peak callback cost from 91.77% to 62.48%, with zero
+  observed overruns, stream underruns or report gaps; mean cost rises 1.00%.
+  Broader working-set, physical latency/listening and RT1176 qualification remain
+  open in HV-005f.
+
 - Daisy modulation uses an explicitly initialized 4,100-byte q31 octave table
   with CMSIS interpolation for changing exponents. Existing voice caches,
   sub-block timing and playback behavior are retained;
@@ -265,8 +277,8 @@ versioning and release process.
   established peak reduction. The corrected 61-minute mixed-channel soak
   passes with zero observed overruns, underruns, drops or report gaps; distinct
   working sets, physical timing/listening and RT1176 qualification remain open.
-  Loaded Song exit still exceeds 90% on both candidate and unchanged baseline;
-  its remaining callback copy is a separate open capacity blocker.
+  At that revision, loaded Song exit exceeded 90% on both candidate and unchanged
+  baseline; the subsequent prepared-handoff qualification is tracked in HV-005f.
 
 - The full-channel benchmark can exercise looping Song entry/exit and immediate
   Pattern edits separately from Pattern launches. Detail profiling identifies

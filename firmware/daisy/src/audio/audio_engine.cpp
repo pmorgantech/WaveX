@@ -504,8 +504,10 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     {
         CALLBACK_DETAIL_SCOPE(SeqCommands);
         // At most 32 commands: the sole producer is the interrupted foreground.
-        // Preserve order and Stop responsiveness; never defer an arbitrary suffix.
-        while (s_seq_command_queue.Pop(command)) {
+        // Only a Song-exit preparation miss defers the ordered suffix. Stop has
+        // already halted scheduling; rendering/release work continues normally.
+        while (s_pattern_exchange_storage.Get().ReadyForCommands(SeqTransport()) &&
+               s_seq_command_queue.Pop(command)) {
             switch (command.type) {
                 case WaveX::Sequencer::SequencerCommandType::StopOnly:
                     SeqTransport().StopForProject();

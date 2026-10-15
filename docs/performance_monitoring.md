@@ -294,9 +294,12 @@ overlap; they cannot separate memory stalls from instruction cost.
 it includes the cache update and exact-zero shortcut, so its call count is not
 necessarily the number of library exponential calls. `seq_mirror` measures a
 requested edit-row synchronization, including already-current rows. `song_exit`
-measures the remaining owned Pattern copy and scheduler handoff only when a Song
-is active. Like the other detail stages, these describe the selected peak block
-of each window, not every edit or exit in the run. They compile out with detail
+measures the scheduling freeze and prepared-buffer adoption scopes only when a
+Song is active. These may occur in different callbacks if preparation is late;
+the foreground Pattern copy is outside the callback scope. Historical copy-based
+images measured their Pattern copy and scheduler handoff here. Like the other
+detail stages, these describe the selected peak block of each window, not every
+edit or exit in the run, and are not per-exit averages. They compile out with detail
 OFF. Use `scripts/bench_stereo_channels.py --song-exit-seconds 15` for repeated
 loaded Song exits, separately from its Pattern-launch workload.
 

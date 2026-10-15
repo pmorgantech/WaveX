@@ -9899,3 +9899,147 @@ the matching `*-continuity.json` and `*-analysis.log`, and
 `selected-probe{,-song}-manifest.json`. After both loaded captures passed, the
 runner restored normal image `39e0a7aa…` and confirmed both boards ready with
 a nonzero frontend session in `selected-normal-ready.json`.
+
+
+## 2026-10-15 — Prepared Song-exit ownership handoff
+
+### Ownership and verification scope
+
+The foreground primes the existing Pattern exchange buffer before Song start and
+refreshes it from immutable Project storage after section changes. The callback
+freezes the selected slot on exit, validates the prepared slot, adopts its owned
+buffer by pointer swap, then acknowledges Project release. No additional Pattern
+allocation or bulk callback copy is introduced. Prepared Play/Continue and
+subsequent queued edits retain same-drain ordering. A preparation miss retains
+the Project loan and the unconsumed command suffix while scheduling is stopped;
+rendering and releases continue. Fallback restart latency depends on foreground
+service. See [the ownership contract](features/song-sequencing.md#data-and-ownership).
+
+The source starts from `8aac891b`. Final host verification passes **1,192/1,192
+Daisy tests** and **104 focused ASan/UBSan tests**, including the real Project
+session/save/recall path, foreground pauses across section changes, stale prepared
+slots, same-block Play/Continue, queued edits and Project retirement. An isolated
+pointer-identity regression fails against the unchanged headers and passes with
+the candidate; it checks actual adoption rather than inferring it from equal
+Pattern contents. Normal, profile, detail, output-probe, Stage B and direct-SRAM
+debug builds pass. The profiling image uses **60,472 bytes ITCM** (5,064 free),
+30,664 bytes static DTCM and 21,824 bytes callback CPU D2 code; the placement check
+verifies all 32 selected bodies. These are compile/host results, not physical
+latency or listening acceptance.
+
+Evidence is under `logs/song-exit-20261015/`: `image-identities.json`,
+`sections.txt`, `symbols.txt`, `host-tests-final.log`, `asan-tests-final.log`,
+`pointer-regression-{baseline,candidate}.log`, build logs and per-run manifests.
+Identified QSPI images (480 MHz, 48 kHz, 48 frames, `-O2`, UART):
+
+| Image | SHA-256 |
+| --- | --- |
+| Baseline profile (retained q31 implementation) | `9a75f0d60cafcce085527bf57199f9b71a498f14c490974638ff4ea84048690b` |
+| Candidate profile | `5b6f21f56c00f66e6b0d90fee1a5a76752d536430debbc823ae3961b46db57e6` |
+| Candidate detail | `35cfb63f8a5eee786c58ae19962c2c422bb970670547219511ac35fade81ca50` |
+| Candidate normal | `bf98fc5fa6d04eb5ee067a62eb01ebcf9de02a4bf68247b5b36fa10974f42550` |
+| Candidate output probe | `2d855319ac76e5e623673a4834d167f3ea830d3986b35cc92ad767862f1146fb` |
+| Unchanged frontend | `583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19` |
+
+### Matched loaded exit workload
+
+Both runs use the corrected keyboard-note fixture: eight Mono voices sharing
+`/Drums/Loops/loop15_3.wav.wav`, ladder filtering, extended modulation,
+pitch-follow, live lock recording/edits, MIDI expression/bursts, arp, streamed
+audition, an initial 20-second internal capture, Pattern file cycles and looping
+Song exit via ordinary Play every 15 seconds. This is a specific shared-PCM
+workload, not distinct resident assets or physical MIDI injection. The benchmark
+comment describing the old copy was updated between runs; executable workload
+logic and arguments are unchanged. The measured callback excludes final libDaisy
+conversion and IRQ-entry delay as described in the performance guide.
+
+Baseline `logs/stereo-0-ladder-20261015-045501.{json,log}` completes **620.794
+seconds**, 41 exits, ten file cycles and 382 MIDI bursts. Mean cost is **140,448
+cycles**; peak **440,508 cycles / 91.7725%**. Its 125 complete inner windows /
+625,000 callbacks contain 41 >=70%, 41 >=80%, 14 >=90%, zero overruns and longest
+overrun run zero. There are no missing inner/outer reports, sampled stream
+underruns or console drops. The 960,000-frame internal recording has zero errors
+and zero clips. This reproduces the copy-based capacity failure on a complete
+ten-minute run; functional workload assertions passing do not clear that failure.
+
+Candidate `logs/stereo-0-ladder-20261015-050702.{json,log}` completes **620.205
+seconds**, 41 exits, ten file cycles and 381 MIDI bursts. Its 124 complete inner
+windows cover 620,000 callbacks; outer reports cover 621,008 callbacks. All
+threshold counts (>=70%, >=80%, >=90% and overruns) are zero, with no missing
+inner/outer reports, sampled stream underruns or console drops. Its 960,000-frame
+internal recording also has zero errors and clips.
+
+| Matched full-load measurement | Copy-based baseline | Prepared handoff |
+| --- | ---: | ---: |
+| Mean callback cycles | 140,448 (29.2600%) | 141,848 (29.5517%) |
+| Peak callback cycles | 440,508 (91.7725%) | 299,905 (62.4802%) |
+| Callbacks >=70% / >=80% / >=90% | 41 / 41 / 14 | 0 / 0 / 0 |
+| Observed callback overruns | 0 | 0 |
+
+The observed peak falls **31.92%** (29.2923 percentage points of the block
+budget), while mean cost rises **1.00%** (1,400 cycles, 0.2917 budget points).
+This supports removing the exit spike, not a general mean-throughput improvement.
+The candidate clears the callback threshold for this ten-minute shared-PCM
+recipe; distinct working sets, physical IRQ/MIDI timing, listening and broader
+capacity acceptance remain open. Summary evidence: `summary.json` and both
+manifests in the evidence directory.
+
+### Detailed exit attribution
+
+Separate 90-second detail runs complete five exits each, with 18 peak windows and
+no missing windows. Baseline detail image
+`f6e34af0dd77386737a8bc2bc7de468cfa043f48476d8c6bfd7c1c287aed3111`
+records **169,694–174,433 cycles** in `song_exit` (median 170,952; one scope).
+Candidate detail records **12,465–13,341 cycles** (median 13,140; two scopes for
+freeze and adoption). All five exits occur in selected peak blocks in each run.
+The median observed stage total falls 92.31%, consistent with moving the bulk
+copy to foreground ownership. These nested elapsed scopes include scheduler
+adoption and IRQ overlap; they are not pure pointer-swap instruction costs or
+universal per-exit averages. Detail instrumentation does not establish capacity.
+
+Raw captures are `logs/stereo-0-ladder-20261015-051902.{json,log}` (candidate,
+90.513 seconds) and `logs/stereo-0-ladder-20261015-052212.{json,log}` (baseline,
+90.555 seconds); `detail-summary.json` retains the selected-window values.
+
+### Normal-image integration
+
+On candidate normal image `bf98fc5f…` and the unchanged frontend, **15/15 selected
+two-board HIL tests pass in 262.12 seconds**, with no skips. The new four-case
+test verifies natural completion across distinct sections, explicit section-2
+Stop/Play/Continue exits, immediately ordered hidden-step edits, subsequent
+editing and Project replacement. Adjacent sequencer grid/Track/Solo, Pattern
+file and Project file/bank suites also pass. The sole warning is the existing
+Project-bank test's `record_property`/JUnit-format warning, not a device failure.
+
+The initial HIL attempt is retained in `hil.log`: its new test incorrectly waited
+for editable Steps readback during active Song playback, when `seqready=0` is
+intentional. The failure left playback active and Project cleanup correctly
+reported busy; that run was interrupted. The corrected test selects section 2
+before Play here and always stops playback before Project teardown. Firmware
+source and image identities did not change. Final evidence is `hil-final.log`,
+`hil-final.xml` and `hil-final-collection.log` in the evidence directory, with
+console transcript `logs/hil-20261015-052903.log`.
+
+### Independent output continuity
+
+Candidate probe image `2d855319…` passes the existing analyzer on verified SSL
+physical input 2, with the unchanged **0.82** correlation threshold. Idle
+confirmation captures 15 seconds; the loaded Song run captures **90 seconds /
+4,320,000 frames** during the separate 120.971-second, seven-exit workload.
+Capture reports the expected frame count, zero clipped samples on both retained physical channels
+and no pending bytes. The loaded analysis has **179,597 fine windows**, minimum
+correlation **0.842329**, zero coarse bad windows and **no suspect events**; idle
+minimum correlation is 0.851695 across 29,597 fine windows.
+
+This is a bounded negative result for the known post-mix probe through the
+libDaisy/SAI/codec/output path. The four-frame symbols retain the documented
+eight-frame blind spot; edge exclusions, independent interface clock drift and
+analyzer thresholds still apply. It does not establish rendered-audio quality,
+listening acceptance, physical MIDI/IRQ latency or callback capacity. Evidence:
+`probe-{idle-confirm,song}.{wav,json}`, matching `*-continuity.json` and
+`*-analysis.log`, `candidate-probe-song-manifest.json` and `probe-check.log` in
+the evidence directory.
+
+After the probe passed, the runner restored normal image `bf98fc5f…` and
+confirmed both boards ready with a nonzero frontend session in
+`candidate-normal-ready.json`. No detailed/probe image remains deployed.

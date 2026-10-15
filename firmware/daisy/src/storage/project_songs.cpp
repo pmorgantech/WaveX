@@ -98,11 +98,14 @@ void ProjectSongs::Pump(Project* project) {
     if (!Busy())
         return;
     if (phase_ == Phase::Start || phase_ == Phase::Playing) {
+        exchange_.PrepareSongExit();
         if (exchange_.state() == State::Running) {
             Finish(SEQ_SONG_STOP_FIRST);
             return;
         }
-        if (exchange_.state() == State::SongPlaying && phase_ == Phase::Start) {
+        if ((exchange_.state() == State::SongPlaying ||
+             exchange_.state() == State::SongPreparing) &&
+            phase_ == Phase::Start) {
             phase_ = Phase::Playing;
             status_.completed_request_id = request_.request_id;
             status_.completed_op = SEQ_SONG_PLAY;
@@ -189,8 +192,10 @@ void ProjectSongs::Pump(Project* project) {
     if (request_.op == SEQ_SONG_PLAY) {
         playback_song_ = request_.song;
         status_.loop = request_.loop;
-        exchange_.PlaySong(project, request_.song, request_.entry, request_.loop);
-        phase_ = Phase::Start;
+        if (exchange_.PlaySong(project, request_.song, request_.entry, request_.loop))
+            phase_ = Phase::Start;
+        else
+            Finish(SEQ_SONG_BAD_ENTRY);
     } else
         Finish(SEQ_SONG_OK);
     Refresh(project);

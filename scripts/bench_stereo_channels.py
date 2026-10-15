@@ -799,7 +799,7 @@ def main():
             if args.song_exit_seconds and elapsed >= next_song_exit:
                 # Song structural setup is already complete. Enter the frozen
                 # Project view, then return to the working Pattern through the
-                # normal Play command, which performs the remaining owned copy.
+                # normal Play command and its owned working-Pattern handoff.
                 transport(False)
                 e.open_mode("Sequence", "Songs")
                 e.wait_state(songready=1, songplaying=0)

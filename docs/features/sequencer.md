@@ -163,18 +163,22 @@ readback and one-row-per-callback capture merge committed and pending data witho
 materializing the entire mirror. The mutable `pattern()` accessor materializes a
 complete mirror for tests only; runtime code must use edits and row readback.
 
-Song playback continues to borrow immutable Project Patterns directly. On Song
-exit, one full copy into callback-owned storage is still necessary before the
-foreground regains its Project lease; publication swaps the committed/edit
-pointers and does not make a second copy. Ordinary Song section transitions
-already change the scheduler's borrowed pointer. Play/Continue retain their
-restart/seek and retrigger behavior. Invalid edits do not advance revisions.
+Song playback borrows immutable Project Patterns directly. The foreground
+prepares the current section's exit copy in the existing exchange buffer;
+Song exit adopts that buffer by pointer swap before releasing the Project lease.
+A stale or unfinished copy stops scheduling while retaining the lease and queued
+command order until the correct copy is ready. Prepared exits retain same-block
+Play/Continue and subsequent edits; fallback restart latency depends on foreground
+service. See [Song ownership](song-sequencing.md#data-and-ownership). Ordinary
+section transitions remain pointer changes independent of foreground progress.
+Invalid edits do not advance revisions.
 
 The callback drains at most 32 queued commands because its sole producer is the
-interrupted foreground; order and Stop responsiveness are preserved. Page/note
+interrupted foreground; order and Stop responsiveness are preserved. A pending
+Song-exit preparation leaves the unconsumed command suffix queued. Page/note
 readback is coalesced and the Pattern exchange processes one owned request per
-callback. The mirror adds validity metadata, not another Pattern allocation or
-background resynchronization pass. Complete full-queue/MIDI/SD DWT and physical
+callback. The mirror adds validity metadata, not another Pattern allocation.
+Complete full-queue/MIDI/SD DWT and physical
 output acceptance remain in HV-005/HV-019.
 
 The foreground Project pump observes capture completion before both allocation

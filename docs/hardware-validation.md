@@ -1420,7 +1420,8 @@ and [performance acceptance policy](performance_monitoring.md).
   Require exact readback, unchanged sample-offset triggers and release behavior,
   no buffer corruption after foreground reuse, and reduced launch `seq_commit`
   cost against the recorded whole-copy baseline. Measure first-edit row refresh
-  and the remaining single Song-exit copy under full MIDI/SD load. Complete
+  and the prepared Song-exit handoff under full MIDI/SD load, retaining the
+  historical full-copy comparison. Complete
   physical output/listening and the one-hour mixed-channel gate separately.
   RT1176 must repeat these measurements; Daisy results do not qualify that target.
 - [ ] **005e — Beads-inspired DSP qualification (2026-10-13):** compare identified
@@ -1435,6 +1436,49 @@ and [performance acceptance policy](performance_monitoring.md).
   MIDI/IRQ latency as distinct checks. Retain rejected trials and historical
   pressure findings. Repeat placement, numerical and timing qualification on
   RT1176 rather than scaling Daisy results.
+
+- [ ] **005f — Prepared Song-exit ownership handoff (2026-10-15):** use identified
+  baseline/candidate QSPI profiling images with detail OFF and the corrected
+  eight-Mono loaded Song benchmark for at least ten minutes each. Exercise
+  MIDI bursts, modulation, recording, streamed audition and Pattern files;
+  retain complete inner/outer windows, threshold counts, underruns and drops.
+  Compare matched detailed traces separately. On normal firmware exercise two
+  distinct sections, natural completion, local Stop, Play/Continue exits and
+  immediately queued edits, then Project replacement. Require the last section's
+  hidden steps to survive, no early Project release and no callback bulk copy.
+  Delayed/stale preparation must stop scheduling while preserving the ordered
+  command suffix; measure physical fallback restart latency under foreground
+  contention separately. Capture independent output, retain analyzer limits,
+  and restore the identified normal firmware. Host/sanitizer tests cover ownership
+  interleavings; they do not close physical MIDI, listening or RT1176 acceptance.
+
+**2026-10-15 — 005f timing/ownership partial:** matched 620-second loaded Song
+runs on baseline profile `9a75f0d6…` and candidate profile `5b6f21f5…`, with
+unchanged frontend `583b806b…`, complete 41 exits each. Peak callback cost falls
+from **91.7725% to 62.4802%**; mean rises from 140,448 to 141,848 cycles
+(**1.00%**). Candidate's 124 complete inner windows / 620,000 callbacks have no
+>=70% crossings, overruns or missing reports; sampled stream underruns and
+console drops are zero. Both initial 960,000-frame internal recordings have
+zero errors/clips. Separate five-exit detailed runs reduce the median observed
+`song_exit` total from 170,952 to 13,140 cycles; detail traces do not qualify
+capacity. All 1,192 Daisy host tests, 104 focused ASan/UBSan tests and six image
+variants pass. Pointer-identity regression fails against unchanged baseline
+headers and passes with the candidate. On normal candidate `bf98fc5f…`, all
+15 selected two-board HIL tests pass, including four Song-exit modes, immediate
+edits, hidden-step preservation and Project replacement. The initial new test's
+invalid editable-during-Song assumption and cleanup were corrected without a
+firmware change; its failed/interrupted log is retained. The candidate output
+probe `2d855319…` passes 15-second idle acquisition and a 90-second loaded Song
+capture on verified SSL physical input 2 at the unchanged 0.82 threshold:
+179,597 loaded fine windows, minimum correlation 0.842329, zero coarse bad
+windows or suspect events, exact frame count and zero captured clips. This
+retains the probe's eight-frame blind spot and does not test listening quality.
+Normal image `bf98fc5f…` was restored afterward and both boards reported ready.
+Full identities, workload bounds and raw evidence are in the
+[prepared-handoff performance record](callback-performance-log.md#2026-10-15--prepared-song-exit-ownership-handoff).
+The shared-PCM recipe clears its measured callback threshold; distinct working
+sets, physical MIDI/IRQ and fallback restart latency, listening, the broader
+phase gate and RT1176 requalification remain open.
 
 **2026-10-13 — 005b corrected-fixture PASS / 005e partial:** the retained
 q31-table-only profiling image

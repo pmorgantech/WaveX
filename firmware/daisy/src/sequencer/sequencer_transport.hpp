@@ -68,6 +68,7 @@ class SequencerTransport {
         position_ = 0;
         pending_output_ = 0;
         song_project_ = nullptr;
+        song_exit_pending_ = song_exit_transport_ = false;
         pending_pattern_ = &pending_storage_;
         WaveX::ReconstructInPlace(*pending_pattern_);
         launch_buffer_ = nullptr;
@@ -134,12 +135,15 @@ class SequencerTransport {
     uint32_t EditRevision() const { return edit_revision_; }
     // Callback only. Exchange ownership of an engine-lifetime validated buffer.
     // Return the outgoing Pattern; stop without changing session settings.
-    void ReplacePattern(Pattern*& buffer) {
-        StopSong();
+    bool ReplacePattern(Pattern*& buffer) {
+        // The exchange cannot install until its Song lease has been retired.
+        if (song_project_)
+            return false;
         scheduler_.Stop();
         follower_.OnStop();
         armed_ = midi_enabled_ = awaiting_clock_ = false;
         AdoptPattern(buffer);
+        return true;
     }
 
     // Callback-only Project boundary: stop without replacing session settings.
@@ -179,8 +183,8 @@ class SequencerTransport {
     bool LaunchCancelled() const { return launch_cancelled_; }
     void SetPatternSlot(uint8_t slot) { active_slot_ = slot; }
 
-    // The Project is frozen by the foreground owner until SongActive() is false
-    // and its exchange publishes release. Only this callback reads it meanwhile.
+    // The Project stays immutable until the exchange acknowledges release.
+    // Foreground may prepare an owned exit snapshot while the callback reads it.
     bool StartSong(const Project* project, uint8_t song, uint8_t entry, bool loop) {
         if (!project || song >= kMaxSongs || !project->songs[song].used ||
             project->songs[song].length > kMaxSongEntries || entry >= project->songs[song].length ||
@@ -202,18 +206,29 @@ class SequencerTransport {
         return true;
     }
     void StopSong() {
-        if (!song_project_)
+        if (!song_project_ || song_exit_pending_)
             return;
         CALLBACK_DETAIL_SCOPE(SongExit);
         scheduler_.Stop();
         follower_.OnStop();
         armed_ = midi_enabled_ = awaiting_clock_ = false;
-        *pending_pattern_ = song_project_->patterns[active_slot_].pattern;
-        pending_pattern_dirty_ = true;
+        song_exit_pending_ = true;
+    }
+    bool SongExitPending() const { return song_exit_pending_; }
+    // Callback only. The exchange validates the prepared slot while the Song
+    // is frozen, then transfers its engine-lifetime buffer before releasing the
+    // Project lease. No Project storage becomes mutable callback storage.
+    void CompleteSongExit(Pattern*& buffer) {
+        if (!song_exit_pending_)
+            return;
+        CALLBACK_DETAIL_SCOPE(SongExit);
         song_project_ = nullptr;
-        ++pattern_revision_;
-        AdvanceEpoch();
-        CommitPendingPattern();
+        song_exit_pending_ = false;
+        AdoptPattern(buffer);
+        if (song_exit_transport_) {
+            song_exit_transport_ = false;
+            ApplyTransport(song_exit_request_);
+        }
     }
     bool SongActive() const { return song_project_ != nullptr; }
     // One lock-free value for foreground status; section/repeat are zero/one based.
@@ -232,8 +247,13 @@ class SequencerTransport {
             request.command == Protocol::SEQ_TRANSPORT_STOP ? SessionSettings() : request;
         if (song_project_ && (m.command == Protocol::SEQ_TRANSPORT_STOP ||
                               m.command == Protocol::SEQ_TRANSPORT_PLAY ||
-                              m.command == Protocol::SEQ_TRANSPORT_CONTINUE))
+                              m.command == Protocol::SEQ_TRANSPORT_CONTINUE ||
+                              using_midi_ != (m.clock_source == Protocol::SEQ_CLOCK_MIDI))) {
+            song_exit_request_ = m;
+            song_exit_transport_ = true;
             StopSong();
+            return;
+        }
         tempo_bpm_ = static_cast<double>(m.tempo_bpm_x100) / 100.0;
         if (tempo_bpm_ < 1.0)
             tempo_bpm_ = 1.0;
@@ -545,7 +565,7 @@ class SequencerTransport {
     // ---- MIDI clock (MSG_MIDI_CLOCK_EVENT) ----
     void OnMidiClock(const Protocol::MidiClockEventMessage& m) {
         using namespace Protocol;
-        if (!using_midi_ || !IsValidMidiClockEvent(m))
+        if (song_exit_pending_ || !using_midi_ || !IsValidMidiClockEvent(m))
             return;
         // First active source wins. Never switch a running/freewheeling song
         // merely because a second port is connected. Local re-arm releases it.
@@ -657,7 +677,7 @@ class SequencerTransport {
             CALLBACK_DETAIL_SCOPE(SeqSchedule);
             count = scheduler_.Process(out_events, max_events);
         }
-        if (song_project_) {
+        if (song_project_ && !song_exit_pending_) {
             if (scheduler_.SwitchedPattern()) {
                 song_entry_ = static_cast<uint8_t>(song_entry_ + 1);
                 if (song_entry_ == song_project_->songs[song_slot_].length)
@@ -1094,6 +1114,8 @@ class SequencerTransport {
     }
 
     const Project* song_project_ = nullptr;
+    Protocol::SeqTransportMessage song_exit_request_;
+    bool song_exit_pending_ = false, song_exit_transport_ = false;
     uint8_t song_slot_ = 0, song_entry_ = 0;
     bool song_loop_ = false;
     void SyncRecorderEpoch() {

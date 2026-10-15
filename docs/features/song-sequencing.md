@@ -26,11 +26,30 @@ edits. Track voices, mixer controls and note releases retain their usual paths.
 The UI and foreground never generate section-change times.
 
 The scheduler reads the frozen Patterns directly. Section transitions do not copy
-a full Pattern. On Stop or normal completion the callback restores the current
-Pattern into its owned working buffers before release acknowledgement. Only then
-may the foreground mutate or free the Project. Foreground pauses cannot miss a
-section deadline. Allocation, filesystem access and UART remain outside the
-callback. Start/stop and steady playback still need measured DWT acceptance.
+a full Pattern. The foreground primes the existing exchange buffer with the
+starting section's Pattern before publishing Song start. After a section change,
+the callback requests a fresh copy by publishing `SongPreparing` and a stable
+Pattern slot. The foreground copies that immutable Project Pattern and publishes
+`SongPlaying`, which also means the exit buffer is ready. The callback continues
+scheduling directly from the Project throughout preparation; foreground pauses
+cannot miss a section deadline. There is no additional Pattern allocation.
+
+On exit, the callback stops scheduling immediately and freezes the selected slot.
+A matching ready buffer is adopted by pointer swap, invalidating the edit mirror
+and returning the outgoing owned working buffer to the exchange. Only the ensuing
+`SongEnded` release/acquire acknowledgement permits Project mutation or freeing.
+No Project Pattern becomes writable callback storage. Prepared Play/Continue exits
+and following edits can complete in the same command-drain block.
+
+If the copy is unavailable or names an older section, the callback retains the
+Project loan and leaves subsequent sequencer commands queued in order. Rendering,
+voice releases and audio servicing continue; the callback never waits or performs
+the bulk copy. The foreground finishes the outstanding copy, and a stale result
+requests the frozen final slot before adoption. Restart and edit-command latency
+in this fallback depends on foreground service; it is not claimed to satisfy the
+normal control-latency target during a foreground stall. Queue capacity and its
+existing overflow policy are unchanged. Host tests cover delayed/stale preparation;
+hardware acceptance remains scoped in HV-005d/e and HV-009.
 
 ## Playback rules
 
@@ -48,9 +67,10 @@ callback. Start/stop and steady playback still need measured DWT acceptance.
   sounding Pattern becomes the normal editable active Pattern.
 - Seeking is stopped-only: Stop, select another section, Play from here. There
   is no mid-section resume or Song-position-pointer seek. Ordinary transport
-  Play/Continue exits Song mode and restarts the current Pattern; MIDI Stop exits
-  Song mode. Start/Continue only starts an armed Song, following the existing
-  transport contract.
+  Play/Continue exits Song mode and restarts the current Pattern after the owned
+  handoff above. MIDI Stop pauses and retains the immutable Song loan; local Stop
+  releases it. External Start/Continue and SPP follow the MIDI transport contract
+  in [the sequencer design](sequencer.md#2-clocking).
 - Pattern edits are frozen while the Song owns playback. Live session tempo
   configuration retains existing transport behavior; it does not rewrite the
   saved Song tempo. Edit the Song's tempo while stopped to retain a new default.

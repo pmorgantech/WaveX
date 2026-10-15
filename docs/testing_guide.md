@@ -329,13 +329,24 @@ eight-Mono workload, use `--stereo 0 --seconds 620 --extended-modulation
 20 seconds; file save/load runs every minute. Read the recorded durations and
 counts rather than assuming every stressor runs continuously.
 
-For the remaining Song-exit copy, replace `--pattern-launch-seconds 10` with
+For the prepared Song-exit handoff, replace `--pattern-launch-seconds 10` with
 `--song-exit-seconds 15`. The harness creates a looping Song while stopped,
 enters it during the workload, exits through normal Play and immediately edits
 the working Pattern. `song_exits` retains confirmed before/after states. Song
 exit is a separate fixed-mix scenario; it cannot be combined with Pattern
 launches or mix cycling. Detail images expose `song_exit` and `seq_mirror`
 stage costs but do not qualify callback capacity.
+
+`tests/hil/test_song_exit.py` separately exercises natural completion across two
+distinct Pattern sections, then Stop and Play/Continue from an explicitly selected
+second section with an immediately queued hidden-step edit. Its cleanup stops
+playback before the Project fixture replaces storage. The host Song suite
+also pauses foreground preparation across multiple section boundaries and checks
+that stale snapshots cannot release the Project or consume queued edits early.
+The loaded benchmark's single-section Song usually uses a prepared buffer;
+it does not measure the fallback's physical restart latency. In detailed images,
+`song_exit` includes both freeze and adoption scopes, potentially in different
+callbacks; selected peak-block totals are not per-exit averages.
 
 The harness uses the current Voice slot/id contract and backend session nonce.
 It verifies loop bounds, fades, crossfade and channel selection before timing.

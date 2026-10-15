@@ -2975,6 +2975,7 @@ TEST_F(SfzLoaderTest, SongArrangementEditsPlaybackAndProjectRecall) {
     request.request_id++;
     request.op = SEQ_SONG_SET_ENTRY;
     request.entry = 1;
+    request.pattern = 0;
     request.repeats = 3;
     ASSERT_TRUE(session.RequestSong(request));
     RunProject(session, exchange, transport);
@@ -3009,11 +3010,18 @@ TEST_F(SfzLoaderTest, SongArrangementEditsPlaybackAndProjectRecall) {
         transport.Tick(events, 32);
         exchange.Process(transport);
     }
-    EXPECT_FALSE(transport.SongActive());
+    EXPECT_FALSE(transport.IsPlaying());
+    EXPECT_TRUE(transport.SongExitPending());
+    EXPECT_TRUE(transport.SongActive());
     EXPECT_TRUE(session.Busy());
+    EXPECT_FALSE(session.Request(ProjectRequest(6105, PROJECT_NEW)));
+    session.Pump();  // prepare final Pattern, without releasing the Project
+    EXPECT_TRUE(session.Busy());
+    exchange.Process(transport);
+    EXPECT_FALSE(transport.SongActive());
     session.Pump();
     EXPECT_FALSE(session.Busy());
-    EXPECT_EQ(session.Current()->active_pattern, 127);
+    EXPECT_EQ(session.Current()->active_pattern, 0);
     ASSERT_TRUE(session.Request(ProjectRequest(6102, PROJECT_SAVE_COPY, "Song session")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
