@@ -467,6 +467,14 @@ Measured callback limits and remaining hardware checks are recorded in
 [callback-performance-log.md](callback-performance-log.md) and
 [hardware-validation.md](hardware-validation.md).
 
+**Diagnostic exception (2026-10-16):** the default-disabled
+[`WAVEX_RAW_DSP_BENCH`](performance_monitoring.md#isolated-raw-dsp-benchmark)
+uses a separate startup/source list to isolate eight held voices from control,
+storage and telemetry. Its second resident sample cursor is bench-only and
+feeds the existing per-voice DSP chain; it does not change the production Voice
+model or implement wavetable scanning. Hardware acceptance and subsequent
+subsystem add-back remain in HV-051 and the Phase 2 capacity checkpoint.
+
 The analog output section is deliberately **two-stage**, selected by build flags (see §5.4):
 
 - **Stage A — retained paraphonic prototype (disabled; no board fitted)**: all voices render digitally and sum to the **stereo codec on SAI1** (`AudioOutputMode::StereoSAI1`). The stereo mix passes through **one shared analog VCF/VCA pair**, driven by a single **MCP4728** (I2C, 4 ch: cutoff, resonance, VCA, +1 spare). Paraphonic semantics: the shared filter/amp envelope retriggers on each note-on and releases when the last voice releases (classic paraphonic behavior).

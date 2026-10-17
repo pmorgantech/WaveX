@@ -112,6 +112,15 @@ claim release readiness. Keep the backend-upgrade planning evidence available.
   filter/gain checks; both output/CV configurations must compile.
 - Keep default-disabled DSP comparisons separate from production evidence.
   A voice-count change or backend port needs its own measured decision.
+- Complete the user-authorized raw-DSP A–E comparison and independent output
+  checks in [HV-051](hardware-validation.md#hv-051--isolated-raw-dsp-and-subsystem-add-back).
+  Continue the authorized short independent screens: sequencer, control
+  scheduling, UART RX, UART RX/TX, telemetry and SD, removing each before the
+  next and keeping the same 48-frame sounding fixture. If no culprit appears,
+  accumulate components, then hammer the control plane without changing synth
+  parameters. Keep the control rate constant for these comparisons; evaluate
+  any block/control-rate changes separately. Attribute
+  worst callback/driver costs before changing DSP algorithms or the backend.
 
 ### 2.P — Panel controls and MIDI I/O (physical integration)
 

@@ -162,6 +162,54 @@ set(DAISY_STORAGE "qspi" CACHE STRING "libDaisy executable storage (qspi or sram
 set_property(CACHE DAISY_STORAGE PROPERTY STRINGS qspi sram)
 option(WAVEX_SRAM_DEBUG "Build a self-starting SRAM image for direct SWD loading" OFF)
 
+# An isolated experiment, with its own entry point and explicitly small source
+# list. Always use a separate build-raw-* tree; production defaults stay intact.
+option(WAVEX_RAW_DSP_BENCH "Build the isolated eight-voice DSP benchmark" OFF)
+set(WAVEX_RAW_DSP_CASE "E" CACHE STRING "Raw DSP workload: A, B, C, D or E")
+set_property(CACHE WAVEX_RAW_DSP_CASE PROPERTY STRINGS A B C D E)
+set(WAVEX_RAW_DSP_FILTER "SVF" CACHE STRING "Production filter: SVF or LADDER")
+set_property(CACHE WAVEX_RAW_DSP_FILTER PROPERTY STRINGS SVF LADDER)
+set(WAVEX_RAW_DSP_BLOCK_SIZE "48" CACHE STRING "Raw DSP block size: 16, 32 or 48")
+set(WAVEX_RAW_DSP_SECONDS "60" CACHE STRING "Audio-clock capture duration before counters freeze")
+option(WAVEX_RAW_DSP_DETAIL "Raw DSP stage attribution (diagnostic overhead)" OFF)
+option(WAVEX_RAW_DSP_OUTPUT_PROBE "Replace raw bench left output with continuity probe" OFF)
+if(WAVEX_RAW_DSP_BENCH)
+    if(WAVEX_SRAM_DEBUG OR NOT DAISY_STORAGE STREQUAL "qspi")
+        message(FATAL_ERROR "Raw DSP comparisons require the production QSPI layout")
+    endif()
+    if(NOT WAVEX_RAW_DSP_CASE MATCHES "^[ABCDE]$"
+       OR NOT WAVEX_RAW_DSP_FILTER MATCHES "^(SVF|LADDER)$"
+       OR NOT WAVEX_RAW_DSP_BLOCK_SIZE MATCHES "^(16|32|48)$"
+       OR NOT WAVEX_RAW_DSP_SECONDS MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "Invalid raw DSP case, filter, block size or duration")
+    endif()
+    if(WAVEX_RAW_DSP_SECONDS GREATER 86400)
+        message(FATAL_ERROR "Raw DSP capture must be at most 86400 seconds")
+    endif()
+    string(FIND "ABCDE" "${WAVEX_RAW_DSP_CASE}" WAVEX_RAW_DSP_CASE_INDEX)
+    math(EXPR WAVEX_RAW_DSP_CASE_ID "${WAVEX_RAW_DSP_CASE_INDEX} + 1")
+    if(WAVEX_RAW_DSP_FILTER STREQUAL "LADDER")
+        set(WAVEX_RAW_DSP_FILTER_ID 1)
+    else()
+        set(WAVEX_RAW_DSP_FILTER_ID 0)
+    endif()
+    add_compile_definitions(
+        WAVEX_RAW_DSP_BENCH=1
+        WAVEX_RAW_DSP_CASE=${WAVEX_RAW_DSP_CASE_ID}
+        WAVEX_RAW_DSP_FILTER=${WAVEX_RAW_DSP_FILTER_ID}
+        WAVEX_RAW_DSP_BLOCK_SIZE=${WAVEX_RAW_DSP_BLOCK_SIZE}
+        WAVEX_RAW_DSP_SECONDS=${WAVEX_RAW_DSP_SECONDS}
+        WAVEX_RAW_DSP_DETAIL=$<BOOL:${WAVEX_RAW_DSP_DETAIL}>
+        WAVEX_RAW_DSP_OUTPUT_PROBE=$<BOOL:${WAVEX_RAW_DSP_OUTPUT_PROBE}>)
+    set(FIRMWARE_SOURCES
+        src/bench/raw_dsp_main.cpp
+        src/audio/modulation_exp.cpp
+        src/memory_sections.cpp
+        src/runtime/system_heap.cpp)
+elseif(WAVEX_RAW_DSP_DETAIL OR WAVEX_RAW_DSP_OUTPUT_PROBE)
+    message(FATAL_ERROR "Raw DSP detail/output probe requires WAVEX_RAW_DSP_BENCH")
+endif()
+
 # The SRAM debug image cannot hold the baked tables (they overflow .text by about 129 KB),
 # so it builds them at boot instead (audio/rom_waveform_generator.hpp, same algorithm).
 if(NOT WAVEX_SRAM_DEBUG)
@@ -391,6 +439,14 @@ endif()
 # Include DaisyProject.cmake which handles all the STM32 configuration
 option(WAVEX_RTT_LOGGING "Mirror foreground logs to nonblocking RTT (bench only)" OFF)
 set(WAVEX_SEGGER_RTT_DIR "" CACHE PATH "SEGGERMicro/RTT checkout for the optional bench build")
+if(WAVEX_RAW_DSP_BENCH)
+    if(WAVEX_PROFILING_ENABLED OR WAVEX_RTT_LOGGING OR WAVEX_DAISY_HOT_PATH_LOGGING)
+        message(FATAL_ERROR "Raw DSP uses silent SWD counters; disable profiling/logging options")
+    endif()
+    if(NOT WAVEX_VOICE_OUTPUT_BACKEND STREQUAL "" AND NOT WAVEX_VOICE_OUTPUT_BACKEND STREQUAL "0")
+        message(FATAL_ERROR "Raw DSP uses the implemented stereo SAI1 output; TDM8 is a stub")
+    endif()
+endif()
 if(WAVEX_RTT_LOGGING)
     if(NOT WAVEX_BUILD_DEBUG)
         message(FATAL_ERROR "RTT logging is a debug-only bench option")
@@ -406,6 +462,12 @@ else()
 endif()
 
 include(DaisyProject)
+
+if(WAVEX_RAW_DSP_BENCH)
+    # GDB must know the report's types; debug metadata does not change -O2 or
+    # the loaded image. The toolchain otherwise clears build-type debug flags.
+    set_source_files_properties(src/bench/raw_dsp_main.cpp PROPERTIES COMPILE_OPTIONS "-g3")
+endif()
 
 if(WAVEX_SRAM_DEBUG)
     target_compile_definitions(${FIRMWARE_NAME} PRIVATE WAVEX_SRAM_DEBUG=1 WAVEX_ROM_BOOT_GENERATE=1)
@@ -476,10 +538,14 @@ target_include_directories(${FIRMWARE_NAME} SYSTEM PRIVATE
 if(NOT WAVEX_SRAM_DEBUG)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(WAVEX_CALLBACK_PLACEMENT_CHECK "${CMAKE_CURRENT_LIST_DIR}/../../scripts/check_callback_placement.py")
+    set(WAVEX_CALLBACK_PLACEMENT_ARGS "")
+    if(WAVEX_RAW_DSP_BENCH)
+        list(APPEND WAVEX_CALLBACK_PLACEMENT_ARGS --raw-dsp-bench)
+    endif()
     add_custom_command(TARGET ${FIRMWARE_NAME} POST_BUILD
         COMMAND "${Python3_EXECUTABLE}" "${WAVEX_CALLBACK_PLACEMENT_CHECK}"
             --nm "${CMAKE_NM}" --elf "$<TARGET_FILE:${FIRMWARE_NAME}>"
-            --linker "${WAVEX_ITCM_LDS}"
+            --linker "${WAVEX_ITCM_LDS}" ${WAVEX_CALLBACK_PLACEMENT_ARGS}
         VERBATIM)
     set_property(TARGET ${FIRMWARE_NAME} APPEND PROPERTY LINK_DEPENDS
         "${WAVEX_CALLBACK_PLACEMENT_CHECK}")
@@ -512,9 +578,12 @@ target_compile_definitions(wavex_lfo_math PRIVATE ARM_DSP_CONFIG_TABLES ARM_FAST
 target_compile_options(wavex_lfo_math PRIVATE -w)
 target_link_libraries(${FIRMWARE_NAME} PRIVATE wavex_lfo_math)
 
-target_link_options(${FIRMWARE_NAME} PRIVATE
-    "-Wl,--wrap=disk_read,--wrap=disk_write,--wrap=HAL_SD_IRQHandler,--wrap=SDMMC_CmdWriteSingleBlock,--wrap=SDMMC_CmdSendStatus"
-)
+if(WAVEX_RAW_DSP_BENCH)
+    target_link_options(${FIRMWARE_NAME} PRIVATE "-Wl,--wrap=HAL_DMA_IRQHandler")
+else()
+    target_link_options(${FIRMWARE_NAME} PRIVATE
+        "-Wl,--wrap=disk_read,--wrap=disk_write,--wrap=HAL_SD_IRQHandler,--wrap=SDMMC_CmdWriteSingleBlock,--wrap=SDMMC_CmdSendStatus")
+endif()
 
 # Set linker specs to use nano library with nosys stubs
 set(CMAKE_EXE_LINKER_FLAGS "--specs=nano.specs --specs=nosys.specs")

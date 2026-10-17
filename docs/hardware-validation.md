@@ -7085,3 +7085,179 @@ ESP32 binary SHA-256:
 Evidence: `logs/develop-load-play-final-20261012.xml`, `card-final.png` and
 the final build/flash logs in the same evidence directory. Daisy remains on
 the restored normal image, with `SDIO INFO` confirming diagnostic mode 0.
+
+## HV-051 — Isolated raw DSP and subsystem add-back
+
+**Status:** Open. The host tests exercise the fixed voice lifetime, audible
+output, ongoing modulation, block-size equivalence and statistics. Hardware
+screens below do not close independent-output, add-back or full-load gates.
+**Roadmap/design:** [Phase 2 capacity checkpoint](roadmap.md#2c--callback-capacity-checkpoint),
+[raw DSP build and measurement contract](performance_monitoring.md#isolated-raw-dsp-benchmark),
+[voice architecture](architecture.md#52-voice-architecture-target--partially-implemented).
+**Setup:** Daisy Seed, current bootloader, ST-Link/SWD, devcontainer, normal
+QSPI image retained for restoration, codec outputs connected to an independent
+recorder or SAI analyzer. Use the normal 480 MHz / 48 kHz / 48-frame QSPI
+configuration first. UART may remain physically connected; raw firmware never
+initializes it. Document capture gain, channels, clock drift and detection
+sensitivity. Avoid debugging/halting the target before counters freeze.
+
+- [ ] **051a — Progressive isolation:** run A, B, C, D and E for at least 60
+  audio seconds each, detail OFF, with the same optimization, placement, notes
+  and output level. Save each ELF/bin/hash, JSON histogram and physical audio.
+  Repeat D/E for both production SVF and ladder. **Pass for a short screen:**
+  eight continuously held voices, non-silent finite output, zero callback and
+  DMA-service deadline overruns, no DMA transfer errors, and no discontinuities
+  within the validated physical capture sensitivity. Retain the worst observed
+  callback and service-with-accounting percentages; apply the existing <70%
+  headroom policy when deciding continuation. A low mean alone does not pass.
+- [ ] **051b — Stage attribution:** repeat the same D/E workload with detail
+  ON. Compare oscillator, envelope/matrix, filter/tuning, mix, output-conversion
+  and total costs. **Pass:** stages belong to identified images and the peak
+  stage record is correlated with one callback; detail overhead is reported
+  separately. Never use detail ON as normal-image capacity evidence.
+- [ ] **051c — Production block soak:** run E at **48 samples per channel,
+  48 kHz, 1,000 callbacks per second** for one hour with independent output
+  monitoring. The user confirmed this production target on 2026-10-17; the
+  extra 16/32-frame screens below are diagnostic history, not acceptance work.
+  **Pass:** stable notes/modulation, zero
+  overruns/observed output discontinuities and no DMA errors. These isolated
+  results do not replace the integrated HV-019 soak.
+- [ ] **051d — Independent subsystem add-back:** after the short raw screen,
+  measure sequencer, control scheduling, UART RX, UART RX/TX, telemetry and
+  SD/sample streaming individually, removing each before the next. If no
+  obvious culprit appears, accumulate those components in that order. The
+  user authorized short screens of a few minutes per component on 2026-10-17;
+  the one-hour soak remains a separate acceptance gate. Reuse the exact
+  fixed DSP fixture, sample storage, filter settings and measurement boundaries.
+  Scheduler/events and protocol packets must be processed without mutating
+  the held voices; mixing another stream must be explicitly labeled. Record
+  maximum cycles, P99, overruns, IRQ/queue counters and independent output at
+  each stage, then reproduce the first failing transition. **Pass:** isolate
+  the added subsystem's cost without changing the sounding DSP workload.
+  Identify necessary dependencies (for example, UART TX for telemetry) and
+  prove each component is active with counts. Hold the control cadence and
+  48-frame block constant for attribution; neither 1 kHz nor 48 frames is a
+  hardware-imposed control rate. Add-back implementation/testing is in progress.
+- [ ] **051e — Control hammer and restoration:** at the appropriate add-back
+  stage, feed maximum sustainable valid no-op/control-read packets and scheduler
+  ticks without changing parameters or note allocation. Report received/drop
+  counts so "maximum rate" is measured. Compare the identical silent-control
+  baseline. Restore the pre-test normal QSPI image and verify boot, link and
+  audio operation. **Pass:** clean control-plane attribution plus a functioning
+  normal image; preserve unresolved synchronization, DMA and capacity findings.
+
+The counter `dma_underruns` is unavailable in this harness: zero HAL DMA errors
+does not exclude circular-DMA stale-buffer replay. Keep physical capture checks
+open until actually run. Preserve the historical 85.3713%/86.5040% capacity
+findings and all Phase 2 release gates regardless of isolated results.
+
+### 2026-10-17 — Raw DSP timing screen (partial)
+
+Measured on the connected STM32H750 at **480 MHz, 48 kHz, QSPI, `-O2`**,
+from `1d2219d53518` plus this diagnostic change. Each row below is a fresh
+boot with 60 seconds of rendered audio, 60,000 callbacks and detail OFF.
+Counters include the cold callbacks and freeze before the first debugger halt.
+These are diagnostic working-tree results, not a production capacity gate.
+
+| Case / filter | Callback average cycles | P99 upper cycles | Callback maximum cycles (%) | DMA-service maximum cycles (%) | Service + accounting maximum % | Binary SHA-256 prefix |
+|---|---:|---:|---:|---:|---:|---|
+| A / bypass | 43,825.4 | 44,544 | 50,823 (10.5881%) | 56,382 (11.7462%) | 11.7658% | `ee1e7702d00b` |
+| B / bypass | 86,046.7 | 94,208 | 101,839 (21.2165%) | 107,394 (22.3738%) | 22.3933% | `8562610cf315` |
+| C / bypass | 102,359.0 | 112,128 | 121,487 (25.3098%) | 127,042 (26.4671%) | 26.4867% | `9bf64ffcd3c9` |
+| D / SVF | 143,959.9 | 153,600 | 162,231 (33.7981%) | 167,786 (34.9554%) | 34.9750% | `4b227018785b` |
+| E / SVF | 144,146.8 | 153,600 | 162,371 (33.8273%) | 167,926 (34.9846%) | 35.0042% | `11651da10bd5` |
+| D / ladder | 154,401.6 | 163,840 | 172,555 (35.9490%) | 178,112 (37.1067%) | 37.1262% | `9a537edbeec4` |
+| E / ladder | 153,600.3 | 163,328 | 172,790 (35.9979%) | 177,750 (37.0312%) | 37.0508% | `9542aba1a822` |
+
+All seven rows recorded **zero callback/DMA-service deadline overruns, zero
+HAL DMA transfer errors and zero SAI error callbacks**. P99 is a conservative
+512-cycle histogram bound. DMA underruns remain **unavailable**; the wider
+service measurement still excludes IRQ entry latency and the final ISR return.
+The short screen supports ample execution-time headroom for this resident
+eight-mono-voice, sixteen-source fixture. It does not attribute the historical
+integrated 85.3713%/86.5040% results to a particular subsystem.
+
+Local evidence is under `logs/raw-dsp-bench-20261016/` (directory created during
+implementation on October 16): per-case `*-timing.json`, `*-run.json`, flash/SWD
+logs and archived `images/<case>/wavex-daisy.{elf,bin}`. JSON records contain the
+full ELF/binary hashes, both histograms, averages/P99/maxima and error counters.
+The original 8,126,464-byte QSPI application-area backup has SHA-256
+`4ebcb5c1b62e67d5dca52a50233b5aa6107ef99ce8d378a8fc12088d612b08ef`;
+its first 572,728 bytes matched the pre-test normal binary retained separately
+as `restore.bin`. Internal-flash bootloader and option bytes were not changed.
+
+The SSL 2+ Mk II captured physical inputs 1/2 at 48 kHz, S32_LE; USB loopback
+channels 3/4 were discarded. B–E and both ladder cases each produced exactly
+2,880,000 stereo frames, no ALSA capture errors and no clipped samples. A's
+initial 10-second capture resolved all eight expected note frequencies above
+nearby off-pitch measurements. C and later captures start two seconds after
+DFU returns to exclude codec startup transients. A later full 60-second A
+repeat also completed cleanly. Physical channel mapping was established by the
+probe: Daisy left reaches SSL input 2; Daisy right reaches input 1.
+
+Separate A, E/SVF and E/ladder output-probe images rendered the same full DSP
+workload before replacing the left channel with the existing continuity signal.
+Each captured 60 seconds and analyzed 59.8 seconds after edge exclusions:
+
+| Probe image | Minimum 2 ms correlation | Relative clock drift ppm | Suspect events | Binary SHA-256 prefix |
+|---|---:|---:|---:|---|
+| A | 0.845993 | 233.1510 | 0 | `3be388902a13` |
+| E / SVF | 0.842297 | 232.9944 | 0 | `b69db5fe58a4` |
+| E / ladder | 0.843133 | 232.9848 | 0 | `fe191eaf0a52` |
+
+The threshold was 0.82 with 119,597 overlapping windows per capture. Positive
+controls injected a repeated, silent or deleted 48-frame block into a clean
+physical A-probe capture; all three were detected. Five synthetic analyzer
+controls also passed. This establishes sensitivity to those full-block events,
+**not every possible glitch**: an existing eight-frame stale-prefix control is
+known to escape detection. Listening, calibration, one-hour soak and integrated
+capacity acceptance remain open. These probe images have their own timing
+cost and are not substituted for the musical-output timing rows.
+
+A final non-probe E/SVF repeat of the current report-v2 image (`71792d78d503`)
+recorded 60,000 callbacks, average 143,985.9 cycles, P99 upper 153,600, callback
+maximum 162,555 (33.8656%) and DMA-service maximum 168,116 (35.0242%), with zero
+deadline overruns or hardware error callbacks. The rebuilt normal image is
+byte-identical to `restore.bin` (SHA-256
+`bf98fc5fa6d04eb5ee067a62eb01ebcf9de02a4bf68247b5b36fa10974f42550`).
+Restoration is deferred while the user-authorized add-back tests run.
+
+Host validation: all **1,197 Daisy tests** passed, including five raw-fixture
+tests; those five also passed ASan/UBSan. Report/placement Python tests passed
+(3 + 7). Normal Stage A and Stage B builds, the benchmark variants and required
+pre-commit checks passed. No production DSP algorithm or protocol was changed.
+
+**Supplementary shorter-block history (not the production target):** E also
+completed 60 audio seconds at each shorter block
+size with both filters, detail OFF. The control clock remained 1 kHz. All four
+rows had zero callback/service overruns, DMA transfer errors and SAI callbacks;
+each physical capture contained 2,880,000 frames without ALSA errors or clipping.
+These extra stress checks preceded the user's clarification to focus all
+remaining testing and conclusions on 48 samples / 1,000 callbacks per second.
+
+| Filter / frames | Callbacks | Budget cycles | Callback average / P99 upper / maximum cycles | Callback maximum % | DMA-service maximum cycles (%) | Service + accounting maximum % | Binary SHA-256 prefix |
+|---|---:|---:|---|---:|---:|---:|---|
+| SVF / 32 | 90,000 | 320,000 | 98,537.2 / 111,616 / 116,755 | 36.4859% | 120,806 (37.7519%) | 37.7813% | `57d663ef4dcc` |
+| SVF / 16 | 180,000 | 160,000 | 50,477.6 / 64,512 / 70,991 | 44.3694% | 73,538 (45.9613%) | 46.0200% | `4d8b6e0c2157` |
+| Ladder / 32 | 90,000 | 320,000 | 104,787.7 / 118,272 / 123,248 | 38.5150% | 126,828 (39.6338%) | 39.6631% | `64eac1de7611` |
+| Ladder / 16 | 180,000 | 160,000 | 53,571.6 / 67,584 / 73,383 | 45.8644% | 75,932 (47.4575%) | 47.5163% | `663712dcb285` |
+
+**Stage attribution:** separate E/48 detail-ON runs each completed 60,000
+callbacks with zero overruns or hardware error callbacks. SVF binary
+`8fe11253d349` peaked at 176,097 callback cycles / 181,735 service cycles;
+ladder `719de201331b` peaked at 185,889 / 191,527. Instrumentation increased
+callback time; use the detail-OFF rows above for execution-time comparisons.
+
+| Stage | SVF average cycles | SVF cycles at peak service | Ladder average cycles | Ladder cycles at peak service |
+|---|---:|---:|---:|---:|
+| Oscillator reading/advance | 78,207.0 | 85,924 | 78,228.9 | 86,110 |
+| Modulation/envelopes/pitch | 17,691.6 | 24,727 | 17,691.5 | 24,727 |
+| Filters/tuning | 41,662.5 | 41,832 | 50,848.3 | 51,437 |
+| Mixing | 2,551.2 | 3,376 | 2,552.2 | 3,376 |
+| Output gain | 460.5 | 1,232 | 461.0 | 1,232 |
+
+Output conversion/driver return averaged 2,594.7 cycles and peaked at 2,626
+for both detail images. Stage columns are correlated to their own image's
+peak service callback; they omit uninstrumented work and timer overhead and
+must not be summed into a normal-image capacity percentage. D detail runs and
+the one-hour soak have not been performed.

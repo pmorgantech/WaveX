@@ -13,6 +13,16 @@ versioning and release process.
 
 ### Added
 
+- An isolated Daisy `WAVEX_RAW_DSP_BENCH` QSPI image with deterministic A–E
+  workloads, eight held notes, bench-only dual resident saw/square sources,
+  production envelopes/LFOs/modulation and SVF/ladder filtering. UART, control
+  queues, sequencing, SD and telemetry are excluded. Silent DWT counters expose
+  callback and DMA-service averages, bounded P99, maxima, overruns and optional
+  stage attribution through an SWD report with image hashes. A separate variant
+  reuses the physical-output continuity probe after rendering the full fixture.
+  Physical output, subsystem add-back and full-load acceptance remain tracked
+  in HV-051/HV-019.
+
 - Sample Memory now offers **Play on keys**, with confirmed Track replacement
   and an automatic full-keyboard Voice/Preset, plus **To Voice** for assigning
   to an existing map. **From card** loads directly into the selected Voice pad

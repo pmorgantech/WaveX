@@ -183,6 +183,10 @@ function(add_wavex_test test_source)
 
     add_executable(${test_name} ${test_source})
 
+    if(test_name STREQUAL "raw_dsp_bench_test")
+        target_compile_definitions(${test_name} PRIVATE WAVEX_RAW_DSP_BENCH=1)
+    endif()
+
     if(test_name STREQUAL "envelope_scan_test")
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/spi_protocol/protocol.cpp

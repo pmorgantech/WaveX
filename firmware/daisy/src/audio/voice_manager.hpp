@@ -23,6 +23,7 @@
 
 #include "audio/mod_matrix.hpp"
 #include "audio/track_mix.hpp"
+#include "bench/raw_dsp_timing.hpp"
 #include "envelope.hpp"
 #include "fade.hpp"
 #include "live_note_id.hpp"
@@ -170,6 +171,11 @@ struct VoiceSampleState {
 
 // The base is the sample cursor feeding this voice's DSP chain.
 struct VoiceInstance : VoiceSampleState {
+#if WAVEX_RAW_DSP_BENCH
+    // Bench-only second resident source feeding the SAME filter/amp chain.
+    // It is not a second admitted note, stereo channel, or stored Voice field.
+    VoiceSampleState bench_source;
+#endif
     VoiceState state = VoiceState::Idle;
     float gain = 0.0f;  // 0..1, derived from velocity (× gain_mul)
     float dry_gain = 0, zone_pan = .5f;
@@ -436,6 +442,9 @@ class VoiceManager {
     // InitEstablishesDefaultsFromZeroedMemory pins that.
     void Init(uint32_t sample_rate) {
         sample_rate_ = sample_rate > 0 ? sample_rate : 48000;
+#if WAVEX_RAW_DSP_BENCH
+        bench_filters_ = true;
+#endif
         pending_dsp_mask_ = 0;
         defer_dsp_ = false;
         frame_clock_ = beat_clock_ = 0;
@@ -1026,10 +1035,12 @@ class VoiceManager {
     // Optional caller-owned peak hold, one cell per Track. Records the maximum
     // individual voice contribution, not a phase-dependent sum/clip meter.
     void Render(float* out_l, float* out_r, size_t block_size, float* track_peaks = nullptr) {
+        RAW_DSP_BEGIN(clear_cycles);
         for (size_t i = 0; i < block_size; ++i) {
             out_l[i] = 0.0f;
             out_r[i] = 0.0f;
         }
+        RAW_DSP_END(Mixing, clear_cycles);
         RenderAdd(out_l, out_r, block_size, track_peaks);
     }
 
@@ -1052,6 +1063,7 @@ class VoiceManager {
             const size_t start_offset =
                 v.start_offset_frames < block_size ? v.start_offset_frames : block_size;
             v.start_offset_frames = 0;
+            RAW_DSP_BEGIN(pitch_cycles);
 
             // Modulation-matrix destinations, applied once per voice per
             // block (param-locks-and-modulation.md §3) - never per sample.
@@ -1064,16 +1076,32 @@ class VoiceManager {
             if (v.increment != increment) {
                 v.SetIncrement(increment);
             }
+#if WAVEX_RAW_DSP_BENCH
+            if (v.bench_source.sample) {
+                const float second_increment = v.bench_source.base_increment * VoicePitchScale(v) *
+                                               v.SourcePitchModulation(v.bench_source);
+                if (v.bench_source.increment != second_increment)
+                    v.bench_source.SetIncrement(second_increment);
+            }
+#endif
+            RAW_DSP_END(Modulation, pitch_cycles);
+            RAW_DSP_BEGIN(tuning_cycles);
             // Returning modulation to identity is itself an update. Skipping
             // that transition would leave the last modulated cutoff latched.
-            if (v.mod_cutoff_mul != 1.0f || v.mod_resonance_offset != 0.f ||
-                v.modulation_cutoff_dirty) {
+            if (
+#if WAVEX_RAW_DSP_BENCH
+                bench_filters_ &&
+#endif
+                (v.mod_cutoff_mul != 1.0f || v.mod_resonance_offset != 0.f ||
+                 v.modulation_cutoff_dirty)) {
                 v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
                                        v.base_resonance + v.mod_resonance_offset);
                 if (v.render_channels == 2)
                     v.right_filter.SetTuningFrom(v.filter);
                 v.modulation_cutoff_dirty = false;
             }
+            RAW_DSP_END(Filters, tuning_cycles);
+            RAW_DSP_BEGIN(gain_cycles);
 
             // Track gain and pan fold in HERE - once per voice per block,
             // outside the sample loop below - so the mixer costs two multiplies
@@ -1096,6 +1124,7 @@ class VoiceManager {
             const float left_gain = gain * (stereo ? std::min(1.f, 2.f * (1.f - pan)) : 1.f - pan);
             const float right_gain = gain * (stereo ? std::min(1.f, 2.f * pan) : pan);
             const float source_level = v.SourceLevel(v);
+            RAW_DSP_END(Mixing, gain_cycles);
 
             // Region fades, prepared once per voice per block: Prepare() holds
             // the only divides, so the per-sample Gain() below is a multiply
@@ -1125,12 +1154,24 @@ class VoiceManager {
                     }
                     uint32_t frame = 0;
                     bool ended = false;
+                    RAW_DSP_BEGIN(source_cycles);
                     StereoFrame s = ReadSource(v, frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
                     if (ended)
                         v.envelope.Release();
                     s *= source_level;
+#if WAVEX_RAW_DSP_BENCH
+                    if (v.bench_source.sample) {
+                        uint32_t second_frame = 0;
+                        bool second_ended = false;
+                        const auto second = ReadSource(v.bench_source, second_frame, second_ended);
+                        s.left += second.left * v.bench_source.source_level;
+                        s.right += second.right * v.bench_source.source_level;
+                        if (!second_ended)
+                            v.bench_source.AdvancePhase();
+                    }
+#endif
                     // The region fade shapes the SOURCE, before the filter,
                     // as every source stage does. It used to sit
                     // after the filter and envelope, where a sample's
@@ -1140,10 +1181,22 @@ class VoiceManager {
                     // (found 2026-09-14 chasing a ladder that would not sing).
                     if (apply_region_fade)
                         s *= region_fade.Gain(frame);
-
+                    RAW_DSP_END(Oscillators, source_cycles);
+                    RAW_DSP_BEGIN(filter_cycles);
+#if WAVEX_RAW_DSP_BENCH
+                    const float left = bench_filters_ ? v.filter.Process(s.left) : s.left;
+                    const float right =
+                        stereo ? (bench_filters_ ? v.right_filter.Process(s.right) : s.right)
+                               : left;
+#else
                     const float left = v.filter.Process(s.left);
                     const float right = stereo ? v.right_filter.Process(s.right) : left;
+#endif
+                    RAW_DSP_END(Filters, filter_cycles);
+                    RAW_DSP_BEGIN(envelope_cycles);
                     const float env = v.envelope.Process();
+                    RAW_DSP_END(Modulation, envelope_cycles);
+                    RAW_DSP_BEGIN(mix_cycles);
                     const float contribution_l = left * env * left_gain;
                     const float contribution_r = right * env * right_gain;
                     out_l[i] += contribution_l;
@@ -1152,14 +1205,17 @@ class VoiceManager {
                         *peak = std::max(
                             *peak, std::max(std::fabs(contribution_l), std::fabs(contribution_r)));
                     }
+                    RAW_DSP_END(Mixing, mix_cycles);
 
                     if (v.envelope.IsIdle()) {
                         v.state = VoiceState::Idle;
                         break;
                     }
 
+                    RAW_DSP_BEGIN(advance_cycles);
                     if (!ended)
                         v.AdvancePhase();
+                    RAW_DSP_END(Oscillators, advance_cycles);
                 }
             };
             if (stereo)
@@ -1392,6 +1448,30 @@ class VoiceManager {
         return voices_[i];
     }
 
+#if WAVEX_RAW_DSP_BENCH
+    // Startup only, after the eight primary notes are admitted. Both sources
+    // must be mono, immutable and resident for the complete bench run.
+    void ConfigureRawDspBench(uint8_t slot, const VoiceSampleParams* second, bool filters) {
+        bench_filters_ = filters;
+        if (slot >= voices_.size())
+            return;
+        auto& v = voices_[slot];
+        v.bench_source = VoiceSampleState{};
+        if (second)
+            InitSource(v.bench_source, *second, VoicePitchScale(v));
+    }
+
+    // Held gates and note identities remain unchanged. Re-entering Attack
+    // from sustain keeps all envelopes doing work without admission/stealing.
+    void RetriggerRawDspEnvelopes() {
+        for (auto& v: voices_) {
+            v.envelope.Retrigger();
+            v.env2.Retrigger();
+            v.env3.Retrigger();
+        }
+    }
+#endif
+
     // Callback-owned, same-block transaction. Admission/envelopes remain eager;
     // only DSP for notes replaced before their first observation can be skipped.
     void BeginDeferredDsp() {
@@ -1466,6 +1546,9 @@ class VoiceManager {
     }
 
    private:
+#if WAVEX_RAW_DSP_BENCH
+    bool bench_filters_ = true;
+#endif
     static void ApplySourceLive(VoiceSampleState& source, const VoiceSoundParams& p) {
         if (!source.voice_source)
             return;

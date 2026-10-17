@@ -57,6 +57,28 @@ class CallbackPlacementTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no callback"):
             placement.check(SYMBOLS, ".wavex_callback_text : {} > RAM_D2")
 
+    def test_raw_bench_requires_dtcm_counters_and_excludes_control(self):
+        symbols = "\n".join(
+            row for row in SYMBOLS.splitlines() if "LiveNoteRuntime" not in row
+        )
+        symbols += """
+20000000 00004400 B wavex_raw_dsp_report
+20004400 00000004 B wavex_raw_dsp_dma_errors
+20004404 00000004 B wavex_raw_dsp_sai_errors
+00001000 00000080 T __wrap_HAL_DMA_IRQHandler
+90002000 00000002 T Default_Handler
+90002000 00000002 W UART4_IRQHandler
+"""
+        self.assertEqual(placement.check(symbols, LINKER, True), 1)
+        for forbidden in ("_ZNSequencerTransport", "_ZNLinkSend", "f_mount"):
+            with self.subTest(forbidden=forbidden):
+                with self.assertRaisesRegex(ValueError, "excluded subsystem"):
+                    extra = f"90000000 00000080 T {forbidden}\n"
+                    placement.check(symbols + extra, LINKER, True)
+        with self.assertRaisesRegex(ValueError, "outside static DTCM"):
+            bad = symbols.replace("20000000 00004400", "24000000 00004400")
+            placement.check(bad, LINKER, True)
+
 
 if __name__ == "__main__":
     unittest.main()

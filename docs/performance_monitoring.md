@@ -462,6 +462,132 @@ exact clean commit before using it for a phase, release, or chip decision.
 
 ---
 
+### Isolated raw DSP benchmark
+
+`WAVEX_RAW_DSP_BENCH=ON` selects a separate Daisy entry point and source list
+for the Phase 2 capacity investigation. It runs the production resident sample
+reader, VoiceManager, envelopes, LFOs, matrix, digital filters, stereo summing,
+master gain and libDaisy SAI1 DMA output. UART RX/TX, inter-MCU parsers/queues,
+sequencer, SD, Pool, recording, CV transactions, USB logging and telemetry are
+absent. The link check rejects accidental inclusion of those control/storage
+paths. Seed clock/codec/SDRAM setup and its system timebase remain.
+
+The eight held notes are C2, E2, G2, C3, E3, G3, C4 and E4. Startup admits
+each once; there is no subsequent allocation or stealing. A bench-only second
+resident source feeds the same voice filter/amp, so this is eight voices and
+sixteen independent source cursors, not sixteen filter/envelope chains. Both
+sources use the existing band-limited ROM saw/square samples copied to SDRAM.
+This exercises the production **single-cycle sampler**, not the deferred
+wavetable scanning engine. Normal Voice data/files/wire messages still contain
+one oscillator.
+
+| Case | Voices | Oscillators per voice | Modulation | Filter |
+|---|---:|---:|---|---|
+| A | 8 | 1 saw | off, unity amp sustain | bypass |
+| B | 8 | saw + square | off, unity amp sustain | bypass |
+| C | 8 | saw + square | 3 envelopes, 2 LFOs, 5 routes | bypass |
+| D | 8 | saw + square | same routes | production 24 dB, drive 0.25, resonance 0.35 |
+| E | 8 | saw + square | faster LFOs, deeper pitch/cutoff movement | production 24 dB, drive 0.8, resonance 0.95 |
+
+Routes are velocity → gain, LFO1 → pitch, LFO2 and ENV2 → cutoff, and ENV3 →
+oscillator pitch. The production sampler has no modulation-index destination.
+All three envelopes re-enter attack every 250 ms without releasing gates or
+changing note identity. E's cutoff range remains below Nyquist so a filter
+bypass cannot conceal its cost. Choose `SVF` or `LADDER`; both use their normal
+nonlinear processing. Neither current production topology uses oversampling;
+the retired Huovilainen implementations are not substituted.
+
+Build **inside the devcontainer**, using a new build directory for every flag
+combination (the wrapper preserves existing CMake caches):
+
+```bash
+make -C firmware/daisy -j$(nproc) BUILD_DIR=build-raw-E \
+  CMAKE_EXTRA_ARGS="-DWAVEX_RAW_DSP_BENCH=ON -DWAVEX_RAW_DSP_CASE=E" bin
+```
+
+Other options are `WAVEX_RAW_DSP_FILTER=SVF|LADDER`,
+`WAVEX_RAW_DSP_BLOCK_SIZE=16|32|48`, `WAVEX_RAW_DSP_SECONDS=60` (1–86400), and
+`WAVEX_RAW_DSP_DETAIL=ON|OFF`. Defaults are E/SVF/48/60/OFF. The independent
+control divider retains the production 1 kHz modulation clock at all three
+block sizes; 32-frame callbacks sometimes contain two control slices. QSPI
+layout is required; SRAM debug timing is deliberately refused. Debug type
+information is retained in the ELF without changing the production `-O2`.
+
+For a separate downstream continuity check, `WAVEX_RAW_DSP_OUTPUT_PROBE=ON`
+reuses the [independent output probe](#independent-output-probe). It renders the
+complete fixture, then replaces only the left output with the fixed sequence;
+the right output remains musical. Probe work is included in callback timing,
+and the SWD report identifies `output_probe=1`. Use the existing capture/analyzer
+and its positive controls. This variant cannot establish normal-image timing
+or sound quality, and the analyzer's documented short-prefix blind spot remains.
+The option defaults OFF and does not enable normal profiling/logging.
+
+Flash through the existing [QSPI DFU procedure](flashing.md#daisy-seed-backend).
+Keep a known-good normal binary for restoration. Once the raw image runs,
+software USB DFU triggering is unavailable: use BOOT/RESET or the Daisy
+bootloader's backup-SRAM request through SWD. Do not use the obsolete Makefile
+`auto-flash` option-byte workflow. The raw build neither changes option bytes
+nor replaces the internal-flash bootloader.
+
+The connected ST-Link/V2 was reliable at `adapter speed 1000` (950 kHz
+effective); the initial 4 MHz halt attempt timed out. With the application
+running and backup SRAM initialized by the bootloader, the tested SWD recovery
+command is:
+
+```bash
+openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+  -c 'adapter speed 1000; init; halt; mww 0x38800000 0xb0074efa; reset run; shutdown'
+```
+
+This writes the same backup-SRAM infinite-timeout request as libDaisy's
+`System::ResetToBootloader(DAISY_INFINITE_TIMEOUT)`. Wait for the Daisy DFU
+device before downloading the next image at `0x90040000`.
+
+Counters freeze automatically after the configured number of **rendered audio
+frames**, including cold callbacks; audio continues sounding indefinitely.
+Leave the target running without debugger halts during capture. Wait the
+capture duration plus a margin, start the [SWD server](flashing.md#debug-probe-workflows-swd-not-dfu),
+then read the exact tested ELF:
+
+```bash
+gdb-multiarch -batch firmware/daisy/build-raw-E/wavex-daisy.elf \
+  -ex 'target remote localhost:3333' -ex 'monitor halt' \
+  -ex 'source scripts/raw_dsp_report.py' \
+  -ex 'raw-dsp-report logs/raw-E.json' -ex 'detach'
+```
+
+The exporter refuses incomplete captures. If you attached too early, reset and
+repeat; continuing after a debugger halt does not repair that measurement.
+Archive the JSON, ELF, binary, build flags and physical-output capture together.
+The report includes ELF/binary hashes, actual clock/rate/block budget, callback
+counts, arithmetic average, P99 upper bound (512-cycle histogram resolution),
+maximum, maximum CPU percentage and deadline overruns. Equality with the budget
+is not counted as an overrun. The histogram's overflow bucket uses the observed
+maximum as a conservative P99 bound. Counters and totals are 64 bit.
+
+`callback` measures application DSP. `dma_service` wraps `HAL_DMA_IRQHandler`
+through input conversion, DSP and final float-to-SAI conversion. Its output
+conversion measurement includes the short driver return. Both exclude hardware
+event-to-IRQ entry latency; `dma_service` also excludes the outer interrupt
+prologue/epilogue and its own statistics update. `accounting_max` measures that
+update; `service_with_accounting_max` includes it in the same invocation except
+the final counter stores. These boundaries must accompany any timing claim.
+
+Detail ON adds per-stage cycle reads for oscillators, modulation/envelopes,
+filters (including tuning), mixing and output gain, with totals/maxima and the
+stages of the exact peak DMA service. It has substantial per-sample overhead.
+Run it separately to attribute work; use detail OFF for the primary comparison.
+Stages exclude some control/loop/timer overhead and must not be forced to sum
+to the total or treated as normal-image percentages.
+
+**DMA underruns are reported as unavailable**, not zero. HAL DMA transfer
+errors and SAI error callbacks are separate counters. Circular DMA can replay
+stale samples without a hardware transfer error. Independent codec/SAI capture
+and listening remain necessary; rendered-frame duration is not proof that
+every physical output frame arrived on time. See [HV-051](hardware-validation.md#hv-051--isolated-raw-dsp-and-subsystem-add-back)
+for the A–E procedure and gated subsystem add-back sequence. A short isolated
+pass does not close HV-019 or the full production capacity/soak gate.
+
 ## Part 2 - ESP32 UI rendering
 
 For touch-to-confirmed-refresh timestamps, submitted pixel counts and the
