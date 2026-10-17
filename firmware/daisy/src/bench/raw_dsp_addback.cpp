@@ -6,6 +6,8 @@
 
 #include "audio/cpu_load_stats.hpp"
 #include "audio/snapshot_mailbox.hpp"
+#include "bench/raw_dsp_config.hpp"
+#include "bench/raw_dsp_control_clock.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -37,7 +39,7 @@ Report wavex_raw_addback_report WAVEX_DTCM_DATA;
 namespace {
 std::atomic<bool> frozen{false};
 Report foreground;
-uint32_t last_control = 0, last_tx = 0, last_sd = 0;
+uint32_t last_tx = 0, last_sd = 0;
 #if WAVEX_RAW_DSP_ADDBACK & 3
 // Same AXI storage class as the production transport. No audio allocation.
 BssStatic<Sequencer::SequencerTransport> transport;
@@ -46,6 +48,7 @@ Sequencer::TriggerEvent events[Sequencer::kMaxEventsPerTick];
 #endif
 #endif
 #if WAVEX_RAW_DSP_ADDBACK & 2
+RawDspBench::ControlPublisherClock<WAVEX_RAW_DSP_CONTROL_HZ> control_clock;
 Sequencer::SequencerCommandQueue<32> commands;
 AudioEngine::MixerControlHandoff mixer_handoff;
 Mix::TrackMixer control_mixer;
@@ -135,7 +138,10 @@ bool Init(daisy::DaisySeed& hw) {
     foreground.sd_speed = static_cast<uint32_t>(Storage::SdSdio::CurrentSpeedIndex());
 #endif
     (void)hw;
-    last_control = last_tx = last_sd = daisy::System::GetNow();
+    last_tx = last_sd = daisy::System::GetNow();
+#if WAVEX_RAW_DSP_ADDBACK & 2
+    control_clock.Init(last_tx);
+#endif
     r.ready = 1;
     return true;
 }
@@ -231,8 +237,7 @@ void Pump() {
     ++r.foreground_calls;
     const uint32_t now = daisy::System::GetNow();
 #if WAVEX_RAW_DSP_ADDBACK & 2
-    if (now != last_control) {
-        last_control = now;
+    if (control_clock.Due(now)) {
         Sequencer::SequencerCommand c;
         c.transport = {
             Protocol::SEQ_TRANSPORT_CONFIGURE, Protocol::SEQ_CLOCK_INTERNAL, 0, 1, 18000, 0};

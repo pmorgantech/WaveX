@@ -39,6 +39,7 @@ def summarize(values, histogram, budget, core_hz):
     return {
         **values,
         "average_cycles": values["total"] / calls,
+        "average_cpu_percent": 100 * values["total"] / calls / budget,
         "p99_upper_cycles": p99,
         "p99_bin_cycles": BIN_CYCLES,
         "histogram_overflow_calls": histogram[-1],
@@ -65,7 +66,7 @@ def register_gdb_command():
             def number(name):
                 return int(report[name])
 
-            if number("version") not in (1, 2) or number("ready") != 1:
+            if number("version") not in (1, 2, 3) or number("ready") != 1:
                 raise gdb.GdbError("bad report version or audio startup")
             if not number("frozen"):
                 raise gdb.GdbError(
@@ -97,6 +98,12 @@ def register_gdb_command():
                 number("output_probe") if number("version") >= 2 else 0
             )
             data["topology"] = ("SVF", "LADDER")[data["topology"]]
+            data["control_hz"] = (
+                number("control_hz") if number("version") >= 3 else 1000
+            )
+            if number("version") >= 3:
+                data["control_ticks"] = number("control_ticks")
+                data["envelope_retriggers"] = number("envelope_retriggers")
             data["measured_audio_seconds"] = (
                 data["rendered_frames"] / data["sample_rate"]
             )
@@ -185,6 +192,7 @@ def register_gdb_command():
             gdb.write(
                 f"raw DSP: case={data['scenario']} filter={data['topology']} "
                 f"block={data['block_size']} detail={data['detail']} "
+                f"control_hz={data['control_hz']} "
                 f"output_probe={data['output_probe']}\n"
             )
             for name in ("callback", "dma_service"):

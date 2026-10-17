@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- The Daisy raw-DSP benchmark supports a 64-frame / 750 Hz control-rate
+  comparison, with matched-duration average/peak budget reporting and explicit
+  control-tick/retrigger counts. The normal application retains its current
+  block size; the combined hardware comparison is tracked in HV-051f.
+
 - Daisy raw-DSP subsystem add-back masks exercise scheduler/control handoffs,
   UART, telemetry and read-only SD DMA independently or cumulatively, with
   frozen activity counters and unchanged held voices. TX-only images exclude

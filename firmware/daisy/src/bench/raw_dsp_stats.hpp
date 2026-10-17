@@ -61,7 +61,7 @@ struct StageStats {
 // counters at a completed callback boundary. SWD reads only after frozen == 1.
 // frozen counters do not stop or change the sounding workload.
 struct Report {
-    uint32_t version = 2;
+    uint32_t version = 3;
     uint32_t core_hz = 0, sample_rate = 48000, block_size = 48, budget = 0;
     uint32_t scenario = 0, topology = 0, detail = 0, voices = 8, oscillators = 2;
     uint32_t frozen = 0, ready = 0;
@@ -76,6 +76,7 @@ struct Report {
     // circular DMA. Never report this as a measured zero DMA underrun count.
     uint32_t dma_underruns_available = 0;
     uint32_t output_probe = 0;
+    uint32_t control_hz = 1000, control_ticks = 0, envelope_retriggers = 0;
 };
 
 }  // namespace WaveX::RawDspBench

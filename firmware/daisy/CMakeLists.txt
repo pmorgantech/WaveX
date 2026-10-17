@@ -169,7 +169,8 @@ set(WAVEX_RAW_DSP_CASE "E" CACHE STRING "Raw DSP workload: A, B, C, D or E")
 set_property(CACHE WAVEX_RAW_DSP_CASE PROPERTY STRINGS A B C D E)
 set(WAVEX_RAW_DSP_FILTER "SVF" CACHE STRING "Production filter: SVF or LADDER")
 set_property(CACHE WAVEX_RAW_DSP_FILTER PROPERTY STRINGS SVF LADDER)
-set(WAVEX_RAW_DSP_BLOCK_SIZE "48" CACHE STRING "Raw DSP block size: 16, 32 or 48")
+set(WAVEX_RAW_DSP_BLOCK_SIZE "48" CACHE STRING "Raw DSP block size: 16, 32, 48 or 64 frames")
+set(WAVEX_RAW_DSP_CONTROL_HZ "1000" CACHE STRING "Raw DSP control rate: 1000 or 750 Hz")
 set(WAVEX_RAW_DSP_SECONDS "60" CACHE STRING "Audio-clock capture duration before counters freeze")
 set(WAVEX_RAW_DSP_ADDBACK "0" CACHE STRING "Bench bits: sequencer=1 controls=2 RX=4 TX=8 telemetry=16 SD=32")
 option(WAVEX_RAW_DSP_DETAIL "Raw DSP stage attribution (diagnostic overhead)" OFF)
@@ -180,9 +181,10 @@ if(WAVEX_RAW_DSP_BENCH)
     endif()
     if(NOT WAVEX_RAW_DSP_CASE MATCHES "^[ABCDE]$"
        OR NOT WAVEX_RAW_DSP_FILTER MATCHES "^(SVF|LADDER)$"
-       OR NOT WAVEX_RAW_DSP_BLOCK_SIZE MATCHES "^(16|32|48)$"
+       OR NOT WAVEX_RAW_DSP_BLOCK_SIZE MATCHES "^(16|32|48|64)$"
+       OR NOT WAVEX_RAW_DSP_CONTROL_HZ MATCHES "^(1000|750)$"
        OR NOT WAVEX_RAW_DSP_SECONDS MATCHES "^[1-9][0-9]*$")
-        message(FATAL_ERROR "Invalid raw DSP case, filter, block size or duration")
+        message(FATAL_ERROR "Invalid raw DSP case, filter, block size, control rate or duration")
     endif()
     if(WAVEX_RAW_DSP_SECONDS GREATER 86400)
         message(FATAL_ERROR "Raw DSP capture must be at most 86400 seconds")
@@ -197,8 +199,9 @@ if(WAVEX_RAW_DSP_BENCH)
     if(WAVEX_RAW_DSP_TELEMETRY AND NOT WAVEX_RAW_DSP_TX)
         message(FATAL_ERROR "Telemetry add-back requires TX bit 8")
     endif()
-    if(WAVEX_RAW_DSP_ADDBACK AND NOT WAVEX_RAW_DSP_BLOCK_SIZE STREQUAL "48")
-        message(FATAL_ERROR "Hold the 48-frame workload constant during add-back")
+    math(EXPR WAVEX_RAW_DSP_CONTROL_FRAMES "48000 / ${WAVEX_RAW_DSP_CONTROL_HZ}")
+    if(WAVEX_RAW_DSP_ADDBACK AND NOT WAVEX_RAW_DSP_BLOCK_SIZE EQUAL WAVEX_RAW_DSP_CONTROL_FRAMES)
+        message(FATAL_ERROR "Add-back requires one control tick per callback: 48/1000 or 64/750")
     endif()
     string(FIND "ABCDE" "${WAVEX_RAW_DSP_CASE}" WAVEX_RAW_DSP_CASE_INDEX)
     math(EXPR WAVEX_RAW_DSP_CASE_ID "${WAVEX_RAW_DSP_CASE_INDEX} + 1")
@@ -213,6 +216,7 @@ if(WAVEX_RAW_DSP_BENCH)
         WAVEX_RAW_DSP_CASE=${WAVEX_RAW_DSP_CASE_ID}
         WAVEX_RAW_DSP_FILTER=${WAVEX_RAW_DSP_FILTER_ID}
         WAVEX_RAW_DSP_BLOCK_SIZE=${WAVEX_RAW_DSP_BLOCK_SIZE}
+        WAVEX_RAW_DSP_CONTROL_HZ=${WAVEX_RAW_DSP_CONTROL_HZ}
         WAVEX_RAW_DSP_SECONDS=${WAVEX_RAW_DSP_SECONDS}
         WAVEX_RAW_DSP_DETAIL=$<BOOL:${WAVEX_RAW_DSP_DETAIL}>
         WAVEX_RAW_DSP_OUTPUT_PROBE=$<BOOL:${WAVEX_RAW_DSP_OUTPUT_PROBE}>)

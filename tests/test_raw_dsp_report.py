@@ -29,6 +29,7 @@ class RawDspReportTest(unittest.TestCase):
         )
         self.assertEqual(summary["p99_upper_cycles"], 512)
         self.assertEqual(summary["maximum_cpu_percent"], 125)
+        self.assertAlmostEqual(summary["average_cpu_percent"], 1.3556)
         self.assertEqual(summary["maximum_microseconds"], 1250)
         self.assertEqual(summary["histogram_overflow_calls"], 10)
 

@@ -119,8 +119,10 @@ claim release readiness. Keep the backend-upgrade planning evidence available.
   fixture when isolating control work and compare matched firmware images.
   Measure frontend console/UART admission under bursts, distinguishing sender
   queue overflow from receiver faults and audio deadline misses. Keep the
-  control cadence fixed for comparisons; evaluate any block/control-rate change
-  separately. Resolve integrated callback/driver costs before changing DSP
+  control cadence fixed for component attribution. Extend the separate
+  block/control-rate comparison in HV-051f to production only after its fixed
+  frame limits and control/timebase assumptions are qualified. Resolve integrated
+  callback/driver costs before changing DSP
   algorithms or the backend.
 
 ### 2.P — Panel controls and MIDI I/O (physical integration)
@@ -575,8 +577,10 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   Keep PCM16 storage with float rendering until matched DWT evidence justifies
   a format change. Qualify silent-source filter decay and inherited FPU
   flush-to-zero state separately; the continuously sounding fixture does not
-  cover denormal timing. A 64-frame production trial must first resolve the
-  recording path's fixed 48-frame buffers/guard, then repeat full-load checks.
+  cover denormal timing. A 64-frame / 750 Hz production trial must first resolve
+  the recording path's fixed 48-frame buffers/guard and audit fixed 1 kHz
+  control/timebase assumptions, then repeat full-load timing/listening checks
+  and the one-hour soak. The HV-051f component benchmark excludes those paths.
 - **Callback measurement:** use matched profiling images with observed threshold
   counts, consecutive over-budget runs and explicit missing-window counts; retain
   outer mean/maximum comparisons. Repeat or interleave controls before attributing

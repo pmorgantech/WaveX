@@ -13,7 +13,7 @@ namespace WaveX::RawDspBench {
 
 enum class Scenario : uint8_t { A = 1, B, C, D, E };
 constexpr uint8_t kNotes[8] = {36, 40, 43, 48, 52, 55, 60, 64};
-constexpr uint32_t kSampleRate = 48000, kControlFrames = 48;
+constexpr uint32_t kSampleRate = 48000;
 static_assert(WAVEX_NUM_VOICE_INSTANCES == 8, "This experiment holds exactly eight voices");
 
 // Tables are CPU-only SDRAM, shared and immutable after startup. Use the
@@ -31,14 +31,18 @@ struct Tables {
     }
 };
 
-class Workload {
+template <uint32_t ControlHz>
+class WorkloadAtRate {
+    static_assert(ControlHz == 1000 || ControlHz == 750, "Unsupported benchmark control rate");
+    static constexpr uint32_t kControlFrames = kSampleRate / ControlHz;
+
    public:
     // Explicit initialization also covers objects placed in NOLOAD DTCM.
     bool Init(const Tables& tables, Scenario scenario, AudioEngine::FilterTopology topology) {
         using namespace AudioEngine;
         namespace Rom = Audio::RomWaveforms;
         scenario_ = scenario;
-        control_remaining_ = retrigger_ticks_ = 0;
+        control_remaining_ = retrigger_frames_ = control_ticks_ = retriggers_ = 0;
         frames_ = 0;
         manager_.Init(kSampleRate);
         master_.Init(static_cast<float>(kSampleRate));
@@ -96,17 +100,19 @@ class Workload {
 
     void Process(float* left, float* right, size_t frames) {
         size_t offset = 0;
-        // Maintain the production 1 kHz control clock for 16/32/48-frame DMA
-        // blocks. A 32-frame callback sometimes straddles a control boundary.
+        // Control cadence is audio-clocked, independent of DMA partitioning.
+        // Preserve the 250-ms retrigger period when it spans fractional ticks.
         while (offset < frames) {
             if (!control_remaining_) {
+                ++control_ticks_;
                 if (scenario_ >= Scenario::C) {
                     RAW_DSP_BEGIN(mod_cycles);
-                    if (retrigger_ticks_ == 250) {
+                    if (retrigger_frames_ >= kSampleRate / 4) {
                         manager_.RetriggerRawDspEnvelopes();
-                        retrigger_ticks_ = 0;
+                        retrigger_frames_ -= kSampleRate / 4;
+                        ++retriggers_;
                     }
-                    ++retrigger_ticks_;
+                    retrigger_frames_ += kControlFrames;
                     const AudioEngine::ModSlotResolver resolver{this, Resolve};
                     manager_.TickModulation(resolver, {}, kControlFrames);
                     RAW_DSP_END(Modulation, mod_cycles);
@@ -130,16 +136,20 @@ class Workload {
 
     const AudioEngine::VoiceManager& Voices() const { return manager_; }
     uint64_t Frames() const { return frames_; }
+    uint32_t ControlTicks() const { return control_ticks_; }
+    uint32_t EnvelopeRetriggers() const { return retriggers_; }
 
    private:
     static const AudioEngine::ModSlot* Resolve(const void* ctx, uint8_t) {
-        return static_cast<const Workload*>(ctx)->slots_.data();
+        return static_cast<const WorkloadAtRate*>(ctx)->slots_.data();
     }
     AudioEngine::VoiceManager manager_;
     AudioEngine::MasterGain master_;
     std::array<AudioEngine::ModSlot, AudioEngine::kMaxModSlots> slots_;
     Scenario scenario_ = Scenario::A;
-    uint32_t control_remaining_ = 0, retrigger_ticks_ = 0;
+    uint32_t control_remaining_ = 0, retrigger_frames_ = 0;
+    uint32_t control_ticks_ = 0, retriggers_ = 0;
     uint64_t frames_ = 0;
 };
+using Workload = WorkloadAtRate<WAVEX_RAW_DSP_CONTROL_HZ>;
 }  // namespace WaveX::RawDspBench

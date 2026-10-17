@@ -491,8 +491,10 @@ one oscillator.
 
 Routes are velocity → gain, LFO1 → pitch, LFO2 and ENV2 → cutoff, and ENV3 →
 oscillator pitch. The production sampler has no modulation-index destination.
-All three envelopes re-enter attack every 250 ms without releasing gates or
-changing note identity. E's cutoff range remains below Nyquist so a filter
+All three envelopes re-enter attack on the first control boundary at or after
+each 250 ms interval without releasing gates or changing note identity. At
+750 Hz the intervals alternate 188/187 ticks, preserving four retriggers per
+second rather than slowing the envelopes. E's cutoff range remains below Nyquist so a filter
 bypass cannot conceal its cost. Choose `SVF` or `LADDER`; both use their normal
 nonlinear processing. Neither current production topology uses oversampling;
 the retired Huovilainen implementations are not substituted.
@@ -506,10 +508,12 @@ make -C firmware/daisy -j$(nproc) BUILD_DIR=build-raw-E \
 ```
 
 Other options are `WAVEX_RAW_DSP_FILTER=SVF|LADDER`,
-`WAVEX_RAW_DSP_BLOCK_SIZE=16|32|48`, `WAVEX_RAW_DSP_SECONDS=60` (1–86400), and
-`WAVEX_RAW_DSP_DETAIL=ON|OFF`. Defaults are E/SVF/48/60/OFF. The independent
-control divider retains the production 1 kHz modulation clock at all three
-block sizes; 32-frame callbacks sometimes contain two control slices. QSPI
+`WAVEX_RAW_DSP_BLOCK_SIZE=16|32|48|64`, `WAVEX_RAW_DSP_CONTROL_HZ=1000|750`,
+`WAVEX_RAW_DSP_SECONDS=60` (1–86400), and `WAVEX_RAW_DSP_DETAIL=ON|OFF`.
+Defaults are E/SVF/48/1000/60/OFF. The independent control divider uses exact
+audio-frame intervals (48 or 64); callbacks can straddle control boundaries.
+Report version 3 records the selected rate, actual control ticks and envelope
+retriggers. QSPI
 layout is required; SRAM debug timing is deliberately refused. Debug type
 information is retained in the ELF without changing the production `-O2`.
 
@@ -523,8 +527,10 @@ or sound quality, and the analyzer's documented short-prefix blind spot remains.
 The option defaults OFF and does not enable normal profiling/logging.
 
 `WAVEX_RAW_DSP_ADDBACK` is a bit mask, default `0` (strict raw isolation).
-Add-back builds require 48 frames and keep the DSP fixture, modulation cadence,
-compiler options and capture boundary fixed. Use 120-second screens first,
+Add-back builds require one control tick per callback: **48 frames / 1,000 Hz**
+or **64 frames / 750 Hz**. Keep the block size, modulation cadence, DSP fixture,
+compiler options and capture boundary fixed within each component comparison.
+Use 120-second screens first,
 removing each component before enabling the next. Only proceed to cumulative
 masks when the independent rows show no obvious cause. Necessary dependencies
 are explicit:
@@ -533,7 +539,7 @@ are explicit:
 |---:|---|
 | 0 | Raw DSP baseline |
 | 1 | Production SequencerTransport/Scheduler, 16 active rows at 180 BPM, swing and two retriggers; generated events counted/discarded before voice admission |
-| 2 | Production 32-entry sequencer command queue and mixer mailbox: identical configuration published at up to 1 kHz, consumed in the callback; separate mixer preserves sounding state |
+| 2 | Production 32-entry sequencer command queue and mixer mailbox: identical configuration published at the selected control rate, consumed in the callback; separate mixer preserves sounding state |
 | 4 | Production UART RX DMA, pending buffers, scanner, CRC and sequence gate; bench dispatch counts/discards messages |
 | 8 | UART TX queue/DMA only, 100 Hz heartbeat traffic; dependency baseline for telemetry |
 | 12 | UART RX and TX together |
@@ -545,7 +551,10 @@ separately frozen add-back snapshot, with scheduler events, queue activity,
 UART receive/completion/errors and SD transfers/errors. DSP and enabled
 background work continue after measurement freezes. Foreground contention can
 reduce the observed control-publication rate; use the recorded command count,
-not the requested cadence, when comparing combinations. Only SAI DMA handlers
+not the requested cadence, when comparing combinations. The foreground publisher
+retains fractional credit on its existing millisecond clock: 750 Hz uses
+1/1/2-ms intervals and coalesces stalls to one publication. Synth modulation
+remains audio-clocked at exact 64-frame intervals. Only SAI DMA handlers
 contribute to the audio-service histogram: a UART DMA handler interrupted by
 audio must not count that callback again.
 
@@ -561,6 +570,17 @@ The raw symbol-exclusion check remains strict for mask 0 and only permits the
 selected subsystem families in add-back images. TX-only masks additionally
 exclude the full RX/recovery pump: that pump can start receive DMA even when
 startup never requested RX.
+
+For a separate combined block/control-rate comparison, set mask `63`, block
+size `64`, control rate `750`, duration `600`, detail OFF and output probe ON.
+Repeat with `48`/`1000` for the same duration and external UART offered rate.
+Compare average and maximum **budget percentages** as well as cycles: the
+64-frame budget at 480 MHz is 640,000 cycles (1.333 ms), versus 480,000 cycles
+(1 ms) at 48 frames. This changes both block size and control cadence, so it
+cannot attribute an improvement to cache alignment alone. Both stereo float
+buffer sizes occupy complete 32-byte cache lines. The benchmark does not link
+the production recording path; its 48-frame buffers/guard still need separate
+qualification before changing the normal application.
 
 Flash through the existing [QSPI DFU procedure](flashing.md#daisy-seed-backend).
 Keep a known-good normal binary for restoration. Once the raw image runs,

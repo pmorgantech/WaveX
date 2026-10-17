@@ -7151,6 +7151,19 @@ sensitivity. Avoid debugging/halting the target before counters freeze.
   **Partial:** matched-image quiet/1k/8k screens and normal-image restoration
   passed below. True wire saturation and full production-handler loading remain
   unrun; higher console-fed rates overflowed at the frontend.
+- [x] **051f — Block/control-rate comparison:** run the combined mask-63
+  E/SVF workload for ten audio minutes each at 64 frames / 750 Hz and
+  48 frames / 1,000 Hz. Use production `-O2`, detail OFF, output probe ON,
+  identical UART offered rate and SD/telemetry activity. Record both average
+  and peak callback/DMA-service cycles and budget percentages, actual control
+  ticks, envelope retriggers, all queue/peripheral errors and independent
+  output continuity. Preserve four envelope retriggers per second, allowing
+  quantization to the next control boundary. **Pass for this comparison:**
+  expected frame/tick counts, zero measured deadline/transfer errors and no
+  detected physical discontinuities within the existing probe sensitivity.
+  This changes block size and control cadence together; it is not a cache-only
+  experiment or production acceptance. Full recording/control-path migration
+  and one-hour integrated soak remain separate gates.
 
 The counter `dma_underruns` is unavailable in this harness: zero HAL DMA errors
 does not exclude circular-DMA stale-buffer replay. Keep physical capture checks
@@ -7459,3 +7472,127 @@ placement guard and the archived defective image is rejected. Normal firmware
 restoration is complete. HV-051 remains partial for the stated unrun physical,
 full-handler/full-streaming, true wire-saturation and long-soak coverage; the
 Phase 2 capacity gate and historical deadline breaches remain open.
+
+
+### 2026-10-17 — 64-frame / 750 Hz combined comparison
+
+The user requested 64 **audio frames per channel**, nominal 48 kHz and
+750 Hz control, with a five-to-ten-minute combined screen. These are not
+64-byte buffers: stereo float storage is 512 bytes per block. Both this size
+and the 48-frame / 384-byte reference occupy complete 32-byte cache lines.
+
+Setup: the same mask-63 E/SVF fixed eight-voice/two-source workload, QSPI `-O2`,
+detail OFF and physical output probe ON. Sequencer scheduling and modulation
+run once per callback; both receive the actual frame count. The foreground
+control publisher targets the selected rate with fractional millisecond credit,
+while synth modulation remains audio-clocked. Envelope retriggers retain a
+250-ms average period (188/187 control ticks at 750 Hz). UART injection stays
+at 1,000 packets/s; telemetry/TX stays at 100 Hz and 4 KiB SD reads are attempted
+every 2 ms. Full handlers, note admission and WAV decode/refill remain excluded
+as in the earlier add-back screens. This is a combined block/control-rate
+experiment, not a cache-only attribution or full application test.
+
+Each timing window is 600 audio seconds from startup, with no debugger halt
+before freeze. Physical captures are 600 seconds, begun two seconds after
+DFU returned; UART injection lasts 596 seconds. Sender/receiver/audio windows
+are not coincident, so their count differences do not establish packet loss.
+The source includes normal frontend traffic in addition to injected packets.
+Evidence, exact ELF/bin/CMakeCache files and harness transcripts are under
+`logs/raw-dsp-bench-20261017-block64/` (local, ignored).
+
+The 64/750 image is
+`74a8c276e579b4a3d2a570cec3446b1049bb78e7e5242caefd72232dbd4d3de8`;
+its 640,000-cycle budget is 1.333 ms. It recorded 450,000 callbacks/control
+and sequencer ticks, 230,400 scheduler events, 2,399 envelope retriggers
+(excluding initial gates and the next boundary at 600 seconds), and 450,000
+metered blocks. Control publication/consumption was 449,865 with zero drops.
+The frozen report counted 600,483 valid RX frames (7,298,734 bytes), 59,982
+completed TX packets and 299,910 SD reads / 1,228,431,360 bytes. RX/TX errors,
+CRC/sync/sequence drops, RX restarts/overflows, TX rejections, SD errors,
+callback shape errors, deadline overruns, DMA transfer and SAI errors were zero.
+Maximum foreground SD-read interval was 638,376 cycles including audio
+preemption; this interval is not an audio deadline measurement.
+
+The 64/750 source acknowledged all 595,999 injected commands in 596.0002 s.
+Frontend TX advanced 600,660 including ordinary traffic and final neutral
+pressure; no queue overflow or link-error deltas occurred. One frontend
+sequence resynchronization was counted; the Daisy receiver recorded none
+of its error/drop/restart counters. Do not equate resynchronization with
+an observed audio fault.
+
+The 64/750 physical capture contains 28,800,000 stereo frames, no ALSA errors
+or clipping, and 599.8 analyzed seconds / 1,199,597 overlapping windows.
+It has zero suspect events/coarse phase failures, minimum correlation 0.832677,
+clock drift 232.355 ppm relative to the recorder, and maximum fitted coarse
+phase error 0.908 frames. The unchanged four-second excerpt passes; injected
+64-frame repeat, silence and deletion controls are all detected. The existing
+short-prefix blind spot remains: this is not a measurement of zero possible
+DMA underruns, and the DWT interval still excludes event-to-IRQ entry latency.
+
+
+The matched 48/1000 reference is
+`2a138f20b2767204abe41c64b9d6073af596cb3240225a089444126de2112bd8`.
+It recorded 600,000 callbacks/control/sequencer ticks and metered blocks,
+230,400 events and 2,399 envelope retriggers. Published/consumed controls were
+599,821 with no drops. It counted 600,444 valid RX frames (7,298,254 bytes),
+59,982 completed TX packets and the same 299,910 SD reads / 1,228,431,360 bytes.
+All callback/service overruns, shape errors, peripheral errors and queue/drop/
+restart counters listed for the 64-frame run were also zero. Maximum foreground
+SD-read interval was 687,074 cycles including audio preemption. All 595,998
+injected commands were acknowledged in 596.0000 s; frontend TX advanced 600,661,
+with one resynchronization and zero link-error/queue-overflow deltas.
+
+| Metric, cycles (% of each block's budget) | 48 frames / 1,000 Hz, 600 s | 64 frames / 750 Hz, 600 s |
+|---|---:|---:|
+| Callback average | 167,384.8 (34.8718%) | 211,366.4 (33.0260%) |
+| Callback P99 upper bound | 183,808 (38.2933%) | 230,400 (36.0000%) |
+| Callback maximum | 202,279 (42.1415%) | 252,691 (39.4830%) |
+| DMA-service average | 172,795.7 (35.9991%) | 218,041.8 (34.0690%) |
+| DMA-service P99 upper bound | 189,440 (39.4667%) | 237,056 (37.0400%) |
+| DMA-service maximum | 207,979 (43.3290%) | 259,162 (40.4941%) |
+| Service including measured accounting maximum | 208,070 (43.3479%) | 259,253 (40.5083%) |
+| Callback/service deadline overruns | 0 / 0 | 0 / 0 |
+
+The combined 64/750 configuration reduced average DMA-service utilization by
+**1.9301 percentage points (5.3615% relative)** and observed maximum utilization
+by **2.8349 points (6.5427% relative)**. Absolute service time per larger block
+increased: maximum 433.290 us versus 539.921 us, against respective deadlines
+of 1,000 us and 1,333.333 us. The block period increases by 0.333 ms; physical
+end-to-end latency was not measured here. These are one matched pair of runs,
+not a distribution of repeated maxima or proof of a cache-specific benefit.
+
+For comparison, the earlier two-minute mask-63 image `7241a9ccfc34` averaged
+35.6166% and peaked at 43.0810% for DMA service. The new ten-minute reference
+includes the benchmark cadence/report changes; both new binaries reproduce
+byte-for-byte after formatting. The normal production binary still matches
+its pre-test backup. Full application buffers/timebase, control feel, note
+admission, streaming decode/refill and integrated one-hour capacity remain open.
+
+
+The matched 48/1000 physical capture also contains 28,800,000 stereo frames
+with no ALSA errors or clipping. Its 599.8-second analysis covers 1,199,597
+windows with zero suspect events/coarse failures, minimum correlation 0.836912,
+clock drift 232.204 ppm and maximum fitted coarse phase error 0.749 frames.
+Together the pair completed 1,050,000 callbacks and 20 captured minutes with
+zero measured deadline/transfer faults and no detected full-block output faults.
+**HV-051f passes this bounded comparison**; HV-051 overall and the Phase 2
+production capacity/one-hour soak gates remain open.
+
+Software validation: both QSPI benchmark builds and post-link placement checks
+passed, seven raw-DSP host tests and the same seven ASan/UBSan tests passed,
+and the report tests plus the full devcontainer formatting/build/Daisy-test
+hooks passed. A mismatched 64-frame / 1,000-Hz add-back configuration is rejected
+at configuration time. The production image is unchanged; this change adds
+benchmark configuration/reporting only.
+
+
+After the comparison, the original normal application was restored and its
+572,728-byte memory-mapped SWD readback matched both the immediate pre-test
+readback and saved binary, SHA-256
+`bf98fc5fa6d04eb5ee067a62eb01ebcf9de02a4bf68247b5b36fa10974f42550`.
+Both consoles, UART Voice Pool readback, Track 0 `Init_Saw`, C4 note/release and
+a five-second physical audio capture passed. The capture has 240,000 stereo
+frames, no capture errors/clipping and non-silent output. Final Daisy state
+has zero active voices and frontend Play/Perform is restored; recording and
+sequencer remain stopped. `restoration.json` and the `restore-*` logs preserve
+the checks. No user files, internal-flash bootloader or option bytes changed.

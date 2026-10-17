@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "bench/raw_dsp_control_clock.hpp"
 #include "bench/raw_dsp_stats.hpp"
 #include "bench/raw_dsp_workload.hpp"
 #include <cmath>
@@ -103,7 +104,7 @@ TEST_F(RawDspWorkload, BlockSizesPreserveTheSameControlClockAndSamples) {
         ASSERT_TRUE(reference.Init(tables, scenario, FilterTopology::Ladder));
         for (size_t i = 0; i < count; i += 48)
             reference.Process(baseline.data() + i, scratch.data() + i, 48);
-        for (size_t block: {16u, 32u, 48u}) {
+        for (size_t block: {16u, 32u, 48u, 64u}) {
             Workload candidate;
             ASSERT_TRUE(candidate.Init(tables, scenario, FilterTopology::Ladder));
             for (size_t i = 0; i < count; i += block)
@@ -112,6 +113,55 @@ TEST_F(RawDspWorkload, BlockSizesPreserveTheSameControlClockAndSamples) {
             EXPECT_EQ(candidate.Frames(), count);
         }
     }
+}
+
+TEST(RawDspControlClock, FractionalRateWrapAndStallsNeverCauseCatchUpBursts) {
+    ControlPublisherClock<750> clock;
+    clock.Init(UINT32_MAX - 499);
+    uint32_t count = 0;
+    for (uint32_t ms = 1; ms <= 1000; ++ms) {
+        const uint32_t now = UINT32_MAX - 499 + ms;
+        count += clock.Due(now);
+        EXPECT_FALSE(clock.Due(now));
+    }
+    EXPECT_EQ(count, 750u);
+    EXPECT_TRUE(clock.Due(2500));  // Coalesce a long foreground stall.
+    EXPECT_FALSE(clock.Due(2500));
+    ControlPublisherClock<1000> original;
+    original.Init(0);
+    for (uint32_t ms = 1; ms <= 1000; ++ms)
+        EXPECT_TRUE(original.Due(ms));
+}
+
+TEST_F(RawDspWorkload, SevenFiftyHzPreservesRetriggerPeriodAndHeldVoices) {
+    constexpr size_t count = 48000;
+    std::vector<float> baseline(count), scratch(count), result(count);
+    WorkloadAtRate<750> reference;
+    ASSERT_TRUE(reference.Init(tables, Scenario::E, FilterTopology::WaveXSvf));
+    for (size_t i = 0; i < count; i += 64)
+        reference.Process(baseline.data() + i, scratch.data() + i, 64);
+    EXPECT_EQ(reference.ControlTicks(), 750u);
+    EXPECT_EQ(reference.EnvelopeRetriggers(), 3u);  // The 1-second boundary is next.
+    for (size_t block: {16u, 32u, 48u}) {
+        WorkloadAtRate<750> candidate;
+        ASSERT_TRUE(candidate.Init(tables, Scenario::E, FilterTopology::WaveXSvf));
+        for (size_t i = 0; i < count; i += block)
+            candidate.Process(result.data() + i, scratch.data() + i, block);
+        EXPECT_EQ(result, baseline);
+        EXPECT_EQ(candidate.ControlTicks(), 750u);
+        EXPECT_EQ(candidate.EnvelopeRetriggers(), 3u);
+    }
+    float left[64], right[64];
+    reference.Process(left, right, 64);
+    EXPECT_EQ(reference.EnvelopeRetriggers(), 4u);
+    EXPECT_EQ(reference.Voices().ActiveVoiceCount(), 8);
+    EXPECT_EQ(reference.Voices().HeldVoiceCount(), 8);
+    double energy = 0;
+    for (float value: baseline) {
+        ASSERT_TRUE(std::isfinite(value));
+        energy += value * value;
+    }
+    EXPECT_GT(energy, 1.0);
 }
 
 TEST_F(RawDspWorkload, SecondOscillatorAndFiltersChangeTheRenderedSignal) {

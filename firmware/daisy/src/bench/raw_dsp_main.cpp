@@ -95,6 +95,8 @@ extern "C" WAVEX_ITCM_CODE void __wrap_HAL_DMA_IRQHandler(DMA_HandleTypeDef* han
     // just floating-point conversion or event-to-IRQ entry latency.
     report.output_conversion.Record(end - callback_exit);
     report.rendered_frames = workload.Frames();
+    report.control_ticks = workload.ControlTicks();
+    report.envelope_retriggers = workload.EnvelopeRetriggers();
     report.callback_shape_errors = shape_errors + (callback_serial - before != 1);
 #if WAVEX_RAW_DSP_DETAIL
     for (size_t i = 0; i < kStages; ++i) {
@@ -136,6 +138,7 @@ int main() {
     auto& report = wavex_raw_dsp_report;
     report.core_hz = SystemCoreClock;
     report.block_size = WAVEX_RAW_DSP_BLOCK_SIZE;
+    report.control_hz = WAVEX_RAW_DSP_CONTROL_HZ;
     report.budget =
         static_cast<uint32_t>(uint64_t{SystemCoreClock} * report.block_size / kSampleRate);
     report.scenario = WAVEX_RAW_DSP_CASE;
