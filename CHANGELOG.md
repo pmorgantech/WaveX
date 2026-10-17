@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Added
 
+- Daisy raw-DSP subsystem add-back masks exercise scheduler/control handoffs,
+  UART, telemetry and read-only SD DMA independently or cumulatively, with
+  frozen activity counters and unchanged held voices. TX-only images exclude
+  receive/recovery code through a post-link guard. Short hardware comparisons
+  and the filter/sample-format audit are recorded in HV-051; full production
+  and soak acceptance remain open.
+
 - An isolated Daisy `WAVEX_RAW_DSP_BENCH` QSPI image with deterministic A–E
   workloads, eight held notes, bench-only dual resident saw/square sources,
   production envelopes/LFOs/modulation and SVF/ladder filtering. UART, control

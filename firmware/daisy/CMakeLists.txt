@@ -171,6 +171,7 @@ set(WAVEX_RAW_DSP_FILTER "SVF" CACHE STRING "Production filter: SVF or LADDER")
 set_property(CACHE WAVEX_RAW_DSP_FILTER PROPERTY STRINGS SVF LADDER)
 set(WAVEX_RAW_DSP_BLOCK_SIZE "48" CACHE STRING "Raw DSP block size: 16, 32 or 48")
 set(WAVEX_RAW_DSP_SECONDS "60" CACHE STRING "Audio-clock capture duration before counters freeze")
+set(WAVEX_RAW_DSP_ADDBACK "0" CACHE STRING "Bench bits: sequencer=1 controls=2 RX=4 TX=8 telemetry=16 SD=32")
 option(WAVEX_RAW_DSP_DETAIL "Raw DSP stage attribution (diagnostic overhead)" OFF)
 option(WAVEX_RAW_DSP_OUTPUT_PROBE "Replace raw bench left output with continuity probe" OFF)
 if(WAVEX_RAW_DSP_BENCH)
@@ -186,6 +187,19 @@ if(WAVEX_RAW_DSP_BENCH)
     if(WAVEX_RAW_DSP_SECONDS GREATER 86400)
         message(FATAL_ERROR "Raw DSP capture must be at most 86400 seconds")
     endif()
+    if(NOT WAVEX_RAW_DSP_ADDBACK MATCHES "^[0-9]+$" OR WAVEX_RAW_DSP_ADDBACK GREATER 63)
+        message(FATAL_ERROR "Invalid raw DSP add-back mask")
+    endif()
+    math(EXPR WAVEX_RAW_DSP_UART "${WAVEX_RAW_DSP_ADDBACK} & 12")
+    math(EXPR WAVEX_RAW_DSP_TELEMETRY "${WAVEX_RAW_DSP_ADDBACK} & 16")
+    math(EXPR WAVEX_RAW_DSP_TX "${WAVEX_RAW_DSP_ADDBACK} & 8")
+    math(EXPR WAVEX_RAW_DSP_SD "${WAVEX_RAW_DSP_ADDBACK} & 32")
+    if(WAVEX_RAW_DSP_TELEMETRY AND NOT WAVEX_RAW_DSP_TX)
+        message(FATAL_ERROR "Telemetry add-back requires TX bit 8")
+    endif()
+    if(WAVEX_RAW_DSP_ADDBACK AND NOT WAVEX_RAW_DSP_BLOCK_SIZE STREQUAL "48")
+        message(FATAL_ERROR "Hold the 48-frame workload constant during add-back")
+    endif()
     string(FIND "ABCDE" "${WAVEX_RAW_DSP_CASE}" WAVEX_RAW_DSP_CASE_INDEX)
     math(EXPR WAVEX_RAW_DSP_CASE_ID "${WAVEX_RAW_DSP_CASE_INDEX} + 1")
     if(WAVEX_RAW_DSP_FILTER STREQUAL "LADDER")
@@ -195,6 +209,7 @@ if(WAVEX_RAW_DSP_BENCH)
     endif()
     add_compile_definitions(
         WAVEX_RAW_DSP_BENCH=1
+        WAVEX_RAW_DSP_ADDBACK=${WAVEX_RAW_DSP_ADDBACK}
         WAVEX_RAW_DSP_CASE=${WAVEX_RAW_DSP_CASE_ID}
         WAVEX_RAW_DSP_FILTER=${WAVEX_RAW_DSP_FILTER_ID}
         WAVEX_RAW_DSP_BLOCK_SIZE=${WAVEX_RAW_DSP_BLOCK_SIZE}
@@ -206,7 +221,18 @@ if(WAVEX_RAW_DSP_BENCH)
         src/audio/modulation_exp.cpp
         src/memory_sections.cpp
         src/runtime/system_heap.cpp)
-elseif(WAVEX_RAW_DSP_DETAIL OR WAVEX_RAW_DSP_OUTPUT_PROBE)
+    if(WAVEX_RAW_DSP_ADDBACK)
+        list(APPEND FIRMWARE_SOURCES src/bench/raw_dsp_addback.cpp)
+    endif()
+    if(WAVEX_RAW_DSP_UART)
+        list(APPEND FIRMWARE_SOURCES src/comm/daisy_uart_link.cpp
+            src/comm/uart4_dma_transport.cpp ../shared/uart_protocol/uart_protocol.cpp
+            ../shared/spi_protocol/protocol.cpp)
+    endif()
+    if(WAVEX_RAW_DSP_SD)
+        list(APPEND FIRMWARE_SOURCES src/storage/sd_sdio.cpp)
+    endif()
+elseif(WAVEX_RAW_DSP_DETAIL OR WAVEX_RAW_DSP_OUTPUT_PROBE OR WAVEX_RAW_DSP_ADDBACK)
     message(FATAL_ERROR "Raw DSP detail/output probe requires WAVEX_RAW_DSP_BENCH")
 endif()
 
@@ -467,6 +493,7 @@ if(WAVEX_RAW_DSP_BENCH)
     # GDB must know the report's types; debug metadata does not change -O2 or
     # the loaded image. The toolchain otherwise clears build-type debug flags.
     set_source_files_properties(src/bench/raw_dsp_main.cpp PROPERTIES COMPILE_OPTIONS "-g3")
+    set_source_files_properties(src/bench/raw_dsp_addback.cpp PROPERTIES COMPILE_OPTIONS "-g3")
 endif()
 
 if(WAVEX_SRAM_DEBUG)
@@ -540,7 +567,7 @@ if(NOT WAVEX_SRAM_DEBUG)
     set(WAVEX_CALLBACK_PLACEMENT_CHECK "${CMAKE_CURRENT_LIST_DIR}/../../scripts/check_callback_placement.py")
     set(WAVEX_CALLBACK_PLACEMENT_ARGS "")
     if(WAVEX_RAW_DSP_BENCH)
-        list(APPEND WAVEX_CALLBACK_PLACEMENT_ARGS --raw-dsp-bench)
+        list(APPEND WAVEX_CALLBACK_PLACEMENT_ARGS --raw-dsp-bench --raw-dsp-addback ${WAVEX_RAW_DSP_ADDBACK})
     endif()
     add_custom_command(TARGET ${FIRMWARE_NAME} POST_BUILD
         COMMAND "${Python3_EXECUTABLE}" "${WAVEX_CALLBACK_PLACEMENT_CHECK}"

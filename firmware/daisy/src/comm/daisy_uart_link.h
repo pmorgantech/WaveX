@@ -30,6 +30,12 @@ struct UartRxStats {
 };
 // Foreground snapshot; mask timing is present only in profiling builds.
 UartRxStats UartLinkRxStats();
+#if defined(WAVEX_RAW_DSP_BENCH) && WAVEX_RAW_DSP_BENCH
+struct UartBenchTxStats {
+    uint32_t completed, errors;
+};
+UartBenchTxStats UartLinkBenchTxStats();
+#endif
 
 #if WAVEX_DAISY_UART_PERF_DEBUG
 // Per-interval cost and throughput of the inter-MCU link. Reading RESETS the

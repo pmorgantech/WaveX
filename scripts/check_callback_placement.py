@@ -7,7 +7,12 @@ import subprocess
 from pathlib import Path
 
 
-def check(symbols: str, linker: str, raw_dsp_bench: bool = False) -> int:
+def check(
+    symbols: str,
+    linker: str,
+    raw_dsp_bench: bool = False,
+    raw_dsp_addback: int = 0,
+) -> int:
     addresses = {}
     functions = []
     for line in symbols.splitlines():
@@ -73,6 +78,24 @@ def check(symbols: str, linker: str, raw_dsp_bench: bool = False) -> int:
             "PrintLine",
             "f_mount",
         )
+        permitted = []
+        if raw_dsp_addback & 3:
+            permitted += ["SequencerTransport", "SequencerScheduler"]
+        if raw_dsp_addback & 12:
+            permitted += ["Uart", "UART", "LinkSend", "LinkInit", "PrintLine"]
+        if raw_dsp_addback & 32:
+            permitted += ["SdSdio", "f_mount", "PrintLine"]
+        forbidden = tuple(set(forbidden).difference(permitted))
+        if not raw_dsp_addback & 4:
+            # The full UART pump can restart RX even without UartLinkStart.
+            # TX-only experiments must link only the dedicated TX pump.
+            forbidden += (
+                "UartLinkProcess",
+                "UartLinkStart",
+                "process_rx_frames",
+                "reset_uart_dma_listener",
+                "StartReceive",
+            )
         for address, name in functions:
             # The vector table retains weak UART IRQ aliases to the vendor
             # Default_Handler even though no UART peripheral code is linked.
@@ -101,11 +124,17 @@ def main() -> None:
     parser.add_argument("--elf", required=True)
     parser.add_argument("--linker", required=True)
     parser.add_argument("--raw-dsp-bench", action="store_true")
+    parser.add_argument("--raw-dsp-addback", type=int, default=0)
     args = parser.parse_args()
     symbols = subprocess.check_output(
         [args.nm, "--defined-only", "-S", args.elf], text=True
     )
-    count = check(symbols, Path(args.linker).read_text(), args.raw_dsp_bench)
+    count = check(
+        symbols,
+        Path(args.linker).read_text(),
+        args.raw_dsp_bench,
+        args.raw_dsp_addback,
+    )
     print(f"Callback SRAM placement verified: {count} unique function bodies")
 
 

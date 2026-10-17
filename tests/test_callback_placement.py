@@ -75,6 +75,25 @@ class CallbackPlacementTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "excluded subsystem"):
                     extra = f"90000000 00000080 T {forbidden}\n"
                     placement.check(symbols + extra, LINKER, True)
+        seq = symbols + "90000000 00000080 T _ZNSequencerTransport\n"
+        self.assertEqual(placement.check(seq, LINKER, True, 1), 1)
+        with self.assertRaisesRegex(ValueError, "excluded subsystem"):
+            placement.check(seq, LINKER, True, 4)
+        sd = symbols + "90000000 00000080 T f_mount\n"
+        self.assertEqual(placement.check(sd, LINKER, True, 32), 1)
+        with self.assertRaisesRegex(ValueError, "excluded subsystem"):
+            placement.check(sd, LINKER, True, 1)
+        for rx in ("UartLinkProcess", "process_rx_frames", "StartReceive"):
+            extra = f"90000000 00000080 T _ZN{rx}\n"
+            with self.subTest(rx=rx):
+                for tx_only in (8, 24):
+                    with self.assertRaisesRegex(
+                        ValueError, "excluded subsystem"
+                    ):  # noqa: E501
+                        placement.check(symbols + extra, LINKER, True, tx_only)
+                self.assertEqual(
+                    placement.check(symbols + extra, LINKER, True, 12), 1
+                )  # noqa: E501
         with self.assertRaisesRegex(ValueError, "outside static DTCM"):
             bad = symbols.replace("20000000 00004400", "24000000 00004400")
             placement.check(bad, LINKER, True)

@@ -1,9 +1,11 @@
-// Deliberately separate entry point: no link/parser/queue, scheduler, storage,
-// USB console, telemetry, CV peripherals or production AudioEngine singleton.
+// Separate entry point with strict raw isolation by default. Explicit add-back
+// bits enable only the selected component workloads; no production AudioEngine
+// singleton, USB console or CV peripherals are linked.
 #include "daisy_seed.h"
 #include "memory_sections.h"
 #include "stm32h7xx_hal.h"
 
+#include "bench/raw_dsp_addback.hpp"
 #include "bench/raw_dsp_workload.hpp"
 
 #if WAVEX_RAW_DSP_OUTPUT_PROBE
@@ -33,7 +35,9 @@ uint32_t wavex_raw_dsp_sai_errors WAVEX_DTCM_DATA;
 void __real_HAL_DMA_IRQHandler(DMA_HandleTypeDef* handle);
 // System::Init always calls this hook. The production-owned UART driver and
 // libDaisy's UART scheduler are both absent; no peripheral is initialized.
+#if !(WAVEX_RAW_DSP_ADDBACK & 12)
 void dsy_uart_global_init() {}
+#endif
 }
 
 #if WAVEX_RAW_DSP_DETAIL
@@ -52,7 +56,9 @@ void AudioCallback(daisy::AudioHandle::InputBuffer,
 #endif
     if (frames != WAVEX_RAW_DSP_BLOCK_SIZE)
         ++shape_errors;
+    Addback::BeforeAudio();
     workload.Process(out[0], out[1], frames);
+    Addback::AfterAudio(out[0], out[1], frames);
 #if WAVEX_RAW_DSP_OUTPUT_PROBE
     // Separate continuity image: render the full stereo workload first, then
     // replace only the left output. Include probe work in callback timing.
@@ -68,6 +74,12 @@ void AudioCallback(daisy::AudioHandle::InputBuffer,
 // without editing libDaisy. The interval includes input conversion, DSP and
 // final float-to-SAI conversion, unlike the application callback alone.
 extern "C" WAVEX_ITCM_CODE void __wrap_HAL_DMA_IRQHandler(DMA_HandleTypeDef* handle) {
+    // UART DMA can be preempted by audio. Never attribute that nested audio
+    // callback to a second, non-audio DMA handler.
+    if (handle->Instance != DMA1_Stream0 && handle->Instance != DMA1_Stream1) {
+        __real_HAL_DMA_IRQHandler(handle);
+        return;
+    }
     const uint32_t start = DWT->CYCCNT;
     const uint32_t before = callback_serial;
     __real_HAL_DMA_IRQHandler(handle);
@@ -93,8 +105,10 @@ extern "C" WAVEX_ITCM_CODE void __wrap_HAL_DMA_IRQHandler(DMA_HandleTypeDef* han
 #else
     (void)peak;
 #endif
-    if (report.rendered_frames >= kCaptureFrames)
+    if (report.rendered_frames >= kCaptureFrames) {
         report.frozen = 1;
+        Addback::Freeze();
+    }
     const uint32_t accounted = DWT->CYCCNT;
     report.accounting_max = std::max(report.accounting_max, accounted - end);
     report.service_with_accounting_max =
@@ -145,6 +159,11 @@ int main() {
         while (true) {
         }
     }
+    if (!Addback::Init(hw)) {
+        report.ready = 4;
+        while (true) {
+        }
+    }
     hw.SetAudioBlockSize(WAVEX_RAW_DSP_BLOCK_SIZE);
 #if WAVEX_RAW_DSP_OUTPUT_PROBE
     output_probe.Init();
@@ -160,7 +179,8 @@ int main() {
     report.ready = 1;
     hw.StartAudio(AudioCallback);
     // Busy idle avoids changing core sleep/DWT behavior relative to production.
-    // No periodic foreground work or report traffic during measurement.
+    // Only the selected add-back components run; reports remain SWD-only.
     while (true) {
+        Addback::Pump();
     }
 }

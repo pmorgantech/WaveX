@@ -112,15 +112,16 @@ claim release readiness. Keep the backend-upgrade planning evidence available.
   filter/gain checks; both output/CV configurations must compile.
 - Keep default-disabled DSP comparisons separate from production evidence.
   A voice-count change or backend port needs its own measured decision.
-- Complete the user-authorized raw-DSP A–E comparison and independent output
-  checks in [HV-051](hardware-validation.md#hv-051--isolated-raw-dsp-and-subsystem-add-back).
-  Continue the authorized short independent screens: sequencer, control
-  scheduling, UART RX, UART RX/TX, telemetry and SD, removing each before the
-  next and keeping the same 48-frame sounding fixture. If no culprit appears,
-  accumulate components, then hammer the control plane without changing synth
-  parameters. Keep the control rate constant for these comparisons; evaluate
-  any block/control-rate changes separately. Attribute
-  worst callback/driver costs before changing DSP algorithms or the backend.
+- Finish the remaining raw-DSP physical/stage checks and the 48-frame one-hour
+  soak in [HV-051](hardware-validation.md#hv-051--isolated-raw-dsp-and-subsystem-add-back).
+  Extend component attribution to full production message handlers, note
+  admission/live edits and WAV decoding/ring refill. Preserve the fixed sounding
+  fixture when isolating control work and compare matched firmware images.
+  Measure frontend console/UART admission under bursts, distinguishing sender
+  queue overflow from receiver faults and audio deadline misses. Keep the
+  control cadence fixed for comparisons; evaluate any block/control-rate change
+  separately. Resolve integrated callback/driver costs before changing DSP
+  algorithms or the backend.
 
 ### 2.P — Panel controls and MIDI I/O (physical integration)
 
@@ -568,7 +569,14 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   ownership and lookup memory explicit. Sine LFOs, fades and integer note ratios
   are already tabulated. Repeat all placement and performance assumptions on RT1176.
   Filter tuning above 12 kHz and saturation tables need independent
-  response/stability/listening checks.
+  response/stability/listening checks. The HV-051 DSP audit identifies the
+  ladder rational soft clip as a bounded LUT candidate and the optional DOC32
+  conversion path as a separate reader experiment; neither has a measured win.
+  Keep PCM16 storage with float rendering until matched DWT evidence justifies
+  a format change. Qualify silent-source filter decay and inherited FPU
+  flush-to-zero state separately; the continuously sounding fixture does not
+  cover denormal timing. A 64-frame production trial must first resolve the
+  recording path's fixed 48-frame buffers/guard, then repeat full-load checks.
 - **Callback measurement:** use matched profiling images with observed threshold
   counts, consecutive over-budget runs and explicit missing-window counts; retain
   outer mean/maximum comparisons. Repeat or interleave controls before attributing

@@ -522,6 +522,46 @@ and its positive controls. This variant cannot establish normal-image timing
 or sound quality, and the analyzer's documented short-prefix blind spot remains.
 The option defaults OFF and does not enable normal profiling/logging.
 
+`WAVEX_RAW_DSP_ADDBACK` is a bit mask, default `0` (strict raw isolation).
+Add-back builds require 48 frames and keep the DSP fixture, modulation cadence,
+compiler options and capture boundary fixed. Use 120-second screens first,
+removing each component before enabling the next. Only proceed to cumulative
+masks when the independent rows show no obvious cause. Necessary dependencies
+are explicit:
+
+| Mask | Active work |
+|---:|---|
+| 0 | Raw DSP baseline |
+| 1 | Production SequencerTransport/Scheduler, 16 active rows at 180 BPM, swing and two retriggers; generated events counted/discarded before voice admission |
+| 2 | Production 32-entry sequencer command queue and mixer mailbox: identical configuration published at up to 1 kHz, consumed in the callback; separate mixer preserves sounding state |
+| 4 | Production UART RX DMA, pending buffers, scanner, CRC and sequence gate; bench dispatch counts/discards messages |
+| 8 | UART TX queue/DMA only, 100 Hz heartbeat traffic; dependency baseline for telemetry |
+| 12 | UART RX and TX together |
+| 24 | TX plus stereo RMS/peak collection, CpuLoadStats and snapshot mailbox; 90 Hz meter and 10 Hz CPU heartbeat packets |
+| 32 | Production SD mount/negotiation and disk_read/IDMA/cache path: read-only 4 KiB sequential transfers into dedicated aligned SDRAM, attempted every 2 ms |
+
+Cumulative masks are `1`, `3`, `7`, `15`, `31`, `63`. The report includes a
+separately frozen add-back snapshot, with scheduler events, queue activity,
+UART receive/completion/errors and SD transfers/errors. DSP and enabled
+background work continue after measurement freezes. Foreground contention can
+reduce the observed control-publication rate; use the recorded command count,
+not the requested cadence, when comparing combinations. Only SAI DMA handlers
+contribute to the audio-service histogram: a UART DMA handler interrupted by
+audio must not count that callback again.
+
+These are component-attribution screens, not full application coverage. The
+UART dispatcher intentionally cannot alter voices or launch jobs. The control
+case covers sequencer configuration and mixer handoff, not every live-edit
+handler. Telemetry reuses production math/state handoff and wire messages;
+it does not instantiate the whole diagnostic service. The SD row isolates
+storage/DMA contention without adding an audible stream: file decoding,
+resampling, ring refill and audition mixing remain separate integrated checks.
+Report received traffic volumes; an idle RX peripheral is not a traffic test.
+The raw symbol-exclusion check remains strict for mask 0 and only permits the
+selected subsystem families in add-back images. TX-only masks additionally
+exclude the full RX/recovery pump: that pump can start receive DMA even when
+startup never requested RX.
+
 Flash through the existing [QSPI DFU procedure](flashing.md#daisy-seed-backend).
 Keep a known-good normal binary for restoration. Once the raw image runs,
 software USB DFU triggering is unavailable: use BOOT/RESET or the Daisy

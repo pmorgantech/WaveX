@@ -7090,7 +7090,8 @@ the restored normal image, with `SDIO INFO` confirming diagnostic mode 0.
 
 **Status:** Open. The host tests exercise the fixed voice lifetime, audible
 output, ongoing modulation, block-size equivalence and statistics. Hardware
-screens below do not close independent-output, add-back or full-load gates.
+screens below cover bounded raw/component workloads; the remaining physical,
+full-handler/full-streaming and long-soak checks stay open.
 **Roadmap/design:** [Phase 2 capacity checkpoint](roadmap.md#2c--callback-capacity-checkpoint),
 [raw DSP build and measurement contract](performance_monitoring.md#isolated-raw-dsp-benchmark),
 [voice architecture](architecture.md#52-voice-architecture-target--partially-implemented).
@@ -7137,7 +7138,9 @@ sensitivity. Avoid debugging/halting the target before counters freeze.
   Identify necessary dependencies (for example, UART TX for telemetry) and
   prove each component is active with counts. Hold the control cadence and
   48-frame block constant for attribution; neither 1 kHz nor 48 frames is a
-  hardware-imposed control rate. Add-back implementation/testing is in progress.
+  hardware-imposed control rate. **Partial:** the short independent and
+  cumulative component screens below passed; full production handler and
+  WAV decode/refill coverage remains open.
 - [ ] **051e — Control hammer and restoration:** at the appropriate add-back
   stage, feed maximum sustainable valid no-op/control-read packets and scheduler
   ticks without changing parameters or note allocation. Report received/drop
@@ -7145,6 +7148,9 @@ sensitivity. Avoid debugging/halting the target before counters freeze.
   baseline. Restore the pre-test normal QSPI image and verify boot, link and
   audio operation. **Pass:** clean control-plane attribution plus a functioning
   normal image; preserve unresolved synchronization, DMA and capacity findings.
+  **Partial:** matched-image quiet/1k/8k screens and normal-image restoration
+  passed below. True wire saturation and full production-handler loading remain
+  unrun; higher console-fed rates overflowed at the frontend.
 
 The counter `dma_underruns` is unavailable in this harness: zero HAL DMA errors
 does not exclude circular-DMA stale-buffer replay. Keep physical capture checks
@@ -7220,7 +7226,8 @@ maximum 162,555 (33.8656%) and DMA-service maximum 168,116 (35.0242%), with zero
 deadline overruns or hardware error callbacks. The rebuilt normal image is
 byte-identical to `restore.bin` (SHA-256
 `bf98fc5fa6d04eb5ee067a62eb01ebcf9de02a4bf68247b5b36fa10974f42550`).
-Restoration is deferred while the user-authorized add-back tests run.
+The normal image was retained unchanged for the user-authorized add-back
+tests and restored afterward; verification is recorded below.
 
 Host validation: all **1,197 Daisy tests** passed, including five raw-fixture
 tests; those five also passed ASan/UBSan. Report/placement Python tests passed
@@ -7261,3 +7268,194 @@ for both detail images. Stage columns are correlated to their own image's
 peak service callback; they omit uninstrumented work and timer overhead and
 must not be summed into a normal-image capacity percentage. D detail runs and
 the one-hour soak have not been performed.
+
+
+### 2026-10-17 — Independent add-back screens
+
+The user requested independent components first, then cumulative combinations
+only if no obvious cause appears. Each image uses E/SVF, 48 frames, `-O2`,
+120 audio seconds and the same output probe. Only the named components run;
+[the mask table](performance_monitoring.md#isolated-raw-dsp-benchmark) defines
+which production paths and bench boundaries each row covers. Images, full
+histograms, activity counters and physical captures are retained under
+`logs/raw-dsp-bench-20261016/` with `add*` names. These are short attribution
+screens, not production capacity or one-hour-soak acceptance.
+
+| Added component / mask | Callback average cycles | P99 upper cycles | Callback max cycles (%) | DMA-service max cycles (%) | Binary SHA-256 prefix |
+|---|---:|---:|---:|---:|---|
+| None / 0 | 144,423.4 | 154,112 | 165,807 (34.5431%) | 170,918 (35.6079%) | `9bf36a965782` |
+| Sequencer / 1 | 150,337.3 | 164,352 | 176,721 (36.8169%) | 181,776 (37.8700%) | `392e3192d35c` |
+| Control handoff / 2 | 151,187.7 | 161,792 | 173,401 (36.1252%) | 178,983 (37.2881%) | `359026b430f1` |
+| UART RX / 4 | 147,560.9 | 158,208 | 168,441 (35.0919%) | 174,634 (36.3821%) | `682b5eef72bd` |
+| UART TX / 8 | 146,228.3 | 156,160 | 165,161 (34.4085%) | 170,901 (35.6044%) | `efd089bf1990` |
+| UART RX/TX / 12 | 147,371.7 | 157,696 | 167,530 (34.9021%) | 172,475 (35.9323%) | `48f9498de7d6` |
+| Telemetry + TX / 24 | 148,610.6 | 158,720 | 171,735 (35.7781%) | 177,766 (37.0346%) | `1e92bd2ecf50` |
+| SD reads / 32 | 148,781.0 | 161,792 | 171,606 (35.7512%) | 176,547 (36.7806%) | `9c64f190e902` |
+
+All eight completed rows have 120,000 callbacks, zero callback/service overruns,
+DMA transfer errors and SAI errors. Each physical probe capture analyzed 119.8
+seconds with zero suspect events at the established full-block sensitivity.
+Minimum correlations, in table order: 0.837310, 0.837701, 0.842971, 0.840904,
+0.839354, 0.844041, 0.842685 and 0.839569. DMA underruns remain unavailable.
+Small peak differences also include image-layout and run-to-run effects; they
+are not isolated arithmetic costs or proof of the complete production gate.
+
+Observed activity:
+
+- Sequencer: 120,000 ticks and 46,080 generated events; control-only: 119,965
+  commands published/consumed, no queue drops.
+- RX: 115,745 received frames; RX/TX: 115,787 received and 11,996 transmitted.
+  Sender runs requested 1,000 packets/s for 116 seconds and forwarded 116,000
+  packets including the final neutral message. All host commands were acknowledged.
+  Sender and frozen receiver windows do not share exact boundaries; their totals
+  are not a packet-loss calculation. Receiver overflow, CRC, synchronization,
+  sequence-drop, hardware-error and restart counters were zero in both cases.
+- TX-only: 11,996 transmissions; telemetry: 120,000 metered blocks and 11,996
+  transmissions. Both had zero receive activity/restarts, TX rejection or errors.
+- SD: 59,982 read-only 4 KiB transfers, 245,686,272 bytes (about 2.05 MB/s),
+  zero errors. The longest foreground disk-read interval was 653,771 cycles;
+  it includes audio preemption and is not callback time. No user files changed.
+
+The first RX attempt (`add4`) had competing host console readers and is not
+used as loaded-UART evidence. The first TX-only image (`add8`) unexpectedly
+started RX through the full link pump; it is excluded from the comparison.
+The corrected `add8-rxoff` and telemetry images use the existing TX-only pump.
+The post-link guard now rejects receive/parser linkage when RX is disabled,
+including the archived defective image. One TX-repeat DFU erase failure was
+retried successfully before its capture began. No bootloader/option bytes changed.
+No independent row exposed a large penalty, so cumulative screens follow.
+
+Read-only DSP inspection confirmed hard-float flags and hardware conversion,
+multiply/divide and fused multiply-add instructions in normal and raw images.
+Ordinary resident samples convert PCM16 to float for interpolation and then
+stay float through filters and mixing. The current filters have no oversampling;
+their tuning already uses a polynomial below 12 kHz, with `tanf` above that.
+E stays below 10 kHz. The existing q31 modulation lookup table is retained.
+A ladder soft-clip LUT, endpoint normalization ordering and the optional DOC32
+conversion detour are candidates for separate numerical/listening and DWT A/B
+experiments, **not measured improvements**. Prior rejected reader/float-table
+trials remain in [the performance log](callback-performance-log.md).
+
+Post-freeze SWD snapshots of the independent UART images read FPSCR `0x80000010`
+and FPDSCR `0x00000000`: flush-to-zero bit 24 is clear in those sampled
+registers. The RX/TX snapshot had ICSR `0x0041b000` (VECTACTIVE zero,
+Thread mode); it does not directly sample an active audio exception. A later
+`cum15` halt inside `EvaluateModMatrix` had VECTACTIVE 28, FPSCR `0x20000010`
+and FPDSCR zero, also showing FZ clear in that active audio exception. No
+explicit setup was found in the active application/library path;
+QSPI startup inherits bootloader state. This is not a measurement of denormal
+cost. Test silent input/decay separately before changing FPU mode or adding
+per-sample cleanup.
+
+A later 64-frame production experiment must also address the recording path's
+48-frame fixed buffers/guard. Both 48- and 64-frame stereo float blocks occupy
+whole 32-byte cache lines; a power-of-two block alone is not a cache advantage.
+The 1 kHz control cadence is a design choice, held constant here for attribution.
+
+
+### 2026-10-17 — Cumulative add-back screens
+
+| Cumulative components / mask | Callback average cycles | P99 upper cycles | Callback max cycles (%) | DMA-service max cycles (%) | Binary SHA-256 prefix |
+|---|---:|---:|---:|---:|---|
+| Sequencer + controls / 3 | 156,382.6 | 171,008 | 185,041 (38.5502%) | 190,627 (39.7140%) | `b2307831c10a` |
+| + UART RX / 7 | 159,309.7 | 174,080 | 189,169 (39.4102%) | 194,905 (40.6052%) | `c80c255f8651` |
+| + UART TX / 15 | 160,597.4 | 175,616 | 189,213 (39.4194%) | 194,439 (40.5081%) | `43e1145309b4` |
+| + telemetry / 31 | 163,092.3 | 178,176 | 199,275 (41.5156%) | 205,922 (42.9004%) | `756ba8b3aca2` |
+| + SD / 63 | 165,382.1 | 181,760 | 201,376 (41.9533%) | 206,789 (43.0810%) | `7241a9ccfc34` |
+
+Each row completed 120,000 callbacks and 46,080 sequencer events. Command
+publication/consumption was 119,965 per row, except 119,964 with SD; no commands
+dropped. RX counts were 115,754 / 115,753 / 115,760 / 115,785 for masks
+7 / 15 / 31 / 63, with no receiver errors, overflows, sequence drops or restarts.
+TX-enabled rows each completed 11,996 transmissions without rejection/errors;
+telemetry-enabled rows each metered all 120,000 blocks. The combined SD row
+read 245,686,272 bytes in 59,982 transfers without errors; its longest foreground
+read interval was 677,953 cycles including preemption.
+
+All rows recorded zero callback/service overruns, DMA transfer errors and SAI
+errors. The final service peak was 206,789 cycles (43.0810%); its callback
+peak was 201,376 cycles (41.9533%). These bounded component combinations did
+not reproduce the historical integrated deadline breaches. Full production
+message handlers, note admission, live edits and WAV decoding/ring refill remain
+outside this harness and retain their existing gates.
+
+All five physical captures analyzed 119.8 seconds with zero suspect events.
+Minimum correlations in table order: 0.845498, 0.845218, 0.842826, 0.837085, 0.843918.
+
+
+### 2026-10-17 — Same-image control hammer and restoration
+
+The no-injected-traffic baseline (`quiet7`) uses the exact mask-7 binary from
+the cumulative 1,000-packet/s row (`c80c255f8651`), with sequencer and control
+handoffs active. It recorded 120,000 callbacks, 46,080 events and 119,965
+commands; service maximum 194,512 cycles (40.5233%), zero overruns/errors,
+zero valid received frames and no detected physical probe faults (minimum
+correlation 0.837648). Its byte counter read 2,048 despite zero valid frames;
+use validated frame counts, not this raw byte count, to establish injected load.
+
+Four-second sender probes used the existing frontend `MIDIPRESSURE` debug
+command. The benchmark discards its dispatch before any sounding state changes.
+Console acknowledgements and the frontend's actual TX counter are different
+boundaries; acknowledgement alone does not prove UART admission.
+
+| Requested packets/s | Host commands | Console OK replies | Frontend TX delta, including final neutral packet | Frontend queue overflows |
+|---:|---:|---:|---:|---:|
+| 8,000 | 31,996 | 31,996 | 31,997 | 0 |
+| 10,000 | 39,999 | 39,868 | 38,784 | 1,087 |
+| 12,000 | 47,999 | 46,163 | 42,557 | 3,627 |
+| 16,000 | 63,997 | 46,420 | 42,610 | 3,920 |
+| 32,000 | 86,471 | 43,617 | 42,076 | 2,117 |
+
+These are sender-rate probes after the previous timing capture froze, not audio
+acceptance runs. The 32k request was also host-throughput limited. 8k was the
+highest clean short probe; neither it nor the higher requests establish physical
+wire saturation or the maximum sustainable production control rate.
+
+The sustained 8k run (`hammer7-8000`) used the same exact binary as `quiet7`
+and `cum7`; notes, modulation, scheduler workload and control handoffs stayed
+fixed. All 927,993 host commands were acknowledged; frontend TX advanced
+927,994 including the final neutral packet in 116.0002 seconds, with no
+queue overflow or other link-error deltas. The frozen Daisy window counted
+926,222 valid frames, with zero overflow, CRC, synchronization, sequence-drop,
+hardware-error or restart counters. As above, sender/receiver windows differ.
+
+| Same-image injected load | Callback average cycles | P99 upper cycles | Callback max cycles (%) | DMA-service max cycles (%) |
+|---|---:|---:|---:|---:|
+| None | 158,054.1 | 172,544 | 188,933 (39.3610%) | 194,512 (40.5233%) |
+| 1,000 packets/s | 159,309.7 | 174,080 | 189,169 (39.4102%) | 194,905 (40.6052%) |
+| 8,000 packets/s | 162,386.8 | 177,664 | 196,637 (40.9660%) | 202,720 (42.2333%) |
+
+The sustained hammer had 120,000 callbacks, 46,080 events and 119,965 control
+commands, with zero callback/service overruns, command drops, DMA transfer
+errors or SAI callbacks. This is a measured console-fed load, not a claim of
+UART wire saturation. Higher offered rates exposed a frontend admission limit
+in the short probes; they do not by themselves identify an audio failure.
+
+The sustained hammer physical capture analyzed 119.8 seconds with zero suspect
+events (minimum correlation 0.838892). Across the 15 valid two-minute
+independent/cumulative/hammer captures, 1,800,000 callbacks completed with no
+measured deadline, DMA-transfer or SAI errors and no detected full-block faults.
+The existing partial-block detection limitation and event-to-IRQ-entry blind
+spot still apply; this does not close production capacity or soak acceptance.
+
+**Restoration completed 2026-10-17:** the original 572,728-byte normal application
+was restored at the application QSPI address. A direct SWD dump matched
+`restore.bin` byte-for-byte, SHA-256
+`bf98fc5fa6d04eb5ee067a62eb01ebcf9de02a4bf68247b5b36fa10974f42550`.
+DFU upload was rejected as verification because every complete 4 KiB chunk
+was identical; the successful verification uses memory-mapped QSPI over SWD.
+The image was rebooted after the verification halt. Both board consoles,
+UART Voice Pool readback (four sounds), Track 0 `Init_Saw`, a C4 note and
+release passed. The five-second SSL capture contained 240,000 stereo frames
+without capture errors or clipping and non-silent output. Final Daisy voice
+count was zero; frontend returned to Play/Perform. No user files, bootloader
+or option bytes were changed. Full results are in `restoration.json` and the
+`restore-*` logs alongside the benchmark evidence. The rebuilt production
+binary still matches the original backup; no production DSP behavior changed.
+
+Validation for this add-back change: devcontainer build/host checks and the
+seven placement-test methods passed; the corrected TX-only images pass the
+placement guard and the archived defective image is rejected. Normal firmware
+restoration is complete. HV-051 remains partial for the stated unrun physical,
+full-handler/full-streaming, true wire-saturation and long-soak coverage; the
+Phase 2 capacity gate and historical deadline breaches remain open.

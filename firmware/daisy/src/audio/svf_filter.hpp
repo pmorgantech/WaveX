@@ -303,9 +303,9 @@ class SvfFilter {
     float b1_ = 1.0f, b2_ = 0.0f, b3_ = 0.0f;  // second (24 dB) stage
 
     // Trapezoidal integrator state. These decay toward zero on silence and
-    // can reach subnormal magnitudes; the Cortex-M7's FPv5 handles subnormals
-    // in hardware at full speed, so no flush-to-zero mode or per-sample guard
-    // is needed on this target (the concern is real on x86 hosts only).
+    // can reach subnormal magnitudes. FPv5 supports them in hardware, but
+    // silent-input timing and inherited flush-to-zero state still need device
+    // qualification (HV-051). Do not assume hardware support means equal cost.
     float ic1eq_ = 0.0f;
     float ic2eq_ = 0.0f;
     // Second stage, used only at Slope::Db24.

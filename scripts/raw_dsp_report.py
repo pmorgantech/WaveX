@@ -148,6 +148,18 @@ def register_gdb_command():
                     }
                     for i, name in enumerate(STAGES)
                 }
+            data["addback"] = None
+            if gdb.lookup_global_symbol("wavex_raw_addback_report"):
+                extra = gdb.parse_and_eval("wavex_raw_addback_report")
+                extra.fetch_lazy()
+                data["addback"] = {}
+                for field in extra.type.fields():
+                    data["addback"][field.name] = int(extra[field.name])
+                finished = data["addback"]["finished"]
+                ready = data["addback"]["ready"]
+                if not finished or not ready:
+                    message = "add-back snapshot incomplete; reject run"
+                    raise gdb.GdbError(message)
             elf = Path(gdb.current_progspace().filename)
             data["elf"] = str(elf)
             data["elf_sha256"] = hashlib.sha256(elf.read_bytes()).hexdigest()

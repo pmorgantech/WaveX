@@ -545,6 +545,12 @@ int UartLinkSend(uint16_t msg_type, const void* payload, uint16_t len) {
     return len;
 }
 
+#if defined(WAVEX_RAW_DSP_BENCH) && WAVEX_RAW_DSP_BENCH
+UartBenchTxStats UartLinkBenchTxStats() {
+    return {s_stats.packets_sent, s_stats.tx_errors};
+}
+#endif
+
 bool UartLinkTxIdle() {
     return s_initialized && s_tx_count == 0;
 }
