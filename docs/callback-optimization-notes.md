@@ -125,6 +125,12 @@ unreproduced SRAM/debugger fault. A clean 330-second SSL probe belongs to a
 different image; it does not qualify this bundle. Acceptance of the measured
 peaks authorizes continuation and does not mark those checks passed.
 
+The [2026-10-18 ladder cutoff-cache and saturation-LUT trials](callback-performance-log.md#2026-10-18--ladder-cutoff-cache-and-saturation-lut-trials)
+retain neither candidate. On the same loaded 48-frame / 1 kHz recipe, the
+baseline peaks at 60.14%, the cache at 60.19%, and the CMSIS q31 LUT at 70.58%.
+The LUT also changes marginal-resonance decay. Keep the original rational clip;
+these results do not rule out independently measured high-cutoff tuning work.
+
 ## Related documents
 
 - [Exact combined trial](callback-performance-log.md#2026-09-29--deferred-dsp-combined-with-grouping-render-and-runtime-changes)

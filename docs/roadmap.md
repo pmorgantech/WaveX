@@ -572,8 +572,11 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
   are already tabulated. Repeat all placement and performance assumptions on RT1176.
   Filter tuning above 12 kHz and saturation tables need independent
   response/stability/listening checks. The HV-051 DSP audit identifies the
-  ladder rational soft clip as a bounded LUT candidate and the optional DOC32
-  conversion path as a separate reader experiment; neither has a measured win.
+  ladder rational soft clip as a bounded LUT candidate. The
+  [512-interval CMSIS q31 trial and cutoff cache](callback-performance-log.md#2026-10-18--ladder-cutoff-cache-and-saturation-lut-trials)
+  are rejected on measured production timing; any different table must justify
+  its conversions/placement and marginal-resonance decay. The optional DOC32
+  conversion path remains a separate, unmeasured reader experiment.
   Keep PCM16 storage with float rendering until matched DWT evidence justifies
   a format change. Qualify silent-source filter decay and inherited FPU
   flush-to-zero state separately; the continuously sounding fixture does not

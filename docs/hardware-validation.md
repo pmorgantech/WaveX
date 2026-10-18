@@ -1455,6 +1455,24 @@ Keep 005e open for the complete mixed-channel soak, independent output
 continuity on the retained bundle, physical timing/listening and RT1176 checks.
 Short screens do not replace historical high-pressure findings or Phase 2 gates.
 
+
+**2026-10-18 — 005e filter/LUT screens, partial:** three independent 180-second
+requested ladder workloads at 48 frames / 1 kHz compare the retained envelope
+baseline `ad9e165f…` (**32.0365% mean / 60.1385% peak**), exact cutoff caching
+`202c481a…` (**32.2523% / 60.1896%**) and CMSIS q31 saturation interpolation
+`a7c7db43…` (**36.9202% / 70.5779%**). Neither trial is retained. Across 550,000
+inner callbacks there are zero deadline overruns, missing timing windows or
+sampled stream underruns/drops; the LUT has one >=70% callback. Cache exact-output
+and sanitizer checks pass. LUT numerical checks pass their bounded-error and
+finite-output assertions, but marginal-resonance decay changes and a tiny
+quantization dead zone remain; no listening equivalence is claimed. See the
+[setup, image identities, numerical limits and evidence](callback-performance-log.md#2026-10-18--ladder-cutoff-cache-and-saturation-lut-trials).
+Normal image `d948f9fc…` is restored with exact SWD readback, both consoles,
+UART Pool/Init_Saw readback, note release and a complete non-silent/unclipped
+five-second SSL capture verified on 2026-10-18. Evidence is in
+`logs/filter-lut-20261018/restoration.json`; no experimental firmware remains.
+Keep 005e and all physical/soak/capacity gates open.
+
 - [ ] **005f — Prepared Song-exit ownership handoff (2026-10-15):** use identified
   baseline/candidate QSPI profiling images with detail OFF and the corrected
   eight-Mono loaded Song benchmark for at least ten minutes each. Exercise

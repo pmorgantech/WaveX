@@ -10281,3 +10281,116 @@ qualification. Preserve historical higher-pressure findings; these selected
 screens do not close Phase 2 capacity. Filter tuning above 12 kHz, saturation
 LUTs, DOC32 conversion and silent-source/FPU denormal timing remain separate
 experiments. No combined envelope-plus-fade image was retained or measured.
+
+## 2026-10-18 — Ladder cutoff-cache and saturation-LUT trials
+
+### Scope and independent candidates
+
+Continue from the retained envelope-rate optimization (`728e4d42`), at
+**48 frames / 48 kHz / 1 kHz control**, using the same QSPI `-O2` production
+profiling recipe as the preceding preparation trials. Eight Mono channels run
+ladder filters, extended modulation, pitch-follow, live locks, MIDI expression
+and bursts, arp, streaming, Pattern launches/save/load, and a 20-second internal
+recording. Each screen requests 180 seconds; file work may finish afterward.
+These are selected production screens, not the raw 16-oscillator fixture or the
+complete one-hour mixed-channel acceptance workload.
+
+Two changes were built and tested independently against the envelope baseline:
+
+- **Cutoff cache:** retain each ladder's last clamped cutoff, reuse its pole
+  coefficients when unchanged, invalidate at Init and copy the key with stereo
+  tuning. The math and histories stay unchanged; no resonance caching or SVF
+  change is included. Adds 64 B DTCM and 24 B ITCM to the profiling image.
+- **Saturation LUT:** replace only the ladder's rational soft clip with a
+  512-interval positive-half q31 table and CMSIS interpolation, restoring sign.
+  A 2,052-byte CPU-only D2 object is filled with the existing rational curve
+  during explicit modulation-table startup, then remains immutable. This is
+  not a tanh replacement, a sample-storage conversion, or an oversampling
+  change. It adds 408 B ITCM and 2,048 B linked D2 background storage after
+  alignment. The q31 helper stays in QSPI at `0x9008d760`, called through an
+  ITCM veneer; float/fixed conversions and table loads remain in the sample path.
+
+The generic CMSIS float interpolator was inspected rather than substituted:
+its vendored implementation and existing linked float-table experiment execute
+two float divides, versus one in the original rational clip. The SVF saturator
+is already a division-free cubic. The compiler also already eliminates the
+ladder's redundant intermediate loop-reciprocal calculation; combining setters
+alone would not remove that division again.
+
+### Measurements and disposition
+
+| Trial | Actual seconds | Mean cycles | Mean budget | Peak cycles | Peak budget |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| baseline | 185.341 | 153,775 | 32.0365% | 288,665 | 60.1385% |
+| cache | 180.092 | 154,811 | 32.2523% | 288,910 | 60.1896% |
+| lut | 185.172 | 177,217 | 36.9202% | 338,774 | 70.5779% |
+
+**Neither candidate is retained.** The cutoff cache adds state without improving
+this workload's observed peak; its mean rises 0.216 percentage point. The LUT
+raises the mean by 4.884 points and the observed peak by 10.439 points. No
+combined cache-plus-LUT image was measured. This rejects these specific
+implementations/placements, not every possible filter table.
+
+Across 110 complete inner windows / 550,000 callbacks, there are zero deadline
+or consecutive overruns, zero >=80% or >=90% callbacks, and no missing inner or
+outer windows. The LUT has one >=70% callback; the other images have none.
+Sampled streaming underruns and dropped events remain zero. Each run records
+960,000 internal frames with zero capture errors/clips and completes 17 Pattern
+launches, 85 MIDI bursts and two or three file cycles. These counters do not
+independently measure missed DMA service or physical output continuity.
+
+| Image | SHA-256 | Capture suffix (UTC) |
+| --- | --- | --- |
+| baseline | `ad9e165fcfef3982b9d57d47c7c745ce79807308bdd83a05640c9d91b44d4046` | `121903` |
+| cache | `202c481a012a9594bb9ec6fbd565b24e873c8c51bc702c2a9844db46f6963f11` | `122435` |
+| lut | `a7c7db43e8fdda7f7c15cb06b9b419297398f49222a9b2dd018f60de7b968784` | `122942` |
+
+All images were verified by memory-mapped QSPI SWD readback before testing.
+Evidence lives in `logs/filter-lut-20261018/`: `comparison.json`, per-trial runner
+logs, image/section/symbol/disassembly files, and frozen rejected headers/tests.
+The linked layout changes too; these screens do not isolate instruction cost
+from placement effects. Workload settings match, but host-driven event timing
+and completed file-cycle counts are not identical. Short maxima are observations,
+not upper bounds or a capacity guarantee.
+
+### Numerical and ownership checks
+
+The cutoff-cache trial passes the full Daisy host suite (1,202 tests at that
+point), followed by focused ASan/UBSan ladder and wrapper suites including
+the additional copied-key regression
+and a 5 kHz key immediately before reinitialization at another sample rate.
+Exact comparisons force coefficient recomputation without advancing histories.
+A read-only DSP review found no cache initialization/copy/ownership blocker.
+
+The LUT's standalone ASan/UBSan comparison also instruments the actual CMSIS
+q31 kernel. Against a frozen original ladder, the three-million-point clip
+sweep observes maximum absolute error **3.2783e-6** and RMS **1.3193e-6**,
+with odd symmetry and bounded output. Both implementations show float rounding
+reversals: the LUT has 86, at most `5.96e-8`; this is not a strict monotonicity
+proof. NaN/infinity handling precedes integer conversion; signed zero and
+adjacent-float endpoint checks pass.
+
+Across six modes, six cutoffs, five resonances and three drive settings,
+25.92 million filter samples remain finite/bounded; another 2.88 million
+samples sweep cutoff at maximum resonance and drive. Those checks do **not**
+establish feedback equivalence. At resonance 1.0, the LUT's second-second peak
+is approximately 2.18%, 2.84% and 3.38% lower at 6, 12 and 20 kHz respectively.
+Its first segment has slightly less than unit slope, and inputs below roughly
+`5.59e-9` quantize to zero. Crossing counts in almost-vanished tails are not
+ordinary pitch-error measurements. Aggregate waveform RMS and printed
+self-oscillation diagnostics have no per-case quality acceptance bound; these
+host `-O1` sanitizer checks do not replace target/listening qualification.
+
+The unchanged normal image (`d948f9fc0d58d1795c2c27233ce094033ea0f7fab30957ca52d5f9acf4aacc1a`)
+is restored with profiling/raw/detail/output-probe/hot-path logging OFF. At
+**2026-10-18T12:35:31.726813+00:00**, exact SWD readback, boot, both consoles,
+UART Pool/Init_Saw readback, note release and the physical SSL capture pass.
+The five-second capture contains all 240,000 stereo frames, zero clips and
+non-silent output. `restoration.json` and `restored-note-*` sidecars hold the
+results. No experimental code or benchmark image remains active. This is an
+output smoke check, not a continuity or listening qualification.
+
+Keep HV-005e open for mixed-channel one-hour soak, independent physical output
+continuity, timing/listening and RT1176 qualification. High-cutoff tuning above
+12 kHz, DOC32 conversion and silent-source/FPU-denormal behavior remain separate
+experiments. Preserve historical higher-pressure findings and all Phase 2 gates.

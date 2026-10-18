@@ -279,6 +279,11 @@ versioning and release process.
 
 ### Changed
 
+- Record independent 48-frame / 1 kHz ladder cutoff-cache and saturation-LUT
+  hardware trials. Neither improves the loaded callback result, so production
+  retains its existing filter math; numerical/decay limits and open acceptance
+  gates are recorded with the measured image identities.
+
 - Daisy envelopes reuse prepared rates when effective ADSR settings are
   unchanged, while sample-rate changes and choke overrides invalidate them.
   Repeated 48-frame / 1 kHz loaded screens lower the observed peak from
