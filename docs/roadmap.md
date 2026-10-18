@@ -196,10 +196,12 @@ subject to the callback checkpoint:
 5. **Voice browsing acceptance.** Validate tag editing, saved WXI filtering,
    pagination, visible Browse navigation from every editor tab and storage-error
    recovery in [HV-033](hardware-validation.md#hv-033--instrument-tags-and-filtering).
-   Design reversible scroll-and-try Voice preview with explicit Use/Cancel,
+   Complete resident playable-preview acceptance in
+   [HV-052](hardware-validation.md#hv-052--playable-resident-voice-preview), including
+   physical Audition softkey, held-note cancellation and loaded timing.
+   Add cancellable card-file staging for scroll-and-try WXV/SFZ preview with
    preserved original sound/unsaved edits and unchanged Track routing/mix/notes;
-   this is separate from the existing confirmed Load flow and subject to capacity
-   and storage gates.
+   this remains separate from confirmed import and subject to capacity/storage gates.
 
 6. **Sample-map authoring acceptance.** Complete no-Shift touch/encoder/keypad,
    ordered selection across Pool pages, stopped/failed batch feedback, map-mode

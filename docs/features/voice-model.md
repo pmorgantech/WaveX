@@ -539,3 +539,38 @@ and Presets built from them.
 - **Memory.** QSPI +142 KB; no change to ITCM, DTCM or AXI SRAM. The SDRAM arena holds 34
   tables of 4 KiB each, but the sample allocator hands out 16 KiB extents above 1 KiB, so
   they take 544 KiB of the arena. Boot adds about 5 ms.
+
+## Playable resident Voice preview (2026-10-18)
+
+Preset → Edit → Add Voice / Shift → Change Voice opens the resident Voice
+picker with a reversible preview. Focus a Voice, then play its working sound
+with the on-screen keys, panel pads or MIDI routed to the selected input Track.
+Octave + moves the displayed key range. Audition (softkey 4, also the panel's
+mapped SOFT4) plays a 300 ms gate at a note and velocity inside the first prepared zone.
+This is a candidate Voice audition, before the Preset ref's range, gain, pan
+and tuning are applied. Other Tracks keep their routing and notes; the selected
+Track's sequencer and arpeggiator continue using its original Preset.
+
+Use is the only Preset mutation: it replaces the selected ref's Voice slot,
+retaining all other ref fields, or appends a default ref for Add Voice. The
+Daisy rechecks both objects' identities and working revisions. Refusal leaves
+the Preset intact. Cancel, Back, mode navigation, Track change and lease expiry
+end the audition without editing definitions or saved files. A lost Use reply
+is reported as unconfirmed and must be checked in the Preset; it is not replayed.
+
+The backend owns one immutable prepared candidate and leases its resident
+Samples. An internal audition owner shares the existing render-channel budget
+and can steal only its own groups. It bypasses Track mix/live edits, retains
+normal Voice envelopes, LFOs, filters, modulation and Mono held-key fallback,
+and uses the selected input Track's MIDI modulation sources. The ordinary live
+press ledger owns releases through candidate changes. The preview destination does not
+feed recording or the selected Track's arpeggiator; other MIDI destinations
+retain their normal behavior. A callback-counted 1.5-second lease stops
+sound even if foreground servicing stalls; foreground releases PCM only after
+the callback acknowledges detachment. Pool/Bank/Project/storage operations that
+could replace the sound set are refused while this session owns its leases.
+
+The Voice file browser still imports WXV/SFZ files. Card-file preview needs a
+separate cancellable staging/admission path and is not provided by resident
+preview. Physical panel, listening, link-loss and loaded timing acceptance are
+tracked in [HV-052](../hardware-validation.md#hv-052--playable-resident-voice-preview).

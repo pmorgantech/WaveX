@@ -395,3 +395,43 @@ TEST(PresetProtocol, WireRefMirrorsTheEngineRef) {
     reserved.reserved = 1;
     EXPECT_FALSE(IsValidPresetRefWire(reserved));
 }
+
+TEST(VoicePreviewProtocol, CommandsAndRepliesRoundTripWithStrictIdentityAndFields) {
+    VoicePreviewOpMessage m;
+    m.boot_id = 0x123456789abcdef0ULL;
+    m.request_id = 9;
+    m.session = 4;
+    for (uint8_t op = VOICE_PREVIEW_SELECT; op <= VOICE_PREVIEW_AUDITION; ++op) {
+        m.op = op;
+        const bool select = op == VOICE_PREVIEW_SELECT;
+        m.voice_id = select ? 101 : 0;
+        m.voice_revision = select ? 37 : 0;
+        m.preset_id = select ? 902 : 0;
+        m.preset_revision = select ? 13 : 0;
+        m.voice = select ? 127 : 0;
+        m.preset = select ? 126 : 0;
+        m.index = select ? 7 : 0;
+        m.track = select ? 15 : 0;
+        EXPECT_TRUE(IsValidVoicePreviewOp(RoundTrip(MSG_VOICE_PREVIEW_OP, m)));
+        auto bad = m;
+        bad.session = 0;
+        EXPECT_FALSE(IsValidVoicePreviewOp(bad));
+        bad = m;
+        bad.boot_id = 0;
+        EXPECT_FALSE(IsValidVoicePreviewOp(bad));
+        bad = m;
+        bad.reserved[2] = 1;
+        EXPECT_FALSE(IsValidVoicePreviewOp(bad));
+        bad = m;
+        bad.track = 16;
+        EXPECT_FALSE(IsValidVoicePreviewOp(bad));
+        VoicePreviewStatusMessage status;
+        status.boot_id = m.boot_id;
+        status.request_id = m.request_id;
+        status.session = m.session;
+        status.op = op;
+        EXPECT_TRUE(IsValidVoicePreviewStatus(RoundTrip(MSG_VOICE_PREVIEW_STATUS, status)));
+    }
+    EXPECT_STREQ(MessageTypeName(MSG_VOICE_PREVIEW_OP), "VOICE_PREVIEW_OP");
+    EXPECT_STREQ(MessageTypeName(MSG_VOICE_PREVIEW_STATUS), "VOICE_PREVIEW_STATUS");
+}

@@ -113,6 +113,28 @@ UIPoolPage::UIPoolPage(PickCallback pick, const char* prompt) : pick_(std::move(
     mode_ = Mode::Pick;
 }
 
+UIPoolPage::UIPoolPage(const PresetEditOpMessage& target)
+    : UIPoolPage([](uint8_t) {}, "Play a Voice, then Use or Cancel") {
+    preview_mode_ = true;
+    preview_target_.preset = target.slot;
+    preview_target_.preset_id = target.id;
+    preview_target_.preset_revision = target.revision;
+    preview_target_.index = target.index;
+    preview_target_.track = getCurrentTrack();
+    const auto session = inter_mcu_sample_session();
+    preview_target_.boot_id = session.boot;
+    preview_epoch_ = session.epoch;
+}
+bool UIPoolPage::canLeave() {
+    return !preview_pending_ || preview_op_ != VOICE_PREVIEW_USE;
+}
+void UIPoolPage::onTrackChanged() {
+    if (preview_mode_) {
+        cancelPreview();
+        preview_target_.boot_id = 0;
+        setMessage("Track changed. Reopen the Voice picker to preview.");
+    }
+}
 void UIPoolPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
     ui_theme_apply_container_style(root_, false);
@@ -214,6 +236,23 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
     lv_label_set_long_mode(detail_label_, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(detail_label_, inner_w);
     lv_obj_set_pos(detail_label_, UI_PADDING_MEDIUM, y + 24);
+    if (preview_mode_) {
+        const char* names[] = {"C4", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        const int key_w = (inner_w - 3 * UI_PADDING_SMALL) / 4;
+        for (uint8_t i = 0; i < preview_keys_.size(); ++i) {
+            auto* button = lv_button_create(inspector_);
+            ui_theme_apply_button_style(button, false);
+            lv_obj_set_size(button, key_w, 48);
+            lv_obj_set_pos(button,
+                           UI_PADDING_MEDIUM + (i % 4) * (key_w + UI_PADDING_SMALL),
+                           y + 28 + (i / 4) * 58);
+            auto* label = lv_label_create(button);
+            lv_label_set_text(label, names[i]);
+            lv_obj_center(label);
+            preview_keys_[i] = {this, i, label};
+            lv_obj_add_event_cb(button, previewKeyEvent, LV_EVENT_ALL, &preview_keys_[i]);
+        }
+    }
     hint_ = hintCreate(root_);
 
     if (mode_ != Mode::Pick) {
@@ -240,6 +279,7 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
 }
 
 void UIPoolPage::onExit() {
+    cancelPreview();
     if (timer_)
         lv_timer_delete(timer_);
     timer_ = nullptr;
@@ -371,6 +411,8 @@ void UIPoolPage::service() {
     memory_valid_ = memory_.small_total_bytes + memory_.large_total_bytes > 0;
     readNext();
     syncCursor();
+    if (servicePreview())
+        return;
     render();
 }
 
@@ -482,8 +524,19 @@ void UIPoolPage::render() {
         cardSetFocus(c.card, slot == focus_);
     }
     renderInspector();
+    if (preview_mode_) {
+        lv_obj_add_flag(detail_label_, LV_OBJ_FLAG_HIDDEN);
+        labelSet(detail_caption_, "PLAY KEYS / MIDI");
+        const char* names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        for (uint8_t i = 0; i < preview_keys_.size(); ++i) {
+            char note[12];
+            std::snprintf(note, sizeof(note), "%s%d", names[i], preview_note_base_ / 12 - 1);
+            labelSet(preview_keys_[i].label, note);
+        }
+    }
     labelSet(hint_,
-             !alive_                 ? "Audio engine disconnected"
+             preview_mode_           ? message_
+             : !alive_               ? "Audio engine disconnected"
              : pending_id_           ? "Waiting for the audio engine..."
              : mode_ == Mode::Place  ? "Choose where it goes: encoder or tap, then Copy or Move."
              : mode_ == Mode::Assign ? "Choose a Track: tap it or turn the encoder."
@@ -649,6 +702,10 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
 }
 
 void UIPoolPage::focus(int slot) {
+    if (!canLeave())
+        return;
+    if (preview_mode_ && static_cast<uint8_t>((slot % kSlots + kSlots) % kSlots) != focus_)
+        cancelPreview();
     focus_ = static_cast<uint8_t>((slot % kSlots + kSlots) % kSlots);
     cursor_pending_ = mode_ == Mode::Browse;
     if (focus_ / kPageSlots != page_)
@@ -872,6 +929,10 @@ void UIPoolPage::cellClicked(lv_event_t* event) {
     self.tapped(static_cast<uint8_t>(self.page_ * kPageSlots + cell.index));
 }
 void UIPoolPage::onInput(const InputEvent& event) {
+    if (preview_mode_ && padIndex(event.key()) >= 0) {
+        previewKey(static_cast<uint8_t>(padIndex(event.key())), event.isKeyPress());
+        return;
+    }
     if (sheet_.open())
         return;
     if (event.steps()) {
@@ -969,6 +1030,46 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                        SoftkeyRole::Primary};
             return keys;
         case Mode::Pick: {
+            if (preview_mode_) {
+                keys[0] = {
+                    "Cancel", [] { UINavigator::instance().pop(); }, canLeave(), "Waiting for Use"};
+                keys[1] = {"Page >",
+                           [this] { focus((page_ + 1) * kPageSlots); },
+                           canLeave(),
+                           "Waiting for Use"};
+                keys[2] = {"Preview",
+                           [this] {
+                               cancelPreview();
+                               preview_slot_ = 255;
+                           },
+                           have && !preview_pending_,
+                           "Focus a resident Voice"};
+                keys[3] = {
+                    "Audition",
+                    [this] { sendPreview(VOICE_PREVIEW_AUDITION); },
+                    preview_ready_ && (!preview_pending_ || preview_op_ == VOICE_PREVIEW_KEEP),
+                    "Wait for preview"};
+                keys[4] = {"Octave +",
+                           [this] {
+                               releasePreviewKeys();
+                               preview_note_base_ =
+                                   static_cast<uint8_t>((preview_note_base_ + 12) % 120);
+                               render();
+                           },
+                           canLeave(),
+                           "Waiting for Use"};
+                keys[5] = {"Use",
+                           [this] {
+                               releasePreviewKeys();
+                               sendPreview(VOICE_PREVIEW_USE);
+                           },
+                           preview_ready_ &&
+                               (!preview_pending_ || preview_op_ == VOICE_PREVIEW_KEEP) && have,
+                           "Wait for preview",
+                           false,
+                           SoftkeyRole::Primary};
+                return keys;
+            }
             keys[0] = {"Cancel", [] { UINavigator::instance().pop(); }};
             keys[5] = {"Choose",
                        [this] {
@@ -1061,6 +1162,9 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getShiftedSoftkeys() {
 
 size_t UIPoolPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
+    len = AppendKvInt(out, cap, len, "preview", preview_ready_);
+    len = AppendKvInt(out, cap, len, "previewpending", preview_pending_ != 0);
+    len = AppendKvInt(out, cap, len, "previewheld", preview_held_);
     len = AppendKvInt(out, cap, len, "poolready", ready());
     len = AppendKvInt(out, cap, len, "poolpage", page_ + 1);
     len = AppendKvInt(out, cap, len, "poolfocus", focus_ + 1);
@@ -1098,6 +1202,140 @@ bool UIPoolPage::consoleCommand(const char* args, char* reply, size_t cap) {
         return true;
     }
     return false;
+}
+
+void UIPoolPage::previewKeyEvent(lv_event_t* event) {
+    auto& key = *static_cast<PreviewKey*>(lv_event_get_user_data(event));
+    const auto code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED)
+        key.owner->previewKey(key.key, true);
+    else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST)
+        key.owner->previewKey(key.key, false);
+}
+void UIPoolPage::previewKey(uint8_t key, bool down) {
+    if (key >= 16)
+        return;
+    const uint16_t bit = static_cast<uint16_t>(1u << key);
+    if (!down && (preview_held_ & bit)) {
+        inter_mcu_send_note_off_track(static_cast<uint8_t>(preview_note_base_ + key),
+                                      preview_target_.track);
+        preview_held_ &=
+            static_cast<uint16_t>(~bit);  // application owner retains rejected releases
+    } else if (down && !(preview_held_ & bit) && preview_ready_ && canLeave() &&
+               inter_mcu_send_note_on_track(static_cast<uint8_t>(preview_note_base_ + key),
+                                            100,
+                                            preview_target_.track) == ESP_OK) {
+        preview_held_ |= bit;
+    }
+}
+void UIPoolPage::releasePreviewKeys() {
+    for (uint8_t key = 0; key < 16; ++key)
+        previewKey(key, false);
+}
+void UIPoolPage::cancelPreview() {
+    if (!preview_mode_)
+        return;
+    releasePreviewKeys();
+    if (preview_target_.session) {
+        VoicePreviewOpMessage m;
+        m.boot_id = preview_target_.boot_id;
+        m.session = preview_target_.session;
+        m.request_id = nextId();
+        m.op = VOICE_PREVIEW_CANCEL;
+        inter_mcu_send_voice_preview(m);  // rejected sends are covered by the backend lease
+    }
+    preview_target_.session = 0;
+    preview_pending_ = 0;
+    preview_ready_ = false;
+}
+bool UIPoolPage::sendPreview(uint8_t op) {
+    if (!preview_mode_ || !preview_target_.boot_id ||
+        (preview_pending_ && preview_op_ != VOICE_PREVIEW_KEEP))
+        return false;
+    VoicePreviewOpMessage m;
+    if (op == VOICE_PREVIEW_SELECT) {
+        if (!ready() || !occupied(focus_))
+            return false;
+        const bool kit = slots_[focus_].mode == POOL_MODE_KIT;
+        if (kit != preview_kit_) {
+            preview_kit_ = kit;
+            preview_note_base_ = kit ? VOICE_PAD_FIRST_NOTE : 60;
+        }
+        preview_target_.session = nextId();
+        m = preview_target_;
+        m.voice = focus_;
+        m.voice_id = slots_[focus_].id;
+        m.voice_revision = slots_[focus_].revision;
+        preview_slot_ = focus_;
+        preview_voice_id_ = m.voice_id;
+        preview_revision_ = m.voice_revision;
+    } else {
+        m.boot_id = preview_target_.boot_id;
+        m.session = preview_target_.session;
+    }
+    m.op = op;
+    m.request_id = nextId();
+    if (inter_mcu_send_voice_preview(m) != ESP_OK) {
+        setMessage("Link busy. Press Preview to try again.");
+        return false;
+    }
+    preview_pending_ = m.request_id;
+    preview_op_ = op;
+    preview_sent_ = lv_tick_get();
+    if (op == VOICE_PREVIEW_SELECT)
+        setMessage("Preparing preview. The Preset is unchanged.");
+    UINavigator::instance().refreshSoftkeys();
+    return true;
+}
+bool UIPoolPage::servicePreview() {
+    if (!preview_mode_)
+        return false;
+    const auto session = inter_mcu_sample_session();
+    if (!alive_ || session.boot != preview_target_.boot_id || session.epoch != preview_epoch_) {
+        cancelPreview();
+        preview_target_.boot_id = 0;
+        setMessage("Preview ended. Reopen the picker after reconnecting.");
+        return false;
+    }
+    VoicePreviewStatusMessage reply;
+    if (preview_pending_ && inter_mcu_get_voice_preview(&reply) &&
+        reply.boot_id == preview_target_.boot_id && reply.session == preview_target_.session &&
+        reply.request_id == preview_pending_ && reply.op == preview_op_) {
+        preview_pending_ = 0;
+        preview_ready_ = reply.active && !reply.error && !reply.preset_error;
+        if (reply.error || reply.preset_error) {
+            setMessage(reply.preset_error
+                           ? presetErrorText(reply.preset_error)
+                           : "Preview refused or changed. Reopen the picker to retry.");
+        } else if (reply.op == VOICE_PREVIEW_USE) {
+            preview_target_.session = 0;
+            UINavigator::instance().pop();
+            return true;
+        } else {
+            setMessage(
+                "Play keys, pads or MIDI. Audition plays a short note; Use changes the Preset.");
+        }
+        UINavigator::instance().refreshSoftkeys();
+    }
+    if (preview_pending_ && since(preview_sent_) >= 1200) {
+        const bool use = preview_op_ == VOICE_PREVIEW_USE;
+        cancelPreview();
+        setMessage(use ? "Use result unconfirmed. Return and inspect the Preset."
+                       : "Preview not confirmed. Press Preview to try again.");
+        UINavigator::instance().refreshSoftkeys();
+    }
+    if (!preview_pending_ && ready() && occupied(focus_) &&
+        (preview_slot_ != focus_ || preview_voice_id_ != slots_[focus_].id ||
+         preview_revision_ != slots_[focus_].revision)) {
+        cancelPreview();
+        sendPreview(VOICE_PREVIEW_SELECT);
+    } else if (!preview_pending_ && preview_ready_ && since(preview_sent_) >= 400) {
+        sendPreview(VOICE_PREVIEW_KEEP);
+    }
+    return false;
+}
+std::shared_ptr<UIPage> createVoicePreviewPickerPage(const PresetEditOpMessage& target) {
+    return std::make_shared<UIPoolPage>(target);
 }
 
 std::shared_ptr<UIPage> createPoolPage() {

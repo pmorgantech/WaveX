@@ -590,3 +590,113 @@ TEST_F(PoolPageTest, OpeningWithACursorVoiceFocusesItsSlotWithoutMovingTheCursor
     EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 17);
     EXPECT_EQ(wavex_ui::getCurrentVoice().id, 118u);
 }
+
+namespace {
+std::vector<VoicePreviewOpMessage> preview_ops;
+VoicePreviewStatusMessage preview_status;
+bool preview_auto_reply = true;
+unsigned preview_ons = 0, preview_offs = 0;
+}  // namespace
+esp_err_t inter_mcu_send_voice_preview(const VoicePreviewOpMessage& m) {
+    EXPECT_TRUE(IsValidVoicePreviewOp(m));
+    preview_ops.push_back(m);
+    if (preview_auto_reply)
+        preview_status = {m.boot_id,
+                          m.request_id,
+                          m.session,
+                          m.op,
+                          0,
+                          uint8_t(m.op != VOICE_PREVIEW_CANCEL && m.op != VOICE_PREVIEW_USE)};
+    return ESP_OK;
+}
+bool inter_mcu_get_voice_preview(VoicePreviewStatusMessage* out) {
+    *out = preview_status;
+    return true;
+}
+esp_err_t inter_mcu_send_note_on_track(uint8_t, uint8_t, uint8_t) {
+    ++preview_ons;
+    return ESP_OK;
+}
+esp_err_t inter_mcu_send_note_off_track(uint8_t, uint8_t) {
+    ++preview_offs;
+    return ESP_OK;
+}
+
+TEST_F(PoolPageTest, PreviewPlaysKeysAndCancelsWithoutPresetMutation) {
+    wavex_ui::UINavigator::instance().pop();
+    preview_ops.clear();
+    preview_auto_reply = true;
+    preview_ons = preview_offs = 0;
+    PresetEditOpMessage target;
+    target.slot = 4;
+    target.id = 91;
+    target.revision = 7;
+    target.index = 2;
+    page = std::make_shared<wavex_ui::UIPoolPage>(target);
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(4);
+    ASSERT_TRUE(Has("preview=1")) << State();
+    ASSERT_FALSE(preview_ops.empty());
+    EXPECT_EQ(preview_ops.front().op, VOICE_PREVIEW_SELECT);
+    EXPECT_EQ(preview_ops.front().preset_id, 91u);
+    EXPECT_EQ(preview_ops.front().preset_revision, 7u);
+    EXPECT_EQ(preview_ops.front().index, 2);
+    EXPECT_EQ(Label(3), "Audition");
+    EXPECT_EQ(Label(5), "Use");
+    page->onInput({wavex_ui::InputType::KeyPress, uint8_t(wavex_ui::PanelKey::Pad1)});
+    EXPECT_EQ(preview_ons, 1u);
+    Command("FOCUS 2");
+    EXPECT_EQ(preview_offs, 1u);
+    Advance(4);
+    EXPECT_TRUE(Has("preview=1"));
+    EXPECT_TRUE(preset_ops.empty());
+    EXPECT_TRUE(ops.empty());
+    Preview("WAVEX_PREVIEW_PICKER_PPM");
+    page->onExit();
+    EXPECT_EQ(preview_ops.back().op, VOICE_PREVIEW_CANCEL);
+}
+TEST_F(PoolPageTest, PreviewUseWaitsForMatchingReplyAndNeverReplaysOnTimeout) {
+    wavex_ui::UINavigator::instance().pop();
+    preview_ops.clear();
+    preview_auto_reply = true;
+    PresetEditOpMessage target;
+    target.id = 91;
+    target.revision = 7;
+    page = std::make_shared<wavex_ui::UIPoolPage>(target);
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(4);
+    ASSERT_TRUE(Has("preview=1"));
+    preview_auto_reply = false;
+    Press(5);
+    EXPECT_FALSE(page->canLeave());
+    EXPECT_EQ(preview_ops.back().op, VOICE_PREVIEW_USE);
+    Advance(15);
+    EXPECT_TRUE(page->canLeave());
+    EXPECT_FALSE(Has("preview=1"));
+    unsigned uses = 0;
+    for (const auto& op: preview_ops)
+        uses += op.op == VOICE_PREVIEW_USE;
+    EXPECT_EQ(uses, 1u);
+    preview_auto_reply = true;
+}
+TEST_F(PoolPageTest, PreviewReconnectDoesNotResumeOrCommit) {
+    wavex_ui::UINavigator::instance().pop();
+    preview_ops.clear();
+    preview_auto_reply = true;
+    PresetEditOpMessage target;
+    target.id = 91;
+    target.revision = 7;
+    page = std::make_shared<wavex_ui::UIPoolPage>(target);
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(4);
+    ASSERT_TRUE(Has("preview=1"));
+    const auto saved = test_sample_session;
+    ++test_sample_session.epoch;
+    Advance(4);
+    EXPECT_FALSE(Has("preview=1"));
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    const auto count = preview_ops.size();
+    Advance(20);
+    EXPECT_EQ(preview_ops.size(), count);
+    test_sample_session = saved;
+}

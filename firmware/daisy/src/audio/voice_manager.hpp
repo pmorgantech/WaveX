@@ -1517,16 +1517,20 @@ class VoiceManager {
     void TickModulation(const ModSlotResolver& resolver,
                         const ModSources& global,
                         uint32_t block_size,
-                        const MidiModulationSnapshot* midi = nullptr) {
+                        const MidiModulationSnapshot* midi = nullptr,
+                        uint8_t preview_input = 0xff) {
         FlushPendingDsp();
         for (auto& v: voices_) {
             if (v.state != VoiceState::Playing)
                 continue;
-            const ModSlot* slots = v.preview ? nullptr : resolver.Get(v.track, v.layer);
+            const ModSlot* slots = (v.preview && v.track != Allocation::kAuditionOwner)
+                                       ? nullptr
+                                       : resolver.Get(v.track, v.layer);
             ModSources sources = global;
-            if (midi && v.track < midi->size()) {
-                sources.modwheel = (*midi)[v.track].wheel;
-                sources.aftertouch = (*midi)[v.track].pressure;
+            const uint8_t input = v.track == Allocation::kAuditionOwner ? preview_input : v.track;
+            if (midi && input < midi->size()) {
+                sources.modwheel = (*midi)[input].wheel;
+                sources.aftertouch = (*midi)[input].pressure;
             }
             sources.velocity = v.mod_velocity;
             sources.note = v.mod_note;
@@ -1877,7 +1881,8 @@ class VoiceManager {
     mutable uint64_t pending_dsp_mask_ = 0;
     bool defer_dsp_ = false;
     NotePitchTable note_pitch_;
-    std::array<uint32_t, WaveX::Mix::kNumTracks> track_bindings_{};
+    // Owner 16 is the bounded Voice audition; it is never a user Track.
+    std::array<uint32_t, WaveX::Mix::kNumTracks + 1> track_bindings_{};
     uint64_t next_group_id_ = 1;  // zero after wrap refuses further admissions
     uint32_t next_age_ = 0;
     uint32_t sample_rate_ = 48000;

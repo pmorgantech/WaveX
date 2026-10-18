@@ -263,3 +263,5 @@ void inter_mcu_store_usb_storage(const WaveX::Protocol::UsbStorageStatusMessage&
 }
 
 void inter_mcu_observe_backend_session(uint64_t) {}
+
+void inter_mcu_store_voice_preview(const WaveX::Protocol::VoicePreviewStatusMessage&) {}

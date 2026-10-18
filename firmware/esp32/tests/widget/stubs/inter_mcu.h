@@ -153,3 +153,6 @@ esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSo
 
 esp_err_t inter_mcu_send_voice_arp(const WaveX::Protocol::VoiceArpOpMessage& request);
 bool inter_mcu_get_voice_arp(WaveX::Protocol::VoiceArpSyncMessage* out);
+
+esp_err_t inter_mcu_send_voice_preview(const WaveX::Protocol::VoicePreviewOpMessage&);
+bool inter_mcu_get_voice_preview(WaveX::Protocol::VoicePreviewStatusMessage*);

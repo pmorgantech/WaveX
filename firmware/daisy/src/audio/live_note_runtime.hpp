@@ -16,8 +16,9 @@ class LiveNoteRuntime {
         for (auto& cutoff: cutoff_)
             cutoff = 0;
     }
-    bool Press(uint8_t source, uint8_t note, uint8_t velocity, uint16_t tracks) {
-        return queue_.Press(source, note, velocity, tracks);
+    bool Press(
+        uint8_t source, uint8_t note, uint8_t velocity, uint16_t tracks, uint32_t preview = 0) {
+        return queue_.Press(source, note, velocity, tracks, preview);
     }
     bool Release(uint8_t source, uint8_t note) { return queue_.Release(source, note); }
     uint32_t ReleaseAllHeld() { return queue_.ReleaseAllHeld(); }
@@ -31,13 +32,15 @@ class LiveNoteRuntime {
     bool OverflowReleased(LiveNoteId id) const { return queue_.OverflowReleased(id); }
     // Observer/context are borrowed only for this synchronous drain. Keep this
     // function concrete so GCC retains its ITCM section (templates lose it).
+    using Preview = bool (*)(const LiveNoteEvent&, VoiceManager&);
     using Observe = void (*)(void*, LiveNoteEvent&);
     WAVEX_ITCM_CODE_NAMED("live.Drain")
     bool Drain(const SequencerVoiceMap* map,
                VoiceManager& voices,
                Observe observe = nullptr,
                void* context = nullptr,
-               bool refresh_map = true) {
+               bool refresh_map = true,
+               Preview preview = nullptr) {
         bool any_trigger = false;
         // Skip only while the caller retains the same immutable acquired map.
         // Refresh on first use, publication, reset or a change to/from nullptr.
@@ -96,7 +99,8 @@ class LiveNoteRuntime {
         };
         LiveNoteEvent event;
         for (uint8_t input = 0; input < kInputBudget && queue_.Peek(event); ++input) {
-            const auto cost = static_cast<uint8_t>(__builtin_popcount(event.tracks));
+            const auto cost =
+                static_cast<uint8_t>((event.preview ? 4 : 0) + __builtin_popcount(event.tracks));
             if (event.velocity && routed + cost > input_budget)
                 break;
             queue_.Pop(event);
@@ -110,16 +114,26 @@ class LiveNoteRuntime {
                         else
                             cutoff_active_ &= static_cast<uint16_t>(~(1u << track));
                     }
+            if (event.preview && event.velocity) {
+                flush();
+                routed += 4;
+                if (preview)
+                    any_trigger = preview(event, voices) || any_trigger;
+                if (!event.tracks)
+                    continue;  // audition cannot record steps or feed a Track arpeggiator
+            }
             if (observe)
                 observe(context, event);
             if (!event.velocity) {
                 flush();
+                if (preview)
+                    preview(event, voices);
                 voices.ReleaseLive(event.id);
                 if (mono_)
                     held_.Remove([&](LiveNoteId id) { return id.Matches(event.id); });
                 continue;
             }
-            routed += cost;
+            routed += static_cast<uint8_t>(__builtin_popcount(event.tracks));
             if (!map)
                 continue;
             const auto& prepared_map = *map;

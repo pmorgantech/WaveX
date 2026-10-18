@@ -206,6 +206,13 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 WaveX::Protocol::IsValidPresetStatus(message))
                 inter_mcu_store_preset_status(message);
         } break;
+        case WaveX::Protocol::MSG_VOICE_PREVIEW_STATUS: {
+            WaveX::Protocol::VoicePreviewStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "VOICE_PREVIEW_STATUS") &&
+                WaveX::Protocol::IsValidVoicePreviewStatus(message))
+                inter_mcu_store_voice_preview(message);
+        } break;
         case WaveX::Protocol::MSG_PRESET_EDIT_SYNC: {
             WaveX::Protocol::PresetEditSyncMessage message;
             if (payload_len == sizeof(message) &&

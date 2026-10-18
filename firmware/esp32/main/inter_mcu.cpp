@@ -2616,3 +2616,33 @@ bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage* out) {
     taskEXIT_CRITICAL(&s_usb_storage_lock);
     return valid;
 }
+
+namespace {
+portMUX_TYPE s_preview_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::VoicePreviewStatusMessage s_preview_status;
+bool s_preview_valid = false;
+}  // namespace
+esp_err_t inter_mcu_send_voice_preview(const WaveX::Protocol::VoicePreviewOpMessage& m) {
+    if (!WaveX::Protocol::IsValidVoicePreviewOp(m))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_VOICE_PREVIEW_OP, &m, sizeof(m)) >= 0 ? ESP_OK
+                                                                                        : ESP_FAIL;
+}
+void inter_mcu_store_voice_preview(const WaveX::Protocol::VoicePreviewStatusMessage& m) {
+    if (!WaveX::Protocol::IsValidVoicePreviewStatus(m))
+        return;
+    taskENTER_CRITICAL(&s_preview_lock);
+    s_preview_status = m;
+    s_preview_valid = true;
+    taskEXIT_CRITICAL(&s_preview_lock);
+}
+bool inter_mcu_get_voice_preview(WaveX::Protocol::VoicePreviewStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_preview_lock);
+    const bool valid = s_preview_valid;
+    if (valid)
+        *out = s_preview_status;
+    taskEXIT_CRITICAL(&s_preview_lock);
+    return valid;
+}

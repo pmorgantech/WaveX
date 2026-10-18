@@ -253,6 +253,7 @@ void OnPoolOp(const WaveX::Protocol::PoolOpMessage&);
 void OnPoolPageReq(const WaveX::Protocol::PoolPageReqMessage&);
 void OnPresetOp(const WaveX::Protocol::PresetOpMessage&);
 void OnPresetPageReq(const WaveX::Protocol::PresetPageReqMessage&);
+void OnVoicePreviewOp(const WaveX::Protocol::VoicePreviewOpMessage&);
 void OnPresetEditOp(const WaveX::Protocol::PresetEditOpMessage&);
 void OnSeqSlotEdit(const WaveX::Protocol::SeqSlotEditMessage&);
 void OnSeqNotesRequest(const WaveX::Protocol::SeqPatternRequestMessage&);

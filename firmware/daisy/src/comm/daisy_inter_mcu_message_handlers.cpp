@@ -241,6 +241,16 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_VOICE_PREVIEW_OP) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        VoicePreviewOpMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            AudioEngine::OnVoicePreviewOp(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_PRESET_EDIT_OP) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         PresetEditOpMessage request;

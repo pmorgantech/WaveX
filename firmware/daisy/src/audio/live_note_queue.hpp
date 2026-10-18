@@ -8,6 +8,7 @@ struct LiveNoteEvent {
     uint32_t sequence = 0;
     uint16_t tracks = 0;   // destinations at note-on, never re-route note-off
     uint8_t velocity = 0;  // zero is release
+    uint32_t preview = 0;  // immutable audition generation at press, zero = Track playback
 };
 
 // Foreground-only identity ledger. Its owner supplies storage that outlives the
@@ -36,7 +37,8 @@ class LiveNoteQueue {
                 __atomic_store_n(&watermark, 0u, __ATOMIC_RELAXED);
         sequence_ = refused_ = 0;
     }
-    bool Press(uint8_t source, uint8_t note, uint8_t velocity, uint16_t tracks) {
+    bool Press(
+        uint8_t source, uint8_t note, uint8_t velocity, uint16_t tracks, uint32_t preview = 0) {
         if (source >= 32 || note >= 128 || !velocity || velocity > 127)
             return false;
         auto& key = producer_->keys[source][note];
@@ -48,7 +50,7 @@ class LiveNoteQueue {
         }
         const auto serial = ++key.pressed;
         const auto sequence = __atomic_add_fetch(&sequence_, 1u, __ATOMIC_RELEASE);
-        if (queue_.Push({{serial, source, note}, sequence, tracks, velocity}))
+        if (queue_.Push({{serial, source, note}, sequence, tracks, velocity, preview}))
             return true;
         ++refused_;
         return false;

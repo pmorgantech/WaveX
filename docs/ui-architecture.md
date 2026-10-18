@@ -755,9 +755,9 @@ its pending request. This does not cancel the backend job, infer success from a
 Track name, or replay a load. A reply already admitted to UART can still be
 lost on the link; acknowledged readback remains separate recovery work.
 
-Voice audition remains unavailable in this browser: selection inspects,
-and Load performs confirmed Track replacement. Reversible scroll-and-try
-preview is separate remaining work, not implied by the visible Browse action.
+Voice audition remains unavailable in this file browser: selection inspects,
+and Load imports to the selected Pool slot. Card-file preview needs cancellable
+staging; the resident Preset picker now has playable preview (below).
 
 Voice → Tags stages the eight category bits with explicit Apply/Revert;
 Voice Save persists them. Browser Shift selects All or one category using
@@ -1179,8 +1179,8 @@ in step h).
 
 ### Preset editor (Voice/Preset Stage 6b, 2026-10-09)
 
-`UIPresetEditPage` edits one Preset and does nothing else: it does not browse
-Voices beyond the ref picker and does not play notes. From the top: a list of up
+`UIPresetEditPage` edits one Preset. Add Voice and Change Voice open its
+resident picker with playable preview; the editor itself does not play notes. From the top: a list of up
 to eight ref rows (number, Voice name and Pool slot, key range as note names,
 velocity range, volume, pan, tune), the focused ref's eight value tiles (KEY LO,
 KEY HI, VEL LO, VEL HI, VOLUME, PAN, TUNE, FINE), the Preset's four tiles
@@ -1259,7 +1259,8 @@ Track-addressed; the Play page reads the Track's own first Voice.
 
 Editor note keys and pads play the current Track. When the cursor Voice is not
 one of the refs of the current Track's Preset, the editor shows "Not on Track n -
-notes play Track n's Preset". There is no Track-less audition.
+notes play Track n's Preset". The Preset Add/Change Voice picker is the
+explicit exception: it auditions a resident Voice with a separate playback owner.
 
 **Header chips.** The header shows the cursor as up to three chips right-anchored
 left of the mode's tab strip: the Track (`T3`), the Preset
@@ -1292,3 +1293,22 @@ before its idle wait and after freeing TX queue capacity, outside the link
 mutex. UI/LVGL startup and servicing are not prerequisites. Source retirement
 transfers counts to this owner; it never calls LVGL. Physical congested release
 latency remains open in HV-014, HV-034 and HV-035.
+
+### Playable Voice picker (2026-10-18)
+
+Preset Edit → Add Voice and Shift → Change Voice open `UIPoolPage` in preview
+mode. The grid selects resident Voices without moving the editor cursor. The
+inspector has twelve press/release keys; panel pads and the selected Track's
+MIDI input also play the candidate. The six softkeys are Cancel, Page >,
+Preview (retry), Audition, Octave + and Use. Audition is available through the
+existing SOFT4 mapping. New from Voice retains its ordinary Choose picker.
+
+Select/Keep/Use replies are copied through the inter-MCU snapshot lock and
+consumed by the page timer. Matching boot, local lease epoch, session, request
+and operation are required. Keep polling does not redraw unchanged content or
+retire edit readiness. Use holds navigation until confirmation or an explicitly
+unconfirmed timeout. Exit retires local presses and requests Cancel; rejected
+Cancel sends are covered by the backend lease. Reconnect and Track changes
+require reopening. The page never restores a Preset by copying old UI values
+back: preview has not changed it. See [ownership and Use semantics](features/voice-model.md#playable-resident-voice-preview-2026-10-18)
+and [HV-052](hardware-validation.md#hv-052--playable-resident-voice-preview).

@@ -7632,3 +7632,113 @@ frames, no capture errors/clipping and non-silent output. Final Daisy state
 has zero active voices and frontend Play/Perform is restored; recording and
 sequencer remain stopped. `restoration.json` and the `restore-*` logs preserve
 the checks. No user files, internal-flash bootloader or option bytes changed.
+
+## HV-052 — Playable resident Voice preview
+
+**Status:** resident implementation complete; host and selected two-board checks passed; full physical acceptance open.
+**Design:** [Voice preview](features/voice-model.md#playable-resident-voice-preview-2026-10-18),
+[roadmap Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** paired current images, normal 48-frame audio / 1 kHz control,
+resident melodic and drum Voices, a layered Preset with unsaved ref and Voice
+edits, a second Track sounding, MIDI keyboard, physical softkeys/pads and a
+recorded stereo output. Record both image hashes with each result.
+
+1. Open Preset Edit → Add Voice or Change Voice. Scroll candidates; play touch
+   keys, physical pads and MIDI, including overlapping/repeated pitches and
+   Mono fallback. Audition through touch and SOFT4. Verify normal filters,
+   envelopes, LFOs and modulation, including wheel/pressure.
+2. Cancel with keys held, then repeat through Back, mode change and Track
+   change. Confirm the original Preset/ref fields, unsaved Voice edits, Track
+   bindings/mix and Pattern notes are unchanged. Other Tracks and the running
+   sequence must continue; preview input must not record or drive the arp.
+3. Use a candidate for replacement and append. Confirm exactly one ref change,
+   unchanged existing ranges/gain/pan/tuning and no writes to saved files.
+   Change a Voice/Presets revision between selection and Use and confirm refusal.
+4. Interrupt the link with notes held, reconnect and leave/re-enter. No held
+   preview may survive the lease, no stale reply may confirm a newer selection,
+   and no Use may replay. Under TX pressure, releases must remain owned and PCM
+   must remain leased until callback acknowledgement.
+5. Fill the render-channel budget with Track voices; preview must refuse new
+   admissions without stealing them. Repeat under the mixed production workload,
+   measure DWT worst-case callback time/overruns and record physical output.
+   Check rapid browsing, long release tails, full sample memory and storage-job
+   conflicts. Compare normal playback with the preceding image.
+6. Inspect the actual panel at idle, selection, held keys and exit/re-entry;
+   measure bounded repainting independently from page-entry cost. Check the
+   hardware softkey mapping and listening behavior on candidate cancellation.
+
+**Pass criteria:** preservation and exactly-once Use behavior above; no stale
+PCM access, stuck notes or unintended Track changes; no deadline failures or
+recorded discontinuities in the tested workload. Short checks do not close the
+one-hour capacity, physical MIDI latency or release gates. Card-file staging
+and a dedicated new panel button remain separate work.
+
+
+**2026-10-18 selected checks:** all 590 shared, 1,210 Daisy and 825 frontend
+host tests passed. The nine preview runtime/target tests also passed under
+ASan/UBSan. Real-LVGL picker/editor checks cover held-key cancellation, an
+unconfirmed Use without replay and reconnect without resuming preview.
+
+On the paired boards, panel-event injection exercised held keys through a
+candidate change and Cancel, MIDI-source note injection alongside another
+sounding Track, SOFT4 Audition and Use append. Cancel preserved an unsaved
+key-range edit; Use appended one reference and retained the existing range.
+A five-second SSL physical capture contained 240,000 stereo frames, non-silent
+output and no clipping/capture errors. These are injected input and recorded
+output checks, not physical key-contact, cable-MIDI latency or listening
+acceptance. Evidence: `logs/voice-preview-20261018/ui-result.json`,
+`ui-transcript.log` and `preview-held-*` capture sidecars.
+
+The unchanged 185-second mixed production harness (eight voices, ladder
+filters, modulation, MIDI bursts/expression, arp, recording, Pattern launches
+and file traffic) observed 185,057 callbacks: average 156,794 cycles
+(**32.6654%**), maximum 309,970 (**64.5771%**), zero stream underruns and zero
+deadline overruns. Its 37 inner windows covered 185,000 callbacks, with no
+missing windows or callbacks at/above 70%. Preview was inactive in this
+comparison. The preceding matched image measured 32.0365% average / 60.1385%
+maximum; this is no performance improvement claim and neither short run closes
+capacity acceptance. Evidence: `logs/stereo-0-ladder-20261018-134154.*` and
+`logs/voice-preview-20261018/performance-summary.json`.
+
+The measured profiling Daisy image was SHA-256
+`38085854c98aa83661198db524c6e2604b8d7c1852777ce411d6ae3f21e210a8`;
+its memory-mapped QSPI SWD readback matched exactly. The paired preview
+frontend was SHA-256
+`7e61b9dc1cb77a30453d64f41769991dc558a7cf3ffaef2e67ba100b84f812d0`.
+The final normal image additionally bounds Audition velocity to the first
+zone's velocity range; the sanitizer test includes a zone excluding velocity
+100. Profiling is disabled in the final normal build.
+
+
+The additional 60-second resident check held seven Track voices plus one
+preview: 60,018 callbacks, average 79,555 cycles (**16.5740%**), maximum 116,434
+(**24.2571%**). All 12 inner windows were present, with zero overruns and zero
+reported stream underruns. This simple ROM-Voice workload is separate from
+the mixed production workload above. Filling all eight channels with Track
+notes then pressing/cancelling preview left all eight Track voices sounding.
+Dropping preview-status replies confirmed that an unacknowledged Use applied
+once without replay and that a held preview stopped after the UI timeout.
+Evidence: `preview-active.{log,json}`, `limits-result.json` and
+`limits-transcript.log` under `logs/voice-preview-20261018/`. The 17 real-LVGL
+Pool tests and 14 Preset editor tests also passed under ASan/UBSan.
+
+Still open: physical touch/panel/cable-MIDI and listening acceptance, backend
+link disconnect/reconnect under traffic, exhaustive stale/revision and storage
+conflicts on-device, preview under the full mixed workload, rendering latency,
+full-memory/long-tail stress and the longer capacity/continuity soak. Host
+coverage and the selected bench checks above do not close these checks.
+
+
+The final normal Daisy image, SHA-256
+`acb4b3dcdfa5cce30dea66dc700ba8c64bfe0483e91f733af2d33ede6338c948`,
+was flashed with profiling off and exactly verified by SWD QSPI readback.
+The same preview/cancel/Use/MIDI/Audition board script and five-second physical
+audio capture then passed again (`normal-ui-result.json`,
+`normal-ui-transcript.log`). The normal build uses 497,512 bytes of AXI SRAM
+and 60,408 bytes of ITCM. No version, bootloader, option bytes or saved user
+sound files changed.
+
+Final reboot verification restored Track 0 `Init_Saw`, all other Tracks empty,
+zero active voices/stream underruns, stopped transport and Play/Perform. Image
+hashes and final state are recorded in `logs/voice-preview-20261018/final.json`.

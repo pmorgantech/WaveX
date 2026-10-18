@@ -1222,3 +1222,22 @@ preserves current ranges. No message grows, and no alternate wire format is
 introduced. The UI sends a bounded batch sequentially from confirmed revisions,
 stops on failure, and reports the confirmed prefix; it does not claim whole-batch
 rollback or atomicity. See [map UI](../ui-architecture.md#sample-maps-as-built-2026-10-06).
+
+### Resident Voice preview (additive protocol 26)
+
+`MSG_VOICE_PREVIEW_OP` and `MSG_VOICE_PREVIEW_STATUS` carry correlated,
+boot-scoped resident audition requests and results. The exact message fields,
+IDs and validators live in [protocol.h](../../firmware/shared/spi_protocol/protocol.h).
+Select captures a Voice identity/revision, a Preset identity/revision and ref
+index, and an input Track. Keep renews its 1.5-second lease; Cancel detaches;
+Use commits only the guarded ref change; Audition requests a short gate.
+Non-Select requests carry only request, boot, session and operation identity.
+A late Cancel cannot cancel a newer session. Replies remain pending until TX
+admission; UI timeouts never replay Use. Existing note messages retain their
+press identity and routing contract; only the selected input Track's live
+press is redirected to the internal audition owner during preview. No new
+Track address, file format or persistent Voice object is created.
+
+See [playable preview](voice-model.md#playable-resident-voice-preview-2026-10-18)
+for lifetime, admission and preservation rules. Older backends do not answer
+these additive messages; the picker times out without changing a Preset.

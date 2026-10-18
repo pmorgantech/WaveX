@@ -231,8 +231,17 @@ struct SequencerVoiceMap {
                      uint8_t note,
                      uint8_t velocity,
                      uint8_t max = kMaxLayerTriggers) const {
+        if (track >= kNumTracks)
+            return {};
+        return SelectFrom(tracks[track], track, note, velocity, max);
+    }
+    [[gnu::always_inline]] static inline Selection SelectFrom(const PreparedOscillator& source,
+                                                              uint8_t track,
+                                                              uint8_t note,
+                                                              uint8_t velocity,
+                                                              uint8_t max = kMaxLayerTriggers) {
         Selection selected;
-        if (track >= kNumTracks || note > 127 || velocity == 0 || velocity > 127)
+        if (note > 127 || velocity == 0 || velocity > 127)
             return selected;
         selected.track = track;
         selected.note = note;
@@ -240,7 +249,6 @@ struct SequencerVoiceMap {
         max = std::min(max, kMaxLayerTriggers);
         for (auto& index: selected.zones)
             index = kNoZone;
-        const PreparedOscillator& source = tracks[track];
         uint8_t begin = 0, end = std::min(source.count, kMaxPresetKeys);
         if (source.direct_drum) {
             if (note < source.drum_base || note - source.drum_base >= kDirectDrumKeys)
@@ -289,8 +297,13 @@ struct SequencerVoiceMap {
 
     WAVEX_ITCM_CODE_NAMED("resolve.Materialize")
     void Materialize(const Selection& selected, uint8_t layer, VoiceTriggerParams& out) const {
+        MaterializeFrom(tracks[selected.track], selected, layer, out);
+    }
+    [[gnu::always_inline]] static inline void MaterializeFrom(const PreparedOscillator& source,
+                                                              const Selection& selected,
+                                                              uint8_t layer,
+                                                              VoiceTriggerParams& out) {
         CALLBACK_DETAIL_SCOPE(Materialize);
-        const PreparedOscillator& source = tracks[selected.track];
         const auto index = selected.zones[layer];
         const auto& key = source.keys[index];
         out = source.zones[index];

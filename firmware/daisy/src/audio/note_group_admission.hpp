@@ -12,6 +12,8 @@ using WaveX::Allocation::Override;
 using WaveX::Allocation::PlayMode;
 using WaveX::Allocation::Policy;
 using WaveX::Allocation::StealFrom;
+// Internal audition identity; never accepted as a wire Track or a Track-mask bit.
+inline constexpr uint8_t kAuditionOwner = 16;
 struct Owner {
     uint32_t binding = 0;  // nonzero Track binding generation, never a Sample ID
     uint8_t track = 0;
@@ -166,7 +168,7 @@ class Admission {
         else
             return (uint64_t{1} << Slots) - 1;
     }
-    static bool ValidOwner(Owner owner) { return owner.binding && owner.track < 16; }
+    static bool ValidOwner(Owner owner) { return owner.binding && owner.track <= kAuditionOwner; }
     static unsigned Count(uint64_t bits) {
         if constexpr (Slots <= 8) {
             // Capacity masks fit one byte. Snapshot validation independently

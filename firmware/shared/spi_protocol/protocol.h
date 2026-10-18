@@ -365,6 +365,8 @@ enum MessageType : uint8_t {
     MSG_PRESET_STATUS = 0xB7,     // D->E: retained outcome of the last Preset command
     MSG_PRESET_EDIT_OP = 0xB8,    // E->D: read or edit one Preset's refs and globals
     MSG_PRESET_EDIT_SYNC = 0xB9,  // D->E: one whole Preset and the edit outcome
+    MSG_VOICE_PREVIEW_OP = 0xBA,  // E->D: leased, reversible resident Voice audition
+    MSG_VOICE_PREVIEW_STATUS = 0xBB,
     MSG_ERROR = 0xFF
 };
 
@@ -4261,6 +4263,55 @@ inline bool IsValidPresetEditSync(const PresetEditSyncMessage& m) {
     return true;
 }
 
+// A preview never edits a Voice or binds a Track. SELECT names a resident Voice
+// and the Preset row that USE may replace/append. Other commands repeat only
+// boot/session identity. A 1500 ms lease expires without KEEP; expiry is Cancel.
+enum VoicePreviewOp : uint8_t {
+    VOICE_PREVIEW_SELECT = 1,
+    VOICE_PREVIEW_KEEP,
+    VOICE_PREVIEW_CANCEL,
+    VOICE_PREVIEW_USE,
+    VOICE_PREVIEW_AUDITION,
+};
+enum VoicePreviewError : uint8_t {
+    VOICE_PREVIEW_OK = 0,
+    VOICE_PREVIEW_STALE,
+    VOICE_PREVIEW_BUSY,
+    VOICE_PREVIEW_UNAVAILABLE,
+    VOICE_PREVIEW_AUDIO_BUSY,
+};
+struct VoicePreviewOpMessage {
+    uint64_t boot_id = 0;
+    uint32_t request_id = 0, session = 0;
+    uint32_t voice_id = 0, voice_revision = 0;
+    uint32_t preset_id = 0, preset_revision = 0;
+    uint8_t op = 0, voice = 0, preset = 0, index = 0;
+    uint8_t track = 0;  // input Track only; preview does not bind or mix through it
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(VoicePreviewOpMessage) == 40, "Voice preview op wire size");
+inline bool IsValidVoicePreviewOp(const VoicePreviewOpMessage& m) {
+    if (!m.boot_id || !m.request_id || !m.session || m.op < VOICE_PREVIEW_SELECT ||
+        m.op > VOICE_PREVIEW_AUDITION || m.reserved[0] || m.reserved[1] || m.reserved[2])
+        return false;
+    if (m.op == VOICE_PREVIEW_SELECT)
+        return m.voice_id && m.voice_revision && m.preset_id && m.preset_revision &&
+               m.voice < 128 && m.preset < 128 && m.index < kMaxPresetRefs && m.track < 16;
+    return !m.voice_id && !m.voice_revision && !m.preset_id && !m.preset_revision && !m.voice &&
+           !m.preset && !m.index && !m.track;
+}
+struct VoicePreviewStatusMessage {
+    uint64_t boot_id = 0;
+    uint32_t request_id = 0, session = 0;
+    uint8_t op = 0, error = 0, active = 0, preset_error = 0;
+} __attribute__((packed));
+static_assert(sizeof(VoicePreviewStatusMessage) == 20, "Voice preview status wire size");
+inline bool IsValidVoicePreviewStatus(const VoicePreviewStatusMessage& m) {
+    return m.boot_id && m.request_id && m.session && m.op >= VOICE_PREVIEW_SELECT &&
+           m.op <= VOICE_PREVIEW_AUDITION && m.error <= VOICE_PREVIEW_AUDIO_BUSY && m.active <= 1 &&
+           m.preset_error <= PRESET_BAD_REF;
+}
+
 // MSG_VOICE_STATUS (D->E). Byte counts describe resident WAV audio data, not
 // the small SFZ text file. During loading current_* identifies the individual
 // WAV while loaded_bytes/total_bytes drives the overall progress bar.
@@ -4715,6 +4766,10 @@ inline const char* MessageTypeName(uint8_t type) {
             return "PRESET_STATUS";
         case MSG_PRESET_EDIT_OP:
             return "PRESET_EDIT_OP";
+        case MSG_VOICE_PREVIEW_OP:
+            return "VOICE_PREVIEW_OP";
+        case MSG_VOICE_PREVIEW_STATUS:
+            return "VOICE_PREVIEW_STATUS";
         case MSG_PRESET_EDIT_SYNC:
             return "PRESET_EDIT_SYNC";
         case MSG_BANK_OP:

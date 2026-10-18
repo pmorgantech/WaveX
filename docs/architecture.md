@@ -691,6 +691,15 @@ It must not borrow a user Track or overwrite its unsaved sound. Define release,
 replacement, link-loss and storage admission before exposing this operation.
 Sample-file audition can continue to use the existing singleton stream.
 
+**Resident preview as built (2026-10-18):** the Preset Add/Change Voice picker
+uses a dedicated internal audition owner within the global channel budget,
+immutable prepared keys and retained Sample leases. It never rebinds a Track.
+Callback stop acknowledgement precedes PCM release; a renewable lease also
+stops playback on lost UI servicing. Use checks both working revisions before
+editing one ref. Card-file staging remains open. See
+[Voice preview](features/voice-model.md#playable-resident-voice-preview-2026-10-18)
+and [HV-052](hardware-validation.md#hv-052--playable-resident-voice-preview).
+
 **Migration status (2026-10-06):** Sample Browse Import is independent of
 Tracks. The backend now owns 128 working Voices
 (`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import, Save as Bank, the Banks page, resident Program Change and the Pool slot commands' backend are implemented; selected-Track recall and Preload are retired), with boot-scoped IDs,

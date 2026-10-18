@@ -533,3 +533,8 @@ bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage* status)
 esp_err_t inter_mcu_send_sample_process_op(const WaveX::Protocol::SampleProcessOpMessage&);
 void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage&);
 bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMessage*);
+
+// Correlated resident Voice preview; callers service snapshots under the UI lock.
+esp_err_t inter_mcu_send_voice_preview(const WaveX::Protocol::VoicePreviewOpMessage&);
+void inter_mcu_store_voice_preview(const WaveX::Protocol::VoicePreviewStatusMessage&);
+bool inter_mcu_get_voice_preview(WaveX::Protocol::VoicePreviewStatusMessage*);

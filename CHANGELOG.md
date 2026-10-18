@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Preset Add/Change Voice now offers playable resident preview with touch keys,
+  panel pads, MIDI and a hardware-mapped Audition softkey. Use commits the guarded
+  ref change; Cancel/navigation preserve the Preset and unsaved sounds. Preview
+  shares the channel budget under a separate owner and expires on link loss.
+  Card-file preview and physical acceptance remain open in HV-052.
+
 - The Daisy raw-DSP benchmark supports a 64-frame / 750 Hz control-rate
   comparison, with matched-duration average/peak budget reporting and explicit
   control-tick/retrigger counts. The normal application retains its current

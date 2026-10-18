@@ -123,7 +123,7 @@ TEST(NoteGroupAdmission, RejectsInvalidRequestsAndInconsistentSnapshots) {
     request.owner.binding = 0;
     Rejected(Planner::Build(groups, request), Result::InvalidRequest);
     request = Hit();
-    request.owner.track = 16;
+    request.owner.track = 17;
     Rejected(Planner::Build(groups, request), Result::InvalidRequest);
     request = Hit();
     request.policy.steal = static_cast<StealFrom>(3);
@@ -134,7 +134,7 @@ TEST(NoteGroupAdmission, RejectsInvalidRequestsAndInconsistentSnapshots) {
     for (const auto invalid: {Note(0, 1),
                               Note(1, 16),
                               Note(1, 1, {0, 0}),
-                              Note(1, 1, {1, 16}),
+                              Note(1, 1, {1, 17}),
                               Note(1, 3, own, 1),
                               Note(1, 1, own, 3)}) {
         groups[0] = invalid;

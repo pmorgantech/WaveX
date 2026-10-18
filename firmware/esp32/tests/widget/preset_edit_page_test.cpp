@@ -250,9 +250,10 @@ bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
     return true;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char*) {
+PresetEditOpMessage preview_target;
+std::shared_ptr<UIPage> createVoicePreviewPickerPage(const PresetEditOpMessage& target) {
     ++pickers;
-    picker_chosen = std::move(chosen);
+    preview_target = target;
     return std::make_shared<Root>();
 }
 }  // namespace wavex_ui
@@ -329,20 +330,19 @@ TEST_F(PresetEditPageTest, ARefusalIsShownAndTheValuesFallBackToTheDaisys) {
     EXPECT_TRUE(Has("editkeylo=10"));
 }
 
-TEST_F(PresetEditPageTest, AddVoiceUsesThePickerAndFocusesTheNewRow) {
-    Press(3);  // Add Voice...
+TEST_F(PresetEditPageTest, AddVoiceOpensReversiblePreviewWithoutEditingThePreset) {
+    Press(3);
     EXPECT_EQ(wavex_ui::pickers, 1u);
-    ASSERT_TRUE(wavex_ui::picker_chosen);
-    wavex_ui::UINavigator::instance().pop();  // the picker closes first
-    wavex_ui::picker_chosen(2);
+    const auto& target = wavex_ui::preview_target;
+    EXPECT_EQ(target.slot, daisy.slot);
+    EXPECT_EQ(target.id, daisy.id);
+    EXPECT_EQ(target.revision, daisy.revision);
+    EXPECT_EQ(target.index, 2);
+    EXPECT_TRUE(Edits().empty());
+    wavex_ui::UINavigator::instance().pop();
     Advance(8);
-    const auto edits = Edits();
-    ASSERT_EQ(edits.size(), 1u);
-    EXPECT_EQ(edits[0].op, PRESET_EDIT_SET_REF);
-    EXPECT_EQ(edits[0].index, 2);  // appended
-    EXPECT_EQ(edits[0].ref.voice, 2);
-    EXPECT_TRUE(Has("editcount=3")) << State();
-    EXPECT_TRUE(Has("editrow=3"));
+    EXPECT_TRUE(Has("editcount=2"));
+    EXPECT_TRUE(Edits().empty());
 }
 
 TEST_F(PresetEditPageTest, RemoveRefAndTheEightVoiceLimit) {

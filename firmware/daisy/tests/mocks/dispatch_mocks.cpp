@@ -219,6 +219,7 @@ void OnPresetOp(const WaveX::Protocol::PresetOpMessage& m) {
 void OnPresetPageReq(const WaveX::Protocol::PresetPageReqMessage& m) {
     WaveX::Test::GetDispatchRecord().preset_pages.push_back(m);
 }
+void OnVoicePreviewOp(const WaveX::Protocol::VoicePreviewOpMessage&) {}
 void OnPresetEditOp(const WaveX::Protocol::PresetEditOpMessage& m) {
     WaveX::Test::GetDispatchRecord().preset_edits.push_back(m);
 }

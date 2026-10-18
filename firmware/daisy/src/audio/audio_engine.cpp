@@ -75,6 +75,8 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "track_live_updates.hpp"
 #include "voice.hpp"
 #include "voice_manager.hpp"
+#include "voice_preview.hpp"
+#include "voice_preview_target.hpp"
 #include "wav/wav_header_parser.hpp"
 #include <algorithm>
 #include <atomic>
@@ -260,10 +262,15 @@ static void PublishLayerLive(uint8_t track,
 // The callback resolves each voice's own Track through a callback-private
 // modulation snapshot. SfzLoader publishes complete tables from its main-loop
 // Voice bank, so slot edits and voice commits cannot tear a route.
+static VoicePreview s_voice_preview;
+static bool PreviewBusy();
+static void PumpVoicePreview();
+
 static const WaveX::AudioEngine::ModSlot* ResolveModSlots(const void*,
                                                           uint8_t slot,
                                                           uint8_t layer) {
-    return SfzLoader::GetModSlots(slot, layer);
+    return slot == VoicePreview::kOwner ? s_voice_preview.Mods()
+                                        : SfzLoader::GetModSlots(slot, layer);
 }
 
 // One performance-owned global LFO. The other two LFOs belong to each
@@ -316,6 +323,7 @@ static uint32_t s_seq_telemetry_interval = 1;
 // lifetime is the engine's; sample reset releases Pool records only.
 // Larger snapshots exchange ownership without a callback-sized bulk copy.
 struct SequencerVoiceState {
+    VoicePreview::Payload preview;
     SequencerVoiceMap pending;
     SnapshotMailbox<SequencerVoiceMap> mailbox;
     // Per-(Track, layer) live-edit mailboxes (track_live_updates.hpp): too large
@@ -423,6 +431,7 @@ static WAVEX_ITCM_CODE_NAMED("live.Observe") void ObserveLiveInput(void*, LiveNo
 }
 
 static bool drain_note_queue() {
+    s_voice_preview.BeginBlock(s_voice_manager, Timebase::kBlockSize);
     const bool acquired = s_seq_voices && s_seq_voices->mailbox.AcquireLatest();
     const bool refresh_map = acquired || !s_seq_map_synced;
     const auto* map = s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr;
@@ -433,8 +442,17 @@ static bool drain_note_queue() {
             SeqTransport().SetDrumTracks(map->DrumTracks());
         s_seq_map_synced = true;
     }
-    const bool triggered =
-        s_live_notes.Drain(map, s_voice_manager, ObserveLiveInput, nullptr, refresh_map);
+    bool triggered = s_live_notes.Drain(map,
+                                        s_voice_manager,
+                                        ObserveLiveInput,
+                                        nullptr,
+                                        refresh_map,
+                                        [](const LiveNoteEvent& event, VoiceManager& voices) {
+                                            return s_voice_preview.Note(event, voices);
+                                        });
+    triggered = s_voice_preview.FinishBlock(s_voice_manager, [](LiveNoteId id) {
+        return s_live_notes.OverflowReleased(id);
+    }) || triggered;
     if (SeqTransport().InputMode())
         SeqTransport().PruneRecording([](uint8_t source, uint8_t note, uint32_t serial) {
             return source < 32 && s_live_notes.OverflowReleased({serial, source, note});
@@ -466,8 +484,11 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     {
         PROFILE_SCOPE(voice_modulation);
         CALLBACK_DETAIL_SCOPE(Modulation);
-        s_voice_manager.TickModulation(
-            context.resolver, context.global_sources, frames, &context.midi_sources);
+        s_voice_manager.TickModulation(context.resolver,
+                                       context.global_sources,
+                                       frames,
+                                       &context.midi_sources,
+                                       s_voice_preview.InputTrack());
     }
     if (!s_voice_manager.ActiveVoiceCount() || context.size > Timebase::kBlockSize)
         return;
@@ -2355,6 +2376,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
         if (s_sample_mem_mgr.alloc(sizeof(SequencerVoiceState), &s_seq_voice_storage) &&
             s_sample_mem_mgr.ptr(s_seq_voice_storage, &memory)) {
             s_seq_voices = new (memory) SequencerVoiceState{};
+            s_voice_preview.Init(&s_seq_voices->preview);
             s_seq_voices->mailbox.Init(s_seq_voices->pending);
             s_track_live_updates.Init(s_seq_voices->live);
             SfzLoader::BindModStorage(&s_seq_voices->mods);
@@ -3111,8 +3133,9 @@ void OnProjectOp(const ProjectOpMessage& request) {
     }
     const bool accepted = s_project_session.Get()->Request(
         request,
-        s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() || BankBusy() ||
-            SfzLoader::Busy() || PatternStore::Busy() || Storage::CardService::Busy());
+        PreviewBusy() || s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() ||
+            BankBusy() || SfzLoader::Busy() || PatternStore::Busy() ||
+            Storage::CardService::Busy());
     if (accepted) {
         CancelEnvelopeJob();
         CloseWav();
@@ -3151,7 +3174,7 @@ bool BankBusy() {
     return s_bank_session.Get() && s_bank_session.Get()->Busy();
 }
 static bool BankExternalBusy() {
-    return s_recording.Get().Busy() || SampleLoadBusy() ||
+    return PreviewBusy() || s_recording.Get().Busy() || SampleLoadBusy() ||
            (s_project_session.Get() && s_project_session.Get()->Busy()) || PatternStore::Busy() ||
            SampleFileBusy() || Storage::CardService::Busy() || (!BankBusy() && SfzLoader::Busy());
 }
@@ -3276,6 +3299,7 @@ static bool StopBankTrack(uint16_t mask) {
     return StopTracksAndWait(mask);
 }
 void PumpProjectSession() {
+    PumpVoicePreview();
     if (auto& presets = s_preset_session.Get(); presets) {
         if (presets->ReplyPending() &&
             Comm::LinkSend(MSG_PRESET_STATUS, &presets->Status(), sizeof(PresetStatusMessage)) >= 0)
@@ -3339,12 +3363,12 @@ void PumpProjectSession() {
         session->SceneReplySent();
 }
 bool StorageJobBusy() {
-    return s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() || BankBusy() ||
-           (s_project_session.Get() && s_project_session.Get()->Busy()) || SfzLoader::Busy() ||
-           WaveX::PatternStore::Busy();
+    return PreviewBusy() || s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() ||
+           BankBusy() || (s_project_session.Get() && s_project_session.Get()->Busy()) ||
+           SfzLoader::Busy() || WaveX::PatternStore::Busy();
 }
 void OnRecordOp(const RecordOpMessage& request) {
-    const bool other_busy = SampleFileBusy() || SampleLoadBusy() || BankBusy() ||
+    const bool other_busy = PreviewBusy() || SampleFileBusy() || SampleLoadBusy() || BankBusy() ||
                             (s_project_session.Get() && s_project_session.Get()->Busy()) ||
                             SfzLoader::Busy() || WaveX::PatternStore::Busy() ||
                             Storage::CardService::Busy();
@@ -3767,6 +3791,172 @@ static uint8_t LiveSource(uint8_t address) {
     return static_cast<uint8_t>(NoteAddressIndex(address) + (NoteAddressesTrack(address) ? 16 : 0));
 }
 
+// Foreground-owned preview intent and leases. The payload is immutable until
+// callback acknowledgement; expiry never releases PCM merely because time passed.
+static VoicePreviewOpMessage s_preview_selection;
+static VoicePreviewStatusMessage s_preview_reply;
+static bool s_preview_reply_pending = false;
+static uint32_t s_preview_renewed = 0, s_preview_token = 0;
+static uint16_t s_preview_samples[kMaxZones]{};
+static uint8_t s_preview_sample_count = 0;
+static bool PreviewBusy() {
+    return s_preview_selection.session || !s_voice_preview.Detached();
+}
+static void ReleasePreviewLeases() {
+    if (!s_voice_preview.Detached())
+        return;
+    for (uint8_t i = 0; s_pool && i < s_preview_sample_count; ++i)
+        s_pool->ReleaseLease(s_preview_samples[i]);
+    s_preview_sample_count = 0;
+    s_preview_selection = {};
+}
+static bool StopVoicePreview() {
+    s_voice_preview.Detach();
+    const uint32_t start = System::GetNow();
+    while (!s_voice_preview.Detached()) {
+        if (System::GetNow() - start >= 10)
+            return false;
+        System::Delay(1);
+    }
+    ReleasePreviewLeases();
+    return true;
+}
+static void PumpVoicePreview() {
+    if (s_preview_selection.session && System::GetNow() - s_preview_renewed >= 1500)
+        s_voice_preview.Detach();
+    if (!s_voice_preview.Token())
+        ReleasePreviewLeases();
+    if (s_preview_reply_pending &&
+        Comm::LinkSend(MSG_VOICE_PREVIEW_STATUS, &s_preview_reply, sizeof(s_preview_reply)) >= 0)
+        s_preview_reply_pending = false;
+}
+static bool PreviewRoutes(uint8_t address, const uint8_t* tracks, uint8_t count) {
+    if (!s_preview_selection.session || !s_voice_preview.Token())
+        return false;
+    if (NoteAddressesTrack(address))
+        return NoteAddressIndex(address) == s_preview_selection.track;
+    for (uint8_t i = 0; i < count; ++i)
+        if (tracks[i] == s_preview_selection.track)
+            return true;
+    return false;
+}
+void OnVoicePreviewOp(const VoicePreviewOpMessage& m) {
+    if (!IsValidVoicePreviewOp(m))
+        return;
+    if (m.request_id == s_preview_reply.request_id && m.session == s_preview_reply.session &&
+        m.op == s_preview_reply.op && m.boot_id == s_preview_reply.boot_id) {
+        s_preview_reply_pending = true;
+        return;
+    }
+    s_preview_reply = {Comm::BackendSession(), m.request_id, m.session, m.op};
+    s_preview_reply_pending = true;
+    auto& reply = s_preview_reply;
+    if (!Comm::AcceptSampleSession(m.boot_id)) {
+        reply.error = VOICE_PREVIEW_STALE;
+        return;
+    }
+    if (s_preview_selection.session && System::GetNow() - s_preview_renewed >= 1500)
+        StopVoicePreview();
+    if (m.op == VOICE_PREVIEW_SELECT) {
+        const auto* voices = SfzLoader::WorkingVoices();
+        const auto* presets = SfzLoader::WorkingPresets();
+        if (!s_seq_voices || !s_pool || !voices || !presets) {
+            reply.error = VOICE_PREVIEW_UNAVAILABLE;
+            return;
+        }
+        PresetEditOpMessage target;
+        if (!PrepareVoicePreviewUse(m, voices, presets, m.request_id, target)) {
+            reply.error = VOICE_PREVIEW_STALE;
+            return;
+        }
+        const auto& voice = voices->At(m.voice);
+        if (!StopVoicePreview()) {
+            reply.error = VOICE_PREVIEW_AUDIO_BUSY;
+            return;
+        }
+        if (StorageJobBusy() || Storage::CardService::Busy() || UsbStorageBusy()) {
+            reply.error = VOICE_PREVIEW_BUSY;
+            return;
+        }
+        for (const auto& zone: voice.sound.osc.zones) {
+            if (!zone.in_use)
+                continue;
+            bool found = false;
+            for (uint8_t i = 0; i < s_preview_sample_count; ++i)
+                found = found || s_preview_samples[i] == zone.sample_id;
+            if (found)
+                continue;
+            if (!s_pool->Acquire(zone.sample_id)) {
+                ReleasePreviewLeases();
+                reply.error = VOICE_PREVIEW_UNAVAILABLE;
+                return;
+            }
+            s_preview_samples[s_preview_sample_count++] = zone.sample_id;
+        }
+        auto& payload = s_seq_voices->preview;
+        Preset candidate;
+        candidate.count = 1;
+        candidate.refs[0].voice = m.voice;
+        SequencerVoiceMap::PrepareKeys(payload.keys,
+                                       &candidate,
+                                       SequencerVoiceMap::VoiceSource::Of(*voices),
+                                       {nullptr, ResolveLoadedSample},
+                                       VoicePreview::kOwner);
+        if (!payload.keys.count) {
+            ReleasePreviewLeases();
+            reply.error = VOICE_PREVIEW_UNAVAILABLE;
+            return;
+        }
+        std::copy(std::begin(voice.sound.mod_slots), std::end(voice.sound.mod_slots), payload.mods);
+        payload.policy = voice.sound.allocation;
+        payload.input_track = m.track;
+        payload.audition_note =
+            std::clamp<uint8_t>(60, payload.keys.keys[0].key_lo, payload.keys.keys[0].key_hi);
+        payload.audition_velocity =
+            std::clamp<uint8_t>(100, payload.keys.keys[0].vel_lo, payload.keys.keys[0].vel_hi);
+        if (++s_preview_token == 0)
+            ++s_preview_token;
+        s_preview_selection = m;
+        s_preview_renewed = System::GetNow();
+        s_voice_preview.Publish(s_preview_token);
+        reply.active = 1;
+        return;
+    }
+    if (m.op == VOICE_PREVIEW_CANCEL) {
+        // A late Cancel must never cancel a newer picker session.
+        if (s_preview_selection.session == m.session && !StopVoicePreview())
+            reply.error = VOICE_PREVIEW_AUDIO_BUSY;
+        return;
+    }
+    if (m.session != s_preview_selection.session || !s_voice_preview.Token()) {
+        reply.error = VOICE_PREVIEW_STALE;
+        return;
+    }
+    if (m.op == VOICE_PREVIEW_USE) {
+        const auto selected = s_preview_selection;
+        const auto* voices = SfzLoader::WorkingVoices();
+        const auto* presets = SfzLoader::WorkingPresets();
+        PresetEditOpMessage edit;
+        if (!PrepareVoicePreviewUse(selected, voices, presets, m.request_id, edit)) {
+            reply.error = VOICE_PREVIEW_STALE;
+            StopVoicePreview();
+            return;
+        }
+        if (!StopVoicePreview()) {
+            reply.error = VOICE_PREVIEW_AUDIO_BUSY;
+            return;
+        }
+        s_preset_session.Get()->Edit(edit, BankBusy() || BankExternalBusy());
+        reply.preset_error = s_preset_session.Get()->EditSync().error;
+        return;
+    }
+    s_preview_renewed = System::GetNow();
+    s_voice_preview.Renew();
+    if (m.op == VOICE_PREVIEW_AUDITION)
+        s_voice_preview.Audition();
+    reply.active = 1;
+}
+
 void OnNoteOn(const NoteMessage& note_msg) {
     if (note_msg.note > 127 || note_msg.velocity > 127 || (note_msg.channel & 0x70u) != 0)
         return;
@@ -3784,8 +3974,12 @@ void OnNoteOn(const NoteMessage& note_msg) {
     for (uint8_t i = 0; i < n; ++i)
         if (!SfzLoader::TrackLoading(tracks[i]) && SfzLoader::TrackLoaded(tracks[i]))
             destinations |= static_cast<uint16_t>(1u << tracks[i]);
+    const uint32_t preview =
+        PreviewRoutes(note_msg.channel, tracks, n) ? s_voice_preview.Token() : 0;
+    if (preview)
+        destinations &= static_cast<uint16_t>(~(1u << s_preview_selection.track));
     if (!s_live_notes.Press(
-            LiveSource(note_msg.channel), note_msg.note, note_msg.velocity, destinations))
+            LiveSource(note_msg.channel), note_msg.note, note_msg.velocity, destinations, preview))
         WAVEX_HOT_PATH_LOG("RX NOTE_ON: source=%u note=%u DROPPED - note queue full (%lu)",
                            unsigned(note_msg.channel),
                            unsigned(note_msg.note),
@@ -4048,7 +4242,7 @@ void OnPadSoundOp(const VoicePadSoundOpMessage& request) {
 }
 
 void OnVoiceOp(const VoiceOpMessage& request) {
-    if (s_recording.Get().Busy() || SampleLoadBusy()) {
+    if (PreviewBusy() || s_recording.Get().Busy() || SampleLoadBusy()) {
         VoiceStatusMessage status;
         status.request_id = request.request_id;
         status.slot = request.slot;

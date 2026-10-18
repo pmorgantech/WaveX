@@ -26,6 +26,9 @@ class UIPoolPage : public UIPage {
     using PickCallback = std::function<void(uint8_t voice_slot)>;
     UIPoolPage() = default;
     UIPoolPage(PickCallback pick, const char* prompt);
+    explicit UIPoolPage(const WaveX::Protocol::PresetEditOpMessage& target);
+    bool canLeave() override;
+    void onTrackChanged() override;
     static constexpr uint8_t kSlots = 128;
     static constexpr uint8_t kPageSlots = WaveX::Protocol::POOL_PAGE_SLOTS;
     static constexpr uint8_t kPages = WaveX::Protocol::POOL_PAGES;
@@ -89,6 +92,25 @@ class UIPoolPage : public UIPage {
     void openSheet(Sheet mode);
     size_t detailText(char* out, size_t cap) const;
     void setMessage(const char* text);
+    bool servicePreview();
+    bool sendPreview(uint8_t op);
+    void cancelPreview();
+    void previewKey(uint8_t key, bool down);
+    void releasePreviewKeys();
+    static void previewKeyEvent(lv_event_t*);
+    struct PreviewKey {
+        UIPoolPage* owner = nullptr;
+        uint8_t key = 0;
+        lv_obj_t* label = nullptr;
+    };
+    WaveX::Protocol::VoicePreviewOpMessage preview_target_{};
+    uint32_t preview_pending_ = 0, preview_sent_ = 0, preview_epoch_ = 0;
+    uint32_t preview_voice_id_ = 0, preview_revision_ = 0;
+    uint8_t preview_op_ = 0, preview_slot_ = 255;
+    uint16_t preview_held_ = 0;
+    uint8_t preview_note_base_ = 60;
+    bool preview_mode_ = false, preview_ready_ = false, preview_kit_ = false;
+    std::array<PreviewKey, 12> preview_keys_{};
 
     lv_obj_t* inspector_ = nullptr;
     lv_obj_t* sound_label_ = nullptr;
@@ -129,3 +151,7 @@ std::shared_ptr<UIPage> createPoolPage();
 // A Voice chooser over the Pool grid; `chosen` runs after the page has closed.
 std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char* prompt);
 }  // namespace wavex_ui
+
+namespace wavex_ui {
+std::shared_ptr<UIPage> createVoicePreviewPickerPage(const WaveX::Protocol::PresetEditOpMessage&);
+}

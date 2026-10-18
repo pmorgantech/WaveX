@@ -361,13 +361,13 @@ void UIPresetEditPage::removeRef() {
 void UIPresetEditPage::pickVoice(bool replace) {
     if (!model_.Ready())
         return;
-    deferred_replace_ = replace;
-    replace_row_ = row_;
+    PresetEditOpMessage target;
+    target.slot = model_.Slot();
+    target.id = model_.State().id;
+    target.revision = model_.State().revision;
+    target.index = replace ? row_ : model_.Count();
     UINavigator::instance().setShift(false);
-    UINavigator::instance().push(
-        createVoicePickerPage([this](uint8_t voice) { deferred_voice_ = voice; },
-                              deferred_replace_ ? "Pick the Voice this layer should play"
-                                                : "Pick a Voice to add as a new layer"));
+    UINavigator::instance().push(createVoicePreviewPickerPage(target));
 }
 
 // Makes the focused ref's Voice the cursor Voice (the Preset is left alone). The
