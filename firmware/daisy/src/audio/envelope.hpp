@@ -15,16 +15,28 @@ namespace AudioEngine {
 
 class Envelope {
    public:
-    void Init(uint32_t sample_rate) { sample_rate_ = sample_rate > 0 ? sample_rate : 48000; }
+    void Init(uint32_t sample_rate) {
+        sample_rate_ = sample_rate > 0 ? sample_rate : 48000;
+        params_valid_ = false;
+    }
 
     // Attack/decay/release are in seconds; sustain_level is 0..1. Times
     // <= 0 are treated as instantaneous (one-sample) transitions.
     void SetParams(float attack_s, float decay_s, float sustain_level, float release_s) {
-        sustain_level_ =
-            sustain_level < 0.0f ? 0.0f : (sustain_level > 1.0f ? 1.0f : sustain_level);
+        sustain_level = sustain_level < 0.0f ? 0.0f : (sustain_level > 1.0f ? 1.0f : sustain_level);
+        // Live edits publish the complete voice settings, including unchanged
+        // ADSR times. Reuse rates only for identical effective settings.
+        if (params_valid_ && attack_s == attack_s_ && decay_s == decay_s_ &&
+            sustain_level == sustain_level_ && release_s == release_s_)
+            return;
+        sustain_level_ = sustain_level;
         attack_rate_ = RatePerSample(attack_s, 1.0f);
         decay_rate_ = RatePerSample(decay_s, 1.0f - sustain_level_);
         release_rate_ = RatePerSample(release_s, 1.0f);
+        attack_s_ = attack_s;
+        decay_s_ = decay_s;
+        release_s_ = release_s;
+        params_valid_ = true;
     }
 
     // Starts (or restarts) the attack phase. Deliberately does not reset
@@ -43,7 +55,12 @@ class Envelope {
     // Used for choke groups (voice-model.md §3): a choked voice gets a
     // very short release forced onto it before Release(), so open/closed-hat
     // cutoffs are near-instant but still click-free.
-    void SetReleaseTime(float release_s) { release_rate_ = RatePerSample(release_s, 1.0f); }
+    void SetReleaseTime(float release_s) {
+        release_rate_ = RatePerSample(release_s, 1.0f);
+        // A reused choked voice must restore its original release even when
+        // its next SetParams receives the same settings as the previous note.
+        params_valid_ = false;
+    }
 
     // Advances one sample, returns the new envelope level (0..1).
     float Process() {
@@ -164,6 +181,8 @@ class Envelope {
     float decay_rate_ = 1.0f;
     float sustain_level_ = 1.0f;
     float release_rate_ = 1.0f;
+    float attack_s_ = 0.0f, decay_s_ = 0.0f, release_s_ = 0.0f;
+    bool params_valid_ = false;
 };
 
 }  // namespace AudioEngine

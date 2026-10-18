@@ -10163,3 +10163,121 @@ The runner restores normal image
 after the runs and confirms both boards ready with a nonzero frontend session
 (`normal-ready.json`). `exit-codes.json` records successful Song, mixed and
 normal-restore commands. No profiling image remains deployed.
+
+## 2026-10-18 — Envelope and region-fade preparation trials
+
+The user retained **48 frames per channel at 48 kHz / 1 kHz control** and
+requested separate DSP optimization screens before combining changes. These
+HV-005e screens use the production engine, QSPI `-O2`, 480 MHz, profiling ON,
+callback detail/output probe/hot-path logging OFF, and raw-DSP mode OFF.
+The normal filter quality and sample representation are unchanged.
+
+Baseline source is `a7d7e53c`; unchanged frontend image is
+`583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+`scripts/bench_stereo_channels.py` has SHA-256
+`631280ef254941f209b4b637ca461cad1a2bdf71c617be5dae72db9f9c0793fd`.
+Each application was checked by SWD QSPI readback before timing. Evidence,
+ELFs/binaries, candidate source snapshots/patches, section sizes, build/test
+logs and `comparison.json` are under `logs/dsp-prep-20261018/` (ignored bench
+artifacts); the table identifies the original serial/JSON captures.
+
+The identical command recipe requests 180 seconds, eight Mono voices sharing
+`/Drums/Loops/loop15_3.wav.wav`, ladder filtering, 20 ms region fade-in/out,
+extended modulation, pitch-follow LFOs, live lock recording, MIDI expression
+and note bursts, arp, internal recording and Pattern launches every ten seconds.
+Each production voice has one oscillator, three envelopes, two sine LFOs and
+eight modulation routes. Four locks per enabled step, live filter edits, looped
+SD audition and Pattern save/load every 60 seconds remain active. This is the
+current production workload, not the separate held 16-oscillator raw fixture.
+
+Every run completes 17 launches, 84–86 MIDI bursts and two or three file cycles.
+The host-timed loop may finish an in-flight file cycle beyond 180 seconds; it is
+the same activity recipe, not a cycle-identical external event schedule. Each
+initial internal capture contains 960,000 frames with zero errors/clips.
+
+| Trial | Seconds | Average cycles | Average budget | Maximum cycles | Peak budget | Capture stem (`logs/`) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| baseline | 185.452 | 154,212 | 32.1275% | 317,561 | 66.1585% | `stereo-0-ladder-20261018-042459` |
+| envelope | 185.440 | 153,733 | 32.0277% | 289,425 | 60.2969% | `stereo-0-ladder-20261018-043017` |
+| fade | 180.292 | 153,063 | 31.8881% | 313,083 | 65.2256% | `stereo-0-ladder-20261018-043530` |
+| baseline-repeat | 180.157 | 154,259 | 32.1373% | 312,099 | 65.0206% | `stereo-0-ladder-20261018-044344` |
+| envelope-repeat | 180.340 | 153,834 | 32.0487% | 288,975 | 60.2031% | `stereo-0-ladder-20261018-045238` |
+
+All **183 complete inner windows / 915,000 callbacks** have zero >=70%, >=80%,
+>=90% and deadline-overrun counts, zero consecutive overruns, and no missing
+inner windows. Outer reports also have no gaps. Sampled stream underruns and
+console drops remain zero. These counters cover the instrumented callback;
+they do **not** independently qualify DMA-service deadlines or physical output
+continuity. No per-callback P99 is inferred from averages or window maxima.
+
+### Candidates and disposition
+
+- **Retain envelope-rate reuse only.** Each `Envelope` owns its previous A/D/R
+  times and uses its normalized sustain as the remaining cache key. Unchanged
+  effective settings reuse the existing rates; changed settings use the exact
+  original arithmetic. `Init` and choke's `SetReleaseTime` invalidate the cache,
+  so sample-rate changes and reused choked voices restore the correct rates.
+  Stage/level evolution, sample/block advancement, live-update release guards
+  and event offsets are unchanged. Profile image SHA-256 is
+  `ad9e165fcfef3982b9d57d47c7c745ce79807308bdd83a05640c9d91b44d4046`.
+- **Do not retain region-fade preparation.** This isolated trial stored a
+  `RegionFade` per admitted source after region/crossfade normalization, replacing
+  repeated slice preparation with an owned reference. It saved roughly
+  0.24 percentage point of mean callback budget, but its 65.2256% peak did not
+  convincingly improve on the repeated baseline's 65.0206–66.1585%. The
+  production renderer remains unchanged. Trial image SHA-256 is
+  `6e2c877182528335804ccc1039d0a99c3cbd23dd1482187972617ed87ab2fd1a`.
+
+Both baseline runs use image
+`5b6f21f56c00f66e6b0d90fee1a5a76752d536430debbc823ae3961b46db57e6`.
+Envelope peaks repeat at **60.2031–60.2969%**, versus **65.0206–66.1585%** for
+baseline; mean savings are only about **0.08–0.11 percentage point**. Retention
+is based on the repeated lower observed peak, not a large average-throughput
+claim. These short screens do not establish a worst-case upper bound.
+
+| Isolated trial | DTCM delta | ITCM code delta | Callback D2 code delta |
+| --- | ---: | ---: | ---: |
+| Envelope | +400 B | +536 B | +96 B |
+| Fade | +192 B | -368 B | +480 B |
+
+Both trials also shift linked placement. The measured image differences cannot
+be attributed entirely to removed divisions. Memory remains within the linked
+limits; the added state is CPU-owned and introduces no DMA handoff.
+
+### Verification and remaining gates
+
+The original and retained-envelope trees each pass **1,201 Daisy host tests**.
+Focused envelope/voice-manager suites pass 112 tests for both trials; the fade
+suite passes 13. Address/undefined-behavior sanitizer runs pass the focused
+suites, including the final expanded renderer cases. The added regressions
+compare repeated/changed ADSR settings through sample/block stages, choke reuse
+and sample-rate changes. The frozen renderer comparison covers no/ordinary/
+overlong fades, reuse and active crossfade clamping; the old 190-frame loop had
+silently disabled crossfades, so it now alternates short and >256-frame loops.
+A focused read-only DSP review found no blocking correctness defect.
+
+The intermediate baseline repeat was delayed by DFU erase-exchange failures;
+CPU fault registers were clear and a recovered transfer passed exact SWD
+readback. Initial physical-output verification also exposed missing `arecord`
+in the container; the documented host ALSA recorder performs those captures,
+while builds, tests and board control remain in the devcontainer. These were
+between-run tooling failures, not callback timing or stream failures.
+
+The retained normal build has profiling/raw DSP/detail/output probe/hot-path
+logging OFF and SHA-256
+`d948f9fc0d58d1795c2c27233ce094033ea0f7fab30957ca52d5f9acf4aacc1a`.
+It was deployed and verified at **2026-10-18 04:59:52 UTC**: memory-mapped QSPI
+readback matches byte for byte, both consoles respond, UART Pool readback and
+the default `Init_Saw` Track are correct, and note release returns to zero
+voices. The five-second SSL capture contains all 240,000 stereo frames,
+zero clips and non-silent output (RMS -34.78/-32.33 dBFS). `restoration.json`
+and the matching `restored-note-*` sidecars retain the verification. This is
+a boot/output smoke check, not a continuity or listening qualification. The
+normal image is active; no profiling or raw-benchmark image remains deployed.
+
+Keep HV-005e open for the complete mixed-channel one-hour workload, independent
+output continuity on the retained bundle, physical timing/listening and RT1176
+qualification. Preserve historical higher-pressure findings; these selected
+screens do not close Phase 2 capacity. Filter tuning above 12 kHz, saturation
+LUTs, DOC32 conversion and silent-source/FPU denormal timing remain separate
+experiments. No combined envelope-plus-fade image was retained or measured.

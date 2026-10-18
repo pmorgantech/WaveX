@@ -279,6 +279,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy envelopes reuse prepared rates when effective ADSR settings are
+  unchanged, while sample-rate changes and choke overrides invalidate them.
+  Repeated 48-frame / 1 kHz loaded screens lower the observed peak from
+  65.02–66.16% to 60.20–60.30%; full soak/listening acceptance remains open
+  in HV-005e. The separately measured region-fade cache was not retained.
+
 - Song exit adopts a foreground-prepared Pattern through the existing owned
   buffer exchange, removing the callback's full-Pattern copy. Section changes
   retain immutable Project playback; a stale preparation stops scheduling and

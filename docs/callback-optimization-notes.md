@@ -15,6 +15,14 @@ experimental 80% target. The complete experiment history remains in the
 
 ## What is retained
 
+- **Envelope-rate reuse (2026-10-18).** Each envelope caches its effective ADSR
+  settings; unchanged live snapshots reuse the original rates. Sample-rate
+  initialization and choke overrides invalidate the cache. Stage/level and
+  sample-offset behavior are unchanged. Two loaded 48-frame / 1 kHz screens
+  peak at 60.20–60.30%, against 65.02–66.16% for repeated baseline images, with
+  only a small mean saving. See the
+  [isolated trials and limits](callback-performance-log.md#2026-10-18--envelope-and-region-fade-preparation-trials).
+  Region-fade caching is not retained; longer soak/listening gates stay open.
 - **Owned admission-group cache.** The callback owns the slot state and derived
   group view. Slot mutations invalidate the view; admission still applies the
   original validation, release, stealing and choke rules. Private validation

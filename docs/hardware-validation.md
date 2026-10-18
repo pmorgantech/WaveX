@@ -1437,6 +1437,24 @@ and [performance acceptance policy](performance_monitoring.md).
   pressure findings. Repeat placement, numerical and timing qualification on
   RT1176 rather than scaling Daisy results.
 
+**2026-10-18 — 005e preparation screens, partial:** retain envelope-rate reuse
+after two 180-second requested production workloads at 48 frames / 1 kHz.
+Baseline profile `5b6f21f5…` peaks at **66.1585% / 65.0206%**; envelope-only
+`ad9e165f…` at **60.2969% / 60.2031%**, with only about 0.08–0.11 percentage
+point mean savings. The separate fade cache `6e2c8771…` peaks at **65.2256%**
+and is not retained. All five screens have zero observed callback overruns,
+stream underruns/drops or missing timing windows. The original and retained
+trees each pass 1,201 host tests; focused sanitizer and exact-render comparisons
+pass, including active-crossfade fade clamping. See the
+[workload, images, measurements and limitations](callback-performance-log.md#2026-10-18--envelope-and-region-fade-preparation-trials).
+Retained normal image `d948f9fc…` was deployed on 2026-10-18 with exact SWD
+readback, both consoles/UART Pool readback, a complete non-silent/unclipped
+five-second SSL capture and note release verified. Evidence is in
+`logs/dsp-prep-20261018/restoration.json` and its audio sidecars.
+Keep 005e open for the complete mixed-channel soak, independent output
+continuity on the retained bundle, physical timing/listening and RT1176 checks.
+Short screens do not replace historical high-pressure findings or Phase 2 gates.
+
 - [ ] **005f — Prepared Song-exit ownership handoff (2026-10-15):** use identified
   baseline/candidate QSPI profiling images with detail OFF and the corrected
   eight-Mono loaded Song benchmark for at least ten minutes each. Exercise

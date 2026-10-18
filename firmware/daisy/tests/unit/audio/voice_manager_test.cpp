@@ -83,6 +83,67 @@ float ProcessNTimes(WaveX::AudioEngine::Envelope& e, uint32_t n) {
 }
 }  // namespace
 
+TEST(EnvelopeTest, RepeatedAndChangingSettingsPreserveSampleAndBlockEvolution) {
+    for (bool block_rate: {false, true}) {
+        WaveX::AudioEngine::Envelope reference, candidate;
+        reference.Init(48000);
+        candidate.Init(48000);
+        reference.Retrigger();
+        candidate.Retrigger();
+        for (unsigned tick = 0; tick < 3000; ++tick) {
+            const float attack = tick < 100 ? .002f : .003f;
+            const float decay = tick < 200 ? .004f : .005f;
+            const float sustain = tick < 300 ? .7f : .4f;
+            const float release = tick < 400 ? .006f : .007f;
+            // Reinitializing at the same rate forces coefficient preparation
+            // without changing the reference's stage or level.
+            reference.Init(48000);
+            reference.SetParams(attack, decay, sustain, release);
+            candidate.SetParams(attack, decay, sustain, release);
+            if (tick == 800) {
+                reference.Release();
+                candidate.Release();
+            }
+            if (tick == 900) {
+                reference.Retrigger();
+                candidate.Retrigger();
+            }
+            if (tick == 1800) {
+                reference.Release();
+                candidate.Release();
+            }
+            EXPECT_EQ(block_rate ? reference.AdvanceBlock(7) : reference.Process(),
+                      block_rate ? candidate.AdvanceBlock(7) : candidate.Process());
+            EXPECT_EQ(reference.IsIdle(), candidate.IsIdle());
+            EXPECT_EQ(reference.IsReleasing(), candidate.IsReleasing());
+        }
+    }
+}
+
+TEST(EnvelopeTest, SameSettingsRestoreReleaseAfterChokeAndRefreshAfterSampleRateChange) {
+    WaveX::AudioEngine::Envelope envelope;
+    envelope.Init(48000);
+    envelope.SetParams(0, 0, 1, .1f);
+    envelope.Retrigger();
+    envelope.AdvanceBlock(48);
+    envelope.SetReleaseTime(.001f);
+    envelope.Release();
+    envelope.AdvanceBlock(49);
+    ASSERT_TRUE(envelope.IsIdle());
+    envelope.SetParams(0, 0, 1, .1f);
+    envelope.Retrigger();
+    envelope.AdvanceBlock(48);
+    envelope.Release();
+    EXPECT_NEAR(envelope.AdvanceBlock(48), .99f, 1e-6f);
+
+    envelope.Init(96000);
+    envelope.SetParams(0, 0, 1, .1f);
+    envelope.Retrigger();
+    envelope.AdvanceBlock(48);
+    envelope.Release();
+    EXPECT_NEAR(envelope.AdvanceBlock(48), .995f, 1e-6f);
+}
+
 TEST(EnvelopeTest, AdvanceBlockMatchesProcessDuringAttack) {
     WaveX::AudioEngine::Envelope reference;
     reference.Init(48000);
@@ -2663,7 +2724,7 @@ TEST(VoiceRenderAccumulation, MatchesScratchAcrossSlicesTriggersStereoAndPeakHol
 }
 
 TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReservations) {
-    auto pcm = MakeRampSample(512, -15000, 53);
+    auto pcm = MakeRampSample(2048, -15000, 53);
     for (auto topology: {WaveX::AudioEngine::FilterTopology::WaveXSvf,
                          WaveX::AudioEngine::FilterTopology::Ladder}) {
         for (unsigned mode = 0; mode < 4; ++mode) {
@@ -2671,7 +2732,8 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
             reference.Init(48000);
             candidate.Init(48000);
             for (unsigned block = 0; block < 64; ++block) {
-                auto p = FlatParams(pcm.data(), 256, 60, 101, .37f);
+                const uint32_t frames = block % 2 ? 1024 : 256;
+                auto p = FlatParams(pcm.data(), frames, 60, 101, .37f);
                 p.track = static_cast<uint8_t>(block % 4);
                 p.channels = 2;
                 p.mono = (block % 3) != 0;
@@ -2679,10 +2741,14 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                 p.channel_mode = static_cast<uint8_t>(mode);
                 p.loop = block % 5 != 0;
                 p.loop_start = 7;
-                p.loop_end = 197;
+                // The longer variant enables crossfades (short loops <=256
+                // frames intentionally disable them), including fade clamping.
+                p.loop_end = frames - 59;
                 p.loop_crossfade_ms = static_cast<uint8_t>((block / 3) % 2);
-                p.fade_in_ms = 1;
-                p.fade_out_ms = 1;
+                // Include no fade, ordinary fades, and fades exceeding the
+                // region. Reused/stolen slots must replace prepared state.
+                p.fade_in_ms = static_cast<uint16_t>(block % 3 == 0 ? 0 : block % 3 == 1 ? 1 : 20);
+                p.fade_out_ms = static_cast<uint16_t>(block % 4 == 0 ? 0 : block % 4 == 1 ? 1 : 30);
                 p.pitch_ratio_mul = 1.037f;
                 p.filter_topology = topology;
                 p.filter_cutoff_hz = 3700;
