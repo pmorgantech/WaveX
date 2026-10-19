@@ -1086,7 +1086,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
     keys[2] = {"Param >", [this]() { moveParam(+1); }};
     keys[3] = {"Value -", [this]() { stepParam(-1); }};
     keys[4] = {"Value +", [this]() { stepParam(+1); }};
-    keys[5] = {editing_ ? "Edit*" : "Edit", [this]() {
+    keys[5] = {editing_ ? "Done" : "Edit", [this]() {
                    editing_ = !editing_;
                    refreshParams();
                    UINavigator::instance().refreshSoftkeys();

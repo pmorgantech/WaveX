@@ -250,15 +250,15 @@ def test_softkeys_are_reported_with_geometry_and_tappable(at_perform):
     esp.page("VIEW", "Memory")
     st = esp.wait_state(samples="Memory")
     keys = esp.softkeys(st)
-    assert "Memory" in keys, keys
-    idx, enabled, pt = keys["Memory"]
+    assert "Card" in keys, keys
+    idx, enabled, pt = keys["Card"]
     assert idx == 0 and enabled and pt and pt[0] > 0 and pt[1] > 0
     # Tapping the on-screen toggle through the synthetic touch indev flips
-    # the view exactly as a finger would; the label names the view showing.
-    esp.softkey("Memory", st)
-    st = esp.wait_state(samples="Card")
-    assert "Card" in esp.softkeys(st), st
+    # the view exactly as a finger would; the label names the destination.
     esp.softkey("Card", st)
+    st = esp.wait_state(samples="Card")
+    assert "Memory" in esp.softkeys(st), st
+    esp.softkey("Memory", st)
     esp.wait_state(samples="Memory")
     esp.perform()
 

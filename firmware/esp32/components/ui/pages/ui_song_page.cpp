@@ -447,7 +447,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISongPage::getSoftkeys() {
                [this, playing] { send(playing ? SEQ_SONG_STOP : SEQ_SONG_PLAY); },
                !pending_ && (playing || (editable && !dirty_)),
                "Read a Song and apply edits first"};
-    keys[5] = {loop_ ? "Loop: on" : "Loop: off",
+    keys[5] = {loop_ ? "Loop Off" : "Loop On",
                [this] {
                    loop_ = !loop_;
                    render();

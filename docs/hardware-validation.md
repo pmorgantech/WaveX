@@ -7122,6 +7122,31 @@ Evidence: `logs/develop-load-play-final-20261012.xml`, `card-final.png` and
 the final build/flash logs in the same evidence directory. Daisy remains on
 the restored normal image, with `SDIO INFO` confirming diagnostic mode 0.
 
+- [ ] **050p — Softkey action labels:** design:
+  [softkey contract](ui-architecture.md#input-and-softkeys).
+  Use matching current images, a backed-up card, resident samples, keyboard
+  and kit Voices, and a stopped Pattern/Song. In Sample -> Samples verify
+  that Card view offers **Memory**, Memory view offers **Card**, the header
+  names the current source, and both normal and Shift SOFT1 reach the named
+  view. Repeat by touch and panel SOFT keys for Play Pads/Keys, Arp On/Off,
+  Latch On/Off, Mixer Track halves, Voice map type (including its confirmation),
+  and multi-sample Spread keys/Keep ranges. Cycle Voices/Presets/Banks pages
+  and sequencer step windows through wraparound: each key names the next page
+  or window. Check clock source, Notes input/quantize, Song loop, Track Program
+  Change, USB role draft and CV Start/Stop test. On a Sample Save As draft,
+  cycle range/gain/fades/reverse and compare the current header options with
+  the next action labels; inspect Include/Exclude WAVs on Voice/Bank save and
+  All/Named Voices on Bank import. **Pass:** every enabled key performs its
+  labelled action, labels refresh after state changes and re-entry, disabled
+  reasons remain accurate, current settings remain readable separately, and
+  no notes are stranded by surface/latch changes. Cancel save drafts and CV
+  test afterward. Record image identities and screenshots. **Unrun:** physical
+  legibility, panel input and listening remain open; host/build checks alone
+  do not close this check or any Phase 2 gate.
+  **2026-10-19 host verification:** 144 focused UI cases, the full frontend
+  test suite and the ESP32 device build passed in the devcontainer. No images
+  were flashed; physical acceptance is still unrun.
+
 ## HV-051 — Isolated raw DSP and subsystem add-back
 
 **Status:** Open. The host tests exercise the fixed voice lifetime, audible

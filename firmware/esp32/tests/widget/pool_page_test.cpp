@@ -422,16 +422,16 @@ TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommands) {
     EXPECT_TRUE(page->getSoftkeys()[5].label.empty());
 }
 
-// The Pool has eight pages of sixteen; softkey 1 names the one showing and shows the next
+// The Pool has eight pages of sixteen; softkey 1 names the next page
 // (it was the header's page chips, which are Voice mode's tabs now). There is no Back.
 TEST_F(PoolPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 1/8");
-    Press(0);
     EXPECT_EQ(page->getSoftkeys()[0].label, "Page 2/8");
+    Press(0);
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 3/8");
     EXPECT_TRUE(Has("poolpage=2")) << State();
     for (unsigned i = 0; i < 7; ++i)
         Press(0);
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 1/8");  // wraps
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 2/8");  // wraps
     for (const auto& key: page->getSoftkeys())
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())

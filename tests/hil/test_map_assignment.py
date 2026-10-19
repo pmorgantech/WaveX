@@ -73,7 +73,7 @@ def test_ordered_pad_assignment_cancel_bounds_and_mode_flip(
     esp.wait_state(mapselected=2, sk5en=0)
     esp.softkey("Cancel")
     esp.wait_state(kitview=0)
-    esp.softkey("Pads")
+    esp.softkey("Use Keys")
     esp.wait_state(kitview=4)
     esp.softkey("Use Keys")
     esp.wait_state(keyready=1, keyeditable=1, keysample=b)

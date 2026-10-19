@@ -1072,9 +1072,13 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
                    false,
                    SoftkeyRole::Primary};
     keys[2] = {"Edit", [this] { openEditor(); }, have, "Focus a Preset first"};
-    // Eight pages of sixteen Presets; the label names the one showing.
+    // Eight pages of sixteen Presets; the label names the next page.
     char page[16];
-    std::snprintf(page, sizeof(page), "Page %u/%u", page_ + 1u, static_cast<unsigned>(kPages));
+    std::snprintf(page,
+                  sizeof(page),
+                  "Page %u/%u",
+                  (page_ + 1u) % kPages + 1u,
+                  static_cast<unsigned>(kPages));
     keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
     keys[3] = {"Duplicate",
                [this] {

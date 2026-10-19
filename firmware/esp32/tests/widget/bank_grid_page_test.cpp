@@ -391,9 +391,9 @@ TEST_F(BankGridPageTest, SaveCopyAsksForAnameThenOffersWavsAndSendsASaveCopy) {
     Press(5);  // sheet Confirm
     EXPECT_TRUE(mutations.empty());
     EXPECT_NE(State().find("bankconfirm=3"), std::string::npos) << State();
-    EXPECT_EQ(page->getSoftkeys()[3].label, "WAVs: Off");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Include WAVs");
     Press(3);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "WAVs: On");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Exclude WAVs");
     Press(5);  // Save copy
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, BANK_SAVE_COPY);
@@ -534,7 +534,7 @@ TEST_F(BankGridPageTest, EncoderCrossesPages) {
 // Bank 4.0: Voices no selected Preset names stay in the Bank unless asked for, and the
 // result says how many were left behind.
 TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBringVoices) {
-    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Voices: Named");
+    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "All Voices");
     EXPECT_NE(State().find("bankallvoices=0"), std::string::npos);
     Select(1);
     Press(3);
@@ -545,7 +545,7 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
     Press(0, true);  // Shift > Voices
     EXPECT_NE(State().find("bankallvoices=1"), std::string::npos);
     Advance(5);
-    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Voices: All");
+    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Named Voices");
     // With nothing selected the Add key becomes "Add Voices" and sends no Preset.
     EXPECT_EQ(page->getSoftkeys()[3].label, "Add Voices");
     ASSERT_TRUE(page->getSoftkeys()[3].enabled);

@@ -22,6 +22,8 @@ namespace wavex_ui {
 enum class SoftkeyRole : uint8_t { Normal = 0, Primary, Destructive };
 
 struct Softkey {
+    // Name the action or destination of this press, including toggles and cycles.
+    // Show current state in page content/header; active remains explicit LED metadata.
     std::string label;                       ///< Display text; empty renders an inert slot
     std::function<void()> onPress;           ///< Callback when button is pressed
     bool enabled = true;                     ///< False renders it dimmed, not hidden - the

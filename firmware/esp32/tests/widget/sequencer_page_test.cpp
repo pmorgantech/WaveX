@@ -235,7 +235,7 @@ TEST_F(SequencerPageTest, SevenCardsAndTheStepWindowSoftkeyCarryTheV2Layout) {
     // Fixture pattern length is 32: two step windows, "1-16" showing. The window is
     // softkey 1 now (the header strip is Sequence mode's tabs); a press shows the next.
     auto keys = page->getSoftkeys();
-    EXPECT_EQ(keys[0].label, "Steps 1-16");
+    EXPECT_EQ(keys[0].label, "Steps 17-32");
     EXPECT_TRUE(keys[0].enabled);
     EXPECT_NE(keys[0].label, "Back");
 
@@ -254,7 +254,7 @@ TEST_F(SequencerPageTest, NotesAndClockToggleFillTheFreedSoftkeySlots) {
     auto keys = page->getSoftkeys();
     EXPECT_STREQ(keys[4].label.c_str(), "Notes");
     ASSERT_TRUE(keys[4].onPress);
-    EXPECT_STREQ(keys[5].label.c_str(), "Clock INT");
+    EXPECT_STREQ(keys[5].label.c_str(), "Clock MIDI");
     ASSERT_TRUE(keys[5].onPress);
 }
 

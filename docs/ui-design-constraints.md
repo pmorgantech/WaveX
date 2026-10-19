@@ -27,7 +27,11 @@ structured, and how to build a page.
 > there (PLAYING, LINK OK, APPLIED) filled in the ok/warn/error/accent tone.
 > The context line yields to both and hides below a readable width.
 > Softkey labels are the page's primary actions and can change with state
-> (e.g. "Audition" ↔ "Stop"). At most one key per row is **primary** (filled
+> (e.g. "Audition" ↔ "Stop"). Labels always name the action or destination of
+> a press, never the current state: Card view offers "Memory", an enabled arp
+> offers "Arp Off", and a page cycle names its next page, including wraparound.
+> Current state belongs in the header or page content; LED state is explicit
+> metadata independent of the label. At most one key per row is **primary** (filled
 > in the accent); a **destructive** key keeps the neutral card and reads in
 > the error colour; an action that is unavailable leaves its cell as a ghost
 > outline; one that exists but is disabled stays a dimmed card. Either way

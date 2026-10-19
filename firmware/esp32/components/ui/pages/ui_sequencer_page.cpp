@@ -1268,12 +1268,11 @@ HeaderStatus UISequencerPage::headerStatus() const {
 std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     {
-        // Slot 0: the step window. The label names the window showing; a press moves to the
-        // next one, wrapping, keeping the step's place within it.
+        // Slot 0 names the next step window, wrapping while preserving the step within it.
         const uint32_t count = stepChipCount(settings_.valid ? settings_.length : 64);
         const uint32_t active = std::min<uint32_t>(model_.FirstStep() / 16, count - 1);
         char window[24];
-        std::snprintf(window, sizeof(window), "Steps %s", kStepChips[active]);
+        std::snprintf(window, sizeof(window), "Steps %s", kStepChips[(active + 1) % count]);
         keys[0] = {window,
                    [this, count, active] { onStepChip(this, (active + 1) % count); },
                    count > 1,
@@ -1335,7 +1334,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     keys[4] = {"Notes", [this] { UINavigator::instance().push(createNotesPage(selected_step_)); }};
     const bool can_change_clock =
         link_alive_ && settings_.valid && !playhead_.playing && !model_.ReadOnly();
-    keys[5] = {settings_.clock_source == SEQ_CLOCK_MIDI ? "Clock MIDI" : "Clock INT",
+    keys[5] = {settings_.clock_source == SEQ_CLOCK_MIDI ? "Clock INT" : "Clock MIDI",
                [this] {
                    clockSource(settings_.clock_source == SEQ_CLOCK_MIDI ? SEQ_CLOCK_INTERNAL
                                                                         : SEQ_CLOCK_MIDI);

@@ -258,7 +258,7 @@ TEST_F(TrackPageTest, SoftkeysAreTrackSetupOnlyAndConsoleStateKeysAreTrimmed) {
     EXPECT_EQ(keys[1].label, "Assign");
     EXPECT_EQ(keys[1].role, wavex_ui::SoftkeyRole::Primary);
     EXPECT_EQ(keys[2].label, "Polyphony");
-    EXPECT_EQ(keys[3].label, "Program: Off");
+    EXPECT_EQ(keys[3].label, "Program On");
     // The jumps and lists that left this page: Edit sound, Mixer, Files, Banks, Presets.
     EXPECT_TRUE(keys[4].label.empty());
     EXPECT_TRUE(keys[5].label.empty());
@@ -278,7 +278,7 @@ TEST_F(TrackPageTest, SoftkeysAreTrackSetupOnlyAndConsoleStateKeysAreTrimmed) {
     keys[3].onPress();
     Advance();
     EXPECT_EQ(track_states[0].program_change, 1);
-    EXPECT_EQ(page_->getSoftkeys()[3].label, "Program: On");
+    EXPECT_EQ(page_->getSoftkeys()[3].label, "Program Off");
     for (const auto& k: keys)
         EXPECT_NE(k.role, wavex_ui::SoftkeyRole::Destructive);
 

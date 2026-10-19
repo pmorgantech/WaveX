@@ -597,6 +597,13 @@ versioning and release process.
 
 ### Fixed
 
+- UI softkeys now name the action or destination of a press throughout Samples,
+  Play/Arp, Mixer, Voice maps, Pool/Bank paging, sequencer/Notes, Song, Track,
+  MIDI and CV settings, and sample/Voice/Bank save options. Samples names the
+  current Card/Memory source in the header; Save Sample As shows selected
+  options separately. Normal and Shift rows, page wraparound and bench clients
+  follow the same rule. Physical label/action acceptance remains HV-050p.
+
 - The full-channel benchmark now writes note lanes for its keyboard Voices.
   Pad triggers were silent on those Tracks, so earlier default-fixture runs
   exercised live/arp-driven audio and Pattern publication without the claimed

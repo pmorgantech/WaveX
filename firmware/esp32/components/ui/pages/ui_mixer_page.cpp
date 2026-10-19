@@ -561,8 +561,8 @@ void UIMixerPage::render() {
 std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && strips_[selected_].model.Ready();
-    // Slot 0: the half of the Tracks showing; a press shows the other.
-    keys[0] = {first_ ? "Tracks 9-16" : "Tracks 1-8", [this] { page(); }};
+    // Slot 0 names the half of the Tracks a press will show.
+    keys[0] = {first_ ? "Tracks 1-8" : "Tracks 9-16", [this] { page(); }};
     keys[1] = {"Tracks", [] {
                    UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceTracks);
                }};

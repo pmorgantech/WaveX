@@ -1060,7 +1060,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
                        UINavigator::instance().refreshSoftkeys();
                    }};
         if (confirm_ == Confirm::SaveCopy) {
-            keys[3] = {copy_samples_ ? "WAVs: On" : "WAVs: Off", [this] {
+            keys[3] = {copy_samples_ ? "Exclude WAVs" : "Include WAVs", [this] {
                            copy_samples_ = !copy_samples_;
                            render();
                            UINavigator::instance().refreshSoftkeys();
@@ -1088,9 +1088,13 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
         return keys;
     }
     keys[1] = {"Open...", [this] { browse(); }, ready(), "Reading the Bank"};
-    // Eight pages of sixteen Preset slots; the label names the one showing.
+    // Eight pages of sixteen Preset slots; name the next page, including wraparound.
     char page[16];
-    std::snprintf(page, sizeof(page), "Page %u/%u", page_ + 1u, static_cast<unsigned>(kPages));
+    std::snprintf(page,
+                  sizeof(page),
+                  "Page %u/%u",
+                  (page_ + 1u) % kPages + 1u,
+                  static_cast<unsigned>(kPages));
     keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
     if (importMode()) {
         // A single target slot: no page-wide select, Replace or export - see
@@ -1129,7 +1133,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
     if (sheet_.open() || confirm_ != Confirm::None || importMode())
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {allVoices_ ? "Voices: All" : "Voices: Named", [this] {
+    keys[0] = {allVoices_ ? "Named Voices" : "All Voices", [this] {
                    allVoices_ = !allVoices_;
                    UINavigator::instance().setShift(false);
                    setMessage(allVoices_ ? "Add and Replace also bring the Bank Voices no selected "

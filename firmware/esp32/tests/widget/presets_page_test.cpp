@@ -489,15 +489,15 @@ TEST_F(PresetsPageTest, AVoiceTheCacheDoesNotKnowYetIsFilledInWithoutOverwriting
     EXPECT_EQ(wavex_ui::getCurrentVoice().id, 77u);
 }
 
-// There is no Back softkey, and softkey 1 names the page of sixteen Presets showing and
-// shows the next (the header's page chips are Preset mode's tabs now).
+// There is no Back softkey, and softkey 1 names the next page of sixteen Presets (the header's page
+// chips are Preset mode's tabs now).
 TEST_F(PresetsPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
-    EXPECT_EQ(Label(0), "Page 1/8");
-    Press(0);
     EXPECT_EQ(Label(0), "Page 2/8");
+    Press(0);
+    EXPECT_EQ(Label(0), "Page 3/8");
     for (unsigned i = 0; i < 7; ++i)
         Press(0);
-    EXPECT_EQ(Label(0), "Page 1/8");
+    EXPECT_EQ(Label(0), "Page 2/8");
     for (const auto& key: page->getSoftkeys())
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())

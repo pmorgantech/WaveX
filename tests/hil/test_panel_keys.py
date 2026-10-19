@@ -62,10 +62,10 @@ def test_softkey_by_panel_key_fires_the_labelled_action(at_perform):
     st = esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
     st = esp.wait_state(samples="Memory")
-    idx, enabled, _ = esp.softkeys(st)["Memory"]
+    idx, enabled, _ = esp.softkeys(st)["Card"]
     assert enabled and idx == 0
     esp.key(f"SOFT{idx + 1}")
-    # SOFT1 is the Memory / Card toggle; the label names the view showing.
+    # SOFT1 is the Memory / Card toggle; the label names the destination.
     esp.wait_state(samples="Card")
     esp.key("SOFT1")
     esp.wait_state(samples="Memory")

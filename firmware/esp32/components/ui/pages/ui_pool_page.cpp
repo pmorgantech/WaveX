@@ -1137,9 +1137,13 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                count_ >= kSlots ? "All 128 slots are in use" : "Focus a sound first"};
     keys[3] = {"Copy/Move...", [this] { setMode(Mode::Place); }, have, "Focus a sound first"};
     keys[4] = {"Rename...", [this] { openSheet(Sheet::Rename); }, have, "Focus a sound first"};
-    // The Pool has eight pages of sixteen; the label names the one showing.
+    // The Pool has eight pages of sixteen; the label names the next page.
     char page[16];
-    std::snprintf(page, sizeof(page), "Page %u/%u", page_ + 1u, static_cast<unsigned>(kPages));
+    std::snprintf(page,
+                  sizeof(page),
+                  "Page %u/%u",
+                  (page_ + 1u) % kPages + 1u,
+                  static_cast<unsigned>(kPages));
     keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
     return keys;
 }

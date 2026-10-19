@@ -61,6 +61,7 @@ class UISamplesPage : public UIPage {
     std::shared_ptr<UIPage> memory_, card_;
     View view_ = View::Memory;
     bool entered_ = false;
+    mutable char context_[192]{};
 };
 
 std::shared_ptr<UIPage> createSamplesPage();

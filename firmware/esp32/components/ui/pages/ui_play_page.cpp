@@ -932,15 +932,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
                    [this] { adjustArp(arp_field_, 1); },
                    arp_.Editable(),
                    "Reading performance"};
-        keys[5] = {arp_.Value(0) ? "Arp On" : "Arp Off",
+        keys[5] = {arp_.Value(0) ? "Arp Off" : "Arp On",
                    [this] { toggleArp(); },
                    arp_.Editable(),
                    "Reading performance"};
         keys[5].active = arp_.Valid() && arp_.Value(0);
         return keys;
     }
-    // Pads <-> Keys: the label names the surface showing, a press shows the other.
-    keys[0] = {s_keys_surface ? "Keys" : "Pads", [this] {
+    // Pads <-> Keys: name the surface a press will show.
+    keys[0] = {s_keys_surface ? "Pads" : "Keys", [this] {
                    tabGroupSetActive(tabview_, s_keys_surface ? kPadsIndex : kKeysIndex, true);
                }};
     keys[1] = {"< Param", [this]() { selectParam(-1); }};
@@ -950,7 +950,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
     // whose only input path might not work is worse than a redundant one.
     keys[3] = {"Value -", [this]() { stepParam(-1); }};
     keys[4] = {"Value +", [this]() { stepParam(+1); }};
-    keys[5] = {latch_ ? "Latch*" : "Latch", [this]() {
+    keys[5] = {latch_ ? "Latch Off" : "Latch On", [this]() {
                    latch_ = !latch_;
                    if (!latch_) {
                        releaseAll();  // leaving latch must not strand held notes
@@ -968,7 +968,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
 
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {arp_.Value(0) ? "Arp On" : "Arp Off",
+    keys[0] = {arp_.Value(0) ? "Arp Off" : "Arp On",
                [this] { toggleArp(); },
                inter_mcu_backend_link_alive() && arp_.Editable(),
                "Reading performance"};

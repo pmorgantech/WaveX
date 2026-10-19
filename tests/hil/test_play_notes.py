@@ -45,8 +45,8 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
         esp.cmd("TOUCH", "UP", *point)
         daisy.wait_state(voices=0)
 
-        esp.softkey("Latch")
-        esp.wait_state(sk5="Latch*")
+        esp.softkey("Latch On")
+        esp.wait_state(sk5="Latch_Off")
         esp.tap(*point)
         daisy.wait_state(voices=1)
         time.sleep(0.7)
@@ -66,7 +66,7 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
         daisy.wait_state(voices=0)
         esp.tap(*other_point)
         daisy.wait_state(voices=1)
-        esp.softkey("Latch*")
+        esp.softkey("Latch Off")
         daisy.wait_state(voices=0)
 
         esp.cmd("TOUCH", "DOWN", *other_point)

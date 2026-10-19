@@ -272,7 +272,7 @@ std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getSoftkeys() {
                 focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
                 render();
             }};
-    k[5] = {mode_keys[state_.input_mode],
+    k[5] = {mode_keys[(state_.input_mode + 1) % 4],
             [this] {
                 transport(SEQ_TRANSPORT_CONFIGURE,
                           static_cast<uint8_t>((state_.input_mode + 1) % 4),
@@ -285,7 +285,7 @@ std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getSoftkeys() {
 std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getShiftedSoftkeys() {
     auto k = getSoftkeys();
     const bool enabled = ready_ && !state_.read_only;
-    k[2] = {quantize_keys[state_.quantize],
+    k[2] = {quantize_keys[(state_.quantize + 1) % 3],
             [this] {
                 transport(SEQ_TRANSPORT_CONFIGURE,
                           state_.input_mode,

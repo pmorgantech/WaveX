@@ -16,6 +16,7 @@
 
 #include "config/hardware_config.h"
 #include "inter_mcu.h"
+#include "ui/ui_navigator.h"
 #include "ui/ui_settings_page.h"
 
 #include <cstring>
@@ -180,9 +181,10 @@ class UICvCalPage : public UISettingsPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         keys[1] = {editingValue_ ? "Done" : "Edit", [this]() { toggleEditMode(); }};
-        keys[2] = {s_test_active ? "Test:ON" : "Test:off", []() {
+        keys[2] = {s_test_active ? "Stop test" : "Start test", []() {
                        s_test_active = !s_test_active;
                        SendTest();
+                       UINavigator::instance().refreshSoftkeys();
                    }};
         // Corner-measurement presets (§3 procedure: measure the filter
         // corner at cutoff = 0 and 1 with the VCA fully open).
@@ -245,6 +247,7 @@ class UICvCalPage : public UISettingsPage {
             settings_[i].value = values[i];
         }
         rebuildList();
+        UINavigator::instance().refreshSoftkeys();
     }
 };
 

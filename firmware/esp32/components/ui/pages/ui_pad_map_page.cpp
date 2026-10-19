@@ -1188,7 +1188,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
         if (view_ == View::Names) {
             keys[1] = {"Confirm", [this] { acceptName(); }};
             if (name_op_ == VOICE_OP_SAVE) {
-                keys[2] = {save_with_samples_ ? "WAVs: On" : "WAVs: Off", [this] {
+                keys[2] = {save_with_samples_ ? "Exclude WAVs" : "Include WAVs", [this] {
                                save_with_samples_ = !save_with_samples_;
                                UINavigator::instance().refreshSoftkeys();
                            }};
@@ -1281,7 +1281,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
             if (!multiple_)
                 keys[4] = {"From card", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
             if (keyboard_ && multiple_)
-                keys[4] = {spread_keys_ ? "Spread keys" : "Keep ranges", [this] {
+                keys[4] = {spread_keys_ ? "Keep ranges" : "Spread keys", [this] {
                                spread_keys_ = !spread_keys_;
                                render();
                                UINavigator::instance().refreshSoftkeys();
@@ -1296,9 +1296,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
         }
         return keys;
     }
-    // Slot 0: Pads / Keys, the Voice's map type (it was the header's mode chips). The label
-    // names the one showing; a press asks to switch (the Voice keeps its samples).
-    keys[0] = {keyboard_ ? "Keys" : "Pads",
+    // Slot 0 names the requested map type; conversion still asks for confirmation.
+    keys[0] = {keyboard_ ? "Use Pads" : "Use Keys",
                [this] { requestMode(!keyboard_); },
                ready || (alive_ && !voice_id_ && !pending_id_),
                "Apply or revert the map edits first"};

@@ -48,6 +48,24 @@ class SampleFilePage : public UIPage {
    public:
     SampleFilePage(uint16_t id, bool copy) : sample_id_(id), copy_(copy) {}
     const char* name() const override { return copy_ ? "Save Sample As" : "Save Sample Edits"; }
+    const char* contextLine() const override {
+        if (!copy_)
+            return nullptr;
+        std::snprintf(context_,
+                      sizeof(context_),
+                      "%s | %s | %s | %s",
+                      range_ == Range::All    ? "All"
+                      : range_ == Range::Trim ? "Trim"
+                                              : "Loop",
+                      range_ == Range::Loop || level_mode_ == 0 ? "Keep gain"
+                      : level_mode_ == 1                        ? "Print gain"
+                                                                : "Normalize",
+                      range_ == Range::Loop ? "Clear fades"
+                      : render_fades_       ? "Print fades"
+                                            : "Keep fades",
+                      reverse_ ? "Reverse" : "Forward");
+        return context_;
+    }
     void onEnter(lv_obj_t* parent) override {
         root_ = lv_obj_create(parent);
         ui_theme_apply_container_style(root_, false);
@@ -138,7 +156,7 @@ class SampleFilePage : public UIPage {
                            !cancel_requested_,
                        "Waiting for active job status"};
         else if (copy_)
-            keys[4] = {reverse_ ? "Reverse: On" : "Reverse: Off",
+            keys[4] = {reverse_ ? "Reverse Off" : "Reverse On",
                        [this] {
                            if (!optionsReady())
                                return;
@@ -154,9 +172,9 @@ class SampleFilePage : public UIPage {
                        optionsReady(),
                        optionsWhy()};
         if (copy_)
-            keys[2] = {range_ == Range::All    ? "Range: All"
-                       : range_ == Range::Trim ? "Range: Trim"
-                                               : "Range: Loop",
+            keys[2] = {range_ == Range::All    ? "Use Trim"
+                       : range_ == Range::Trim ? "Use Loop"
+                                               : "Use All",
                        [this] {
                            if (!ready())
                                return;
@@ -181,9 +199,9 @@ class SampleFilePage : public UIPage {
                        ready(),
                        "Waiting for file status"};
         if (copy_)
-            keys[3] = {level_mode_ == 0   ? "Level: Keep"
-                       : level_mode_ == 1 ? "Level: Gain"
-                                          : "Level: Norm",
+            keys[3] = {level_mode_ == 0   ? "Print gain"
+                       : level_mode_ == 1 ? "Normalize"
+                                          : "Keep gain",
                        [this] {
                            if (!optionsReady())
                                return;
@@ -201,9 +219,7 @@ class SampleFilePage : public UIPage {
                        optionsReady(),
                        optionsWhy()};
         if (copy_)
-            keys[5] = {range_ == Range::Loop ? "Fades: Clear"
-                       : render_fades_       ? "Fades: Print"
-                                             : "Fades: Keep",
+            keys[5] = {render_fades_ ? "Keep fades" : "Print fades",
                        [this] {
                            if (!optionsReady())
                                return;
@@ -419,6 +435,7 @@ class SampleFilePage : public UIPage {
         }
     }
     void render() {
+        UINavigator::instance().refreshContext();
         if (hint_ && std::strcmp(lv_label_get_text(hint_), message_))
             lv_label_set_text(hint_, message_);
         if (field_) {
@@ -442,6 +459,7 @@ class SampleFilePage : public UIPage {
     uint32_t pending_ = 0, read_id_ = 0, requested_ = 0, received_ = 0, seen_ = 0;
     SampleFileStatusMessage status_;
     char message_[BROWSE_PATH_MAX + 80]{};
+    mutable char context_[96]{};
 };
 }  // namespace
 std::shared_ptr<UIPage> createSampleFilePage(uint16_t sample_id, bool copy) {

@@ -383,6 +383,9 @@ accepted designs or permission to expand the current audio workload.
   checks in [HV-050o](hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation),
   including external MIDI, full Voice/Preset Pools and a playing Pattern.
 
+- Complete softkey destination/action label legibility, touch/panel input and
+  listening acceptance in [HV-050p](hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation).
+
 ### Sampler and synth architecture references
 
 Evaluate the [ASR-10/E4/EOS notes](architecture-notes.md) during related work:

@@ -393,7 +393,7 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     k[2] = {"Polyphony", [] {
                 UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_TRACK));
             }};
-    k[3] = {model_.State().program_change ? "Program: On" : "Program: Off",
+    k[3] = {model_.State().program_change ? "Program Off" : "Program On",
             [this] { setProgramChange(!model_.State().program_change); },
             alive_ && model_.Ready(),
             "Reading Track settings"};

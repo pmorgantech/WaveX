@@ -360,7 +360,7 @@ TEST_F(PadMapPageTest, SaveNameSheetDefaultsToPlainAndCanIncludeSamples) {
     Push(false);
     Advance();
     Save();
-    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "Include WAVs");
     ASSERT_TRUE(Command("NAME Plain Kit"));
     page_->getSoftkeys()[1].onPress();
     Advance();
@@ -368,9 +368,9 @@ TEST_F(PadMapPageTest, SaveNameSheetDefaultsToPlainAndCanIncludeSamples) {
     EXPECT_EQ(g_last_voice_op.flags, 0);
 
     Save();
-    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "Include WAVs");
     page_->getSoftkeys()[2].onPress();
-    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: On");
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "Exclude WAVs");
     ASSERT_TRUE(Command("NAME Portable Kit"));
     page_->getSoftkeys()[1].onPress();
     Advance();
@@ -400,7 +400,7 @@ TEST_F(PadMapPageTest, KeyMapCanRequestPortableVoiceSave) {
     Push(true);
     Advance();
     Save();
-    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "Include WAVs");
     page_->getSoftkeys()[2].onPress();
     ASSERT_TRUE(Command("NAME Portable Keys"));
     page_->getSoftkeys()[1].onPress();
@@ -638,12 +638,12 @@ TEST_F(PadMapPageTest, NoCursorVoiceStillSwitchesBetweenPadsAndKeys) {
     wavex_ui::clearCurrentVoice();
     Push(true);
     Advance();
-    ASSERT_EQ(page_->getSoftkeys()[0].label, "Keys");
+    ASSERT_EQ(page_->getSoftkeys()[0].label, "Use Pads");
     EXPECT_TRUE(page_->getSoftkeys()[0].enabled);
     page_->getSoftkeys()[0].onPress();
     Advance();
     EXPECT_EQ(page_->getSoftkeys()[5].label, "Use Keys");
-    EXPECT_EQ(page_->getSoftkeys()[0].label, "Pads");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Use Keys");
     EXPECT_EQ(g_last_get.request_id, 0u);          // still nothing to read
     EXPECT_TRUE(page_->getSoftkeys()[4].enabled);  // Actions > New kit
 }
@@ -690,7 +690,7 @@ TEST_F(PadMapPageTest, SlotZeroIsThePadsKeysToggleNotBack) {
         Push(keyboard);
         Advance();
         const auto keys = page_->getSoftkeys();
-        EXPECT_EQ(keys[0].label, keyboard ? "Keys" : "Pads");
+        EXPECT_EQ(keys[0].label, keyboard ? "Use Pads" : "Use Keys");
         for (const auto& key: keys)
             EXPECT_NE(key.label, "Back");
         for (const auto& key: page_->getShiftedSoftkeys())

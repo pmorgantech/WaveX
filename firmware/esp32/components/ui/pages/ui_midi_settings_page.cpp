@@ -168,7 +168,7 @@ class MidiSettingsPage : public UISettingsPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         auto keys = UISettingsPage::getSoftkeys();
         const auto state = wavex_midi::ReadUsbPort();
-        keys[2] = {"Device / Host",
+        keys[2] = {draft_ == UsbMode::Device ? "Use Host" : "Use Device",
                    [this] { updateSetting(portModeIndex_, draft_ == UsbMode::Device ? 1 : 0); },
                    state.connection != wavex_midi::UsbConnection::Disabled && !state.saving,
                    "USB disabled or saving"};

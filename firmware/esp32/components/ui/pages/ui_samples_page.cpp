@@ -7,6 +7,7 @@
 #include "ui/ui_sample_browser.h"
 #include "ui/ui_sample_manager_page.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace wavex_ui {
@@ -84,7 +85,14 @@ void UISamplesPage::onTrackChanged() {
 
 const char* UISamplesPage::contextLine() const {
     UIPage* page = active();
-    return page ? page->contextLine() : nullptr;
+    const char* detail = page ? page->contextLine() : nullptr;
+    std::snprintf(context_,
+                  sizeof(context_),
+                  "%s%s%s",
+                  view_ == View::Card ? "Card" : "Memory",
+                  detail && detail[0] ? " | " : "",
+                  detail ? detail : "");
+    return context_;
 }
 
 HeaderStatus UISamplesPage::headerStatus() const {
@@ -107,11 +115,10 @@ PanelPageLeds UISamplesPage::panelLeds() const {
     return page ? page->panelLeds() : PanelPageLeds{};
 }
 
-// Slot 0 on both rows is the toggle: its label is the view showing, a press shows the
-// other. The views leave slot 0 free (no Back softkeys).
+// Slot 0 on both rows names the destination. The header identifies the current source.
 std::array<Softkey, NUM_SOFTKEYS> UISamplesPage::withToggle(
     std::array<Softkey, NUM_SOFTKEYS> keys) const {
-    keys[0] = {view_ == View::Card ? "Card" : "Memory",
+    keys[0] = {view_ == View::Card ? "Memory" : "Card",
                [this]() { const_cast<UISamplesPage*>(this)->toggle(); },
                card_ != nullptr,
                "No card browser without the Daisy link"};

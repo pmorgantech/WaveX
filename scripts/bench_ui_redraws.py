@@ -108,8 +108,8 @@ def run(esp, daisy, args, record):
         )
         for latched in (False, True):
             if latched:
-                esp.softkey("Latch")
-                esp.wait_state(sk5="Latch*")
+                esp.softkey("Latch On")
+                esp.wait_state(sk5="Latch_Off")
             time.sleep(0.5)
 
             def taps():
@@ -120,8 +120,8 @@ def run(esp, daisy, args, record):
             name = "play-" + tab + ("-latch" if latched else "-momentary")
             capture(esp, daisy, args.out, record, name, taps)
             if latched:
-                esp.softkey("Latch*")
-                esp.wait_state(sk5="Latch")
+                esp.softkey("Latch Off")
+                esp.wait_state(sk5="Latch_On")
         esp.home()
         daisy.wait_state(voices=0)
     esp.open_menu("Instrument")

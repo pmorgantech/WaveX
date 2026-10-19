@@ -208,9 +208,9 @@ TEST_F(SampleFilePageTest, RequestCarriesSampleIdentityAndFailureAllowsExplicitR
 }
 TEST_F(SampleFilePageTest, TrimModeSendsRenderOperationAndResetsOnReentry) {
     Name();
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: All");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Use Trim");
     Press(2);
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: Trim");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Use Loop");
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM);
@@ -219,7 +219,7 @@ TEST_F(SampleFilePageTest, TrimModeSendsRenderOperationAndResetsOnReentry) {
     page = wavex_ui::createSampleFilePage(1234, true);
     wavex_ui::UINavigator::instance().push(page);
     Advance(5);
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: All");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Use Trim");
 }
 TEST_F(SampleFilePageTest, LoopRenderClearsOtherPrintOptionsAndStillAllowsCancellation) {
     Name();
@@ -228,9 +228,9 @@ TEST_F(SampleFilePageTest, LoopRenderClearsOtherPrintOptionsAndStillAllowsCancel
     Press(5);  // print fades
     Press(2);  // trim
     Press(2);  // loop
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: Loop");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Use All");
     EXPECT_EQ(page->getSoftkeys()[1].label, "Render loop");
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Level: Keep");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Print gain");
     for (unsigned key: {3u, 4u, 5u})
         EXPECT_FALSE(page->getSoftkeys()[key].enabled);
     Press(1);
@@ -246,7 +246,7 @@ TEST_F(SampleFilePageTest, TrimAndGainModesSendCombinedRenderOperation) {
     Name();
     Press(2);
     Press(3);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Level: Gain");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Normalize");
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM_GAIN);
@@ -256,7 +256,7 @@ TEST_F(SampleFilePageTest, NormalizeModeUsesTwoPassRenderOperation) {
     Press(2);
     Press(3);
     Press(3);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Level: Norm");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Keep gain");
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM_NORMALIZE);

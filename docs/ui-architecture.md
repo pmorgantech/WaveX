@@ -148,8 +148,8 @@ releases its timers, listeners and widget pointers as any page does.
 - **System:** Projects is [Project files](#project-files); Diagnostics is one tab
   with its own page selector (`Page <` / `Page >` softkeys and the encoder; the
   header context line names the page showing); the rest are the settings below.
-- **Play:** Perform has a Pads/Keys toggle (SOFT1, labelled with the surface
-  showing); Arp is its own tab; Mixer holds the Scene snapshots.
+- **Play:** Perform has a Pads/Keys toggle (SOFT1, labelled with the destination
+  surface); Arp is its own tab; Mixer holds the Scene snapshots.
 
 ### EDIT key
 
@@ -230,7 +230,9 @@ TAB_NEXT EDIT).
 
 Sample -> Samples merges the Sample Manager (the resident Pool) and the card
 browser behind a Memory/Card toggle (SOFT1). The tab remembers its view across
-tab switches and mode changes.
+tab switches and mode changes. The key names the destination (Memory while
+viewing Card, Card while viewing Memory) on both normal and Shift rows; the
+header context names the current source before the child page's context.
 
 - **Memory:** resident samples, with unsaved recordings/rendered edits badged
   "unsaved". The primary **Play on keys** uses the selected sample to create a
@@ -482,6 +484,12 @@ leaving during a pending or failed listing keeps the prior confirmed state.
 `SoftkeyBar` always has six positions. Touch and mapped panel SOFT keys
 invoke the displayed action. Encoder events are handled by the active page;
 there is no implemented encoder-focus traversal of the softkey bar.
+Labels name the action or destination of a press, including toggles and
+multi-option cycles. A page/step-window cycle names the next window, wrapping
+at the end. Current values belong in page content or the header; `active`
+continues to describe current LED state independently of the action label.
+Save Sample As shows its selected range, gain, fade and direction options in
+the header, while its softkeys name the next option.
 A key's `SoftkeyRole` picks its card: neutral, primary (the accent fill, at
 most one per row) or destructive (error-coloured text). Empty slots are
 ghost outlines and disabled keys dimmed cards. Each look is a shared style
@@ -767,9 +775,10 @@ See [tag ownership and filtering bounds](features/track-and-patch-model.md#34-ta
 ### Sample maps (as built, 2026-10-06)
 
 Voice → **Map** opens the cursor Voice's current
-Pad Map or Key Map. The header exposes **Pads / Keys** and the normal softkey
-row exposes **Choose sample**, **From card**, Next, Actions and either
-**New drum kit** (Keys) or **Fill pads** (Pads). The Pads/Keys key in slot 1
+Pad Map or Key Map. Softkey 1 offers **Use Keys** or **Use Pads** for the
+other map type, and the normal softkey row exposes **Choose sample**,
+**From card**, Next, Actions and either **New drum kit** (Keys) or **Fill pads**
+(Pads). The map-type key in slot 1
 switches map type, with confirmation for a populated map. Eight of 32 stable
 keyboard slots appear per view; the encoder and Next walk destinations and
 cross pages without Shift. A populated pad or zone tap selects and auditions.
@@ -1009,15 +1018,15 @@ the Tracks that will switch Presets. The page is Preset → Banks, also opened f
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Page n/8 | Voices: Named / All |
+| 1 | Page n/8 (next page) | All Voices / Named Voices |
 | 2 | Open... (Bank file browser) | New... (name sheet) |
 | 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation); **Add Voices** with nothing selected and Voices: All | Clear all... (destructive; see below) |
+| 4 | **Add selected** (primary, no confirmation); **Add Voices** when importing all Voices with no Presets selected | Clear all... (destructive; see below) |
 | 5 | Replace... | Clear selection |
-| 6 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then WAVs: Off/On) |
+| 6 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then Include/Exclude WAVs) |
 
-Add selected and Replace bring the Voices the selected Presets name. **Voices: All**
-(Shift, key 1) also brings the Bank's other Voices (`BANK_IMPORT_ALL_VOICES`), and with
+Add selected and Replace bring the Voices the selected Presets name. **All Voices**
+(Shift, key 1) selects importing the Bank's other Voices (`BANK_IMPORT_ALL_VOICES`), and with
 nothing selected Add imports just the Voices. Without it the result line says how many
 Bank Voices no selected Preset used were not imported. Replace all always brings every
 Voice. **Save as Bank...** here writes the whole Pools (every Preset and every Voice,
@@ -1038,7 +1047,7 @@ Preset slot changes (`TrackBindingMessage.preset_slot`) with its current Preset
 and the incoming one (or "(none)" when the Bank has nothing in that slot), reading
 any Bank slot it needs first; Cancel (key 1) or Replace / Replace all (key 6).
 Tracks keep their Preset slot numbers. Save copy asks for the name, then shows a
-confirmation with WAVs: Off/On (key 4) and Save copy (key 6). Names are read one
+confirmation with Include/Exclude WAVs (key 4) and Save copy (key 6). Names are read one
 slot per request, at most every 50 ms with one outstanding: preview slots first,
 then unread cards on the page, then the focused card every 300 ms, which keeps
 status fresh. Readback older than 1.5 s disables actions; a changed Bank revision

@@ -354,14 +354,14 @@ TEST_F(PlayPageTest, ArpIsItsOwnViewAndTogglingKeepsPadsAndKeysPlayable) {
 // such key. Neither has a Back softkey (decision 18).
 TEST_F(PlayPageTest, PerformHasAPadsKeysToggleAndNeitherViewHasABackSoftkey) {
     auto keys = page->getSoftkeys();
-    EXPECT_EQ(keys[0].label, "Pads");
+    EXPECT_EQ(keys[0].label, "Keys");
     ASSERT_TRUE(keys[0].onPress);
     keys[0].onPress();
     Draw();
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Keys");
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Pads");
     page->getSoftkeys()[0].onPress();
     Draw();
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Pads");
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Keys");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
     wavex_ui::UINavigator::instance().pop();

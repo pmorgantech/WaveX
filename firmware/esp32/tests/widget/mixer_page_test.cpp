@@ -182,7 +182,7 @@ TEST_F(MixerPageTest, LayoutHasNineFadersAndControlsRequireFreshReadback) {
     Advance();
     // Tracks 1-8 / Tracks 9-16 paging now lives in the header, not a softkey.
     // The Track halves are softkey 1 (the header strip belongs to Play mode's tabs).
-    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 1-8");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 9-16");
     std::vector<lv_obj_t*> buttons;
     Collect(page_->root(), &lv_button_class, buttons);
     int ms_buttons = 0;
@@ -245,7 +245,7 @@ TEST_F(MixerPageTest, PagingPreservesTrackIdentityAndSoloDoesNotOverwriteMutes) 
     ASSERT_TRUE(Command("SELECT 16"));
     EXPECT_EQ(wavex_ui::getCurrentTrack(), 15);
     // Crossing halves via a console SELECT still keeps the half softkey in sync.
-    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 9-16");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 1-8");
     EXPECT_FALSE(Command("LEVEL 5400"));
     Advance();
     ASSERT_TRUE(Command("LEVEL 5400"));
@@ -340,10 +340,10 @@ TEST_F(MixerPageTest, HalfSoftkeyTogglesTheTracksShown) {
     ASSERT_TRUE(keys[0].enabled);
     keys[0].onPress();
     Advance(2);
-    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 9-16");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 1-8");
     page_->getSoftkeys()[0].onPress();
     Advance(2);
-    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 1-8");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 9-16");
 }
 
 // Scenes are Mixer snapshots (decision 20): Store / Recall / Slot -/+ / Clear on the Shift row.

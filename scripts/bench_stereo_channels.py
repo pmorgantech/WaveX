@@ -781,9 +781,9 @@ def main():
             e.page("NAME", "Loaded Song exit")
             e.softkey("Create")
             e.wait_state(songready=1, songlength=1, sk4="Play_here")
-            if e.state().get("sk5") == "Loop:_off":
-                e.softkey("Loop: off")
-            e.wait_state(sk5="Loop:_on")
+            if e.state().get("sk5") == "Loop_On":
+                e.softkey("Loop On")
+            e.wait_state(sk5="Loop_Off")
         send(d, 0x4B, "<H", sid)
         transport(True)
         e.open_mode("Sequence", "Steps")

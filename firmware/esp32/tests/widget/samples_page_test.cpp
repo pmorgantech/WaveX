@@ -124,26 +124,27 @@ TEST_F(SamplesPageTest, OpensOnTheMemoryViewWithTheToggleInSlotZero) {
     EXPECT_EQ(memory->enters, 1);
     EXPECT_EQ(card->enters, 0);  // the Card view is built when first shown
     const auto keys = page->getSoftkeys();
-    EXPECT_EQ(keys[0].label, "Memory");
+    EXPECT_EQ(keys[0].label, "Card");
     EXPECT_TRUE(keys[0].enabled);
     EXPECT_EQ(keys[1].label, "Memory view one");
-    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Memory");
+    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Card");
     EXPECT_EQ(page->getShiftedSoftkeys()[1].label, "Memory view shifted");
 }
 
-TEST_F(SamplesPageTest, TheToggleSwapsViewsAndNamesTheOneShowing) {
+TEST_F(SamplesPageTest, TheToggleNamesTheDestinationAndHeaderNamesTheCurrentSource) {
     page->getSoftkeys()[0].onPress();
     EXPECT_EQ(page->view(), UISamplesPage::View::Card);
     EXPECT_EQ(memory->exits, 1);
     EXPECT_EQ(card->enters, 1);
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Card");
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Memory");
     EXPECT_EQ(page->getSoftkeys()[1].label, "Card view one");
-    EXPECT_STREQ(page->contextLine(), "Card view");
+    EXPECT_STREQ(page->contextLine(), "Card | Card view");
     page->getShiftedSoftkeys()[0].onPress();
     EXPECT_EQ(page->view(), UISamplesPage::View::Memory);
     EXPECT_EQ(card->exits, 1);
     EXPECT_EQ(memory->enters, 2);
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Memory");
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Card");
+    EXPECT_STREQ(page->contextLine(), "Memory | Memory view");
 }
 
 // The tab remembers the view across being rebuilt (a tab switch, a mode change).
