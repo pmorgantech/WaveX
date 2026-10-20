@@ -386,6 +386,10 @@ accepted designs or permission to expand the current audio workload.
 - Complete softkey destination/action label legibility, touch/panel input and
   listening acceptance in [HV-050p](hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation).
 
+- The header's Voice chip wraps to two lines on the Sample pages when a Voice is
+  bound (`V1 Init Saw` beside the four-tab strip, seen 2026-10-20); the chip's
+  label should clip to one line. Cosmetic; fix with the next header change.
+
 ### Sampler and synth architecture references
 
 Evaluate the [ASR-10/E4/EOS notes](architecture-notes.md) during related work:
