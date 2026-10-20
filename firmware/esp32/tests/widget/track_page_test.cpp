@@ -351,3 +351,138 @@ TEST_F(TrackPageTest, NoBackSoftkeyOnEitherRow) {
     for (const auto& key: page_->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
 }
+
+// The Track picker (pick mode, UINavigator::openTrackPicker()): the same sixteen cards
+// and nothing else. A pick makes the Track current, pops, and tells the page underneath
+// as the panel's TRACK_PREV / TRACK_NEXT would; Cancel leaves the Track alone.
+namespace {
+class CountingRoot : public EmptyPage {
+   public:
+    void onTrackChanged() override { ++track_changes; }
+    int track_changes = 0;
+};
+class TrackPickerTest : public TrackPageTest {
+   protected:
+    void SetUp() override {
+        TrackPageTest::SetUp();  // the setup page; swap it for a counting root and the picker
+        auto& nav = wavex_ui::UINavigator::instance();
+        nav.pop();
+        root_ = std::make_shared<CountingRoot>();
+        nav.push(root_);
+        picker_ = std::make_shared<wavex_ui::UITrackPage>(true);
+        nav.push(picker_);
+        Advance(2);
+    }
+    void TearDown() override {
+        auto& nav = wavex_ui::UINavigator::instance();
+        while (nav.canPop())
+            nav.pop();
+    }
+    bool PickerCommand(const char* command) {
+        char out[256];
+        return picker_->consoleCommand(command, out, sizeof(out));
+    }
+    std::shared_ptr<CountingRoot> root_;
+    std::shared_ptr<wavex_ui::UITrackPage> picker_;
+};
+}  // namespace
+
+TEST_F(TrackPickerTest, ShowsOnlyTheSixteenCardsWithCancelAndUse) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    ASSERT_EQ(nav.active(), picker_);
+    EXPECT_STREQ(picker_->name(), "Choose Track");
+    std::vector<lv_obj_t*> labels;
+    Collect(picker_->root(), &lv_label_class, labels);
+    auto has = [&](const char* text) {
+        for (auto* label: labels)
+            if (std::strstr(lv_label_get_text(label), text))
+                return true;
+        return false;
+    };
+    EXPECT_FALSE(has("MIDI INPUT"));
+    EXPECT_FALSE(has("PROGRAM CHANGE"));
+    EXPECT_FALSE(has("PRESET"));
+    EXPECT_TRUE(has("Tap a Track"));
+    // Sixteen cards, each at least the 64 px touch minimum and taller than setup's
+    // (the detail row's room is theirs).
+    lv_obj_update_layout(picker_->root());
+    unsigned cards = 0;
+    for (uint32_t i = 0; i < 16; ++i) {
+        lv_area_t box;
+        lv_obj_get_coords(lv_obj_get_child(picker_->root(), static_cast<int32_t>(i)), &box);
+        EXPECT_GE(lv_area_get_height(&box), 120);
+        ++cards;
+    }
+    EXPECT_EQ(cards, 16u);
+    auto keys = picker_->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Cancel");
+    EXPECT_EQ(keys[5].label, "Use T1");
+    EXPECT_EQ(keys[5].role, wavex_ui::SoftkeyRole::Primary);
+    for (int i = 1; i < 5; ++i)
+        EXPECT_TRUE(keys[i].label.empty());
+    EXPECT_FALSE(picker_->canEdit());
+    char out[256];
+    size_t len = picker_->consoleState(out, sizeof(out), 0);
+    out[len] = '\0';
+    EXPECT_NE(std::strstr(out, "pick=1"), nullptr);
+    EXPECT_NE(std::strstr(out, "pickfocus=0"), nullptr);
+}
+
+TEST_F(TrackPickerTest, PickingACardMakesThatTrackCurrentAndReturnsToThePageBelow) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    ASSERT_TRUE(PickerCommand("SELECT 5"));  // a card tap, by the console
+    EXPECT_EQ(nav.active(), picker_);        // deferred past the card's own event
+    Advance(2);
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 4);
+    EXPECT_EQ(nav.active(), root_);
+    EXPECT_EQ(root_->track_changes, 1);
+    EXPECT_GE(binding_request_count[4], 1u);
+}
+
+TEST_F(TrackPickerTest, TheUseKeyPicksTheFocusedCard) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    auto keys = picker_->getSoftkeys();
+    ASSERT_TRUE(keys[5].enabled);
+    keys[5].onPress();
+    Advance(2);
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 0);
+    EXPECT_EQ(nav.active(), root_);
+    EXPECT_EQ(root_->track_changes, 1);  // the same Track again still redraws the page
+}
+
+TEST_F(TrackPickerTest, CancelLeavesTheTrackUnchanged) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    wavex_ui::setCurrentTrack(7);
+    picker_->getSoftkeys()[0].onPress();
+    Advance(2);
+    EXPECT_EQ(nav.active(), root_);
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 7);
+    EXPECT_EQ(root_->track_changes, 0);
+}
+
+TEST_F(TrackPickerTest, CardsNameWhatEachTrackHoldsAndTheCurrentTrackStaysMarked) {
+    std::strncpy(bindings[3].name, "Init Saw", sizeof(bindings[3].name) - 1);
+    bindings[3].state = TRACK_BINDING_PATCH;
+    Advance(40);
+    lv_obj_t* inst = lv_obj_get_child(lv_obj_get_child(picker_->root(), 3), 2);
+    ASSERT_NE(inst, nullptr);
+    EXPECT_STREQ(lv_label_get_text(inst), "Init Saw");
+    // The current Track (0) keeps its accent number and, on entry, the focus ring.
+    EXPECT_TRUE(lv_obj_has_state(lv_obj_get_child(picker_->root(), 0), LV_STATE_CHECKED));
+    EXPECT_FALSE(lv_obj_has_state(lv_obj_get_child(picker_->root(), 3), LV_STATE_CHECKED));
+}
+
+TEST_F(TrackPickerTest, TheEncoderWalksTheCardsAndSelectPicksTheFocusedOne) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    picker_->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
+    picker_->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
+    Advance(2);
+    EXPECT_EQ(picker_->getSoftkeys()[5].label, "Use T3");
+    EXPECT_TRUE(lv_obj_has_state(lv_obj_get_child(picker_->root(), 2), LV_STATE_CHECKED));
+    EXPECT_FALSE(lv_obj_has_state(lv_obj_get_child(picker_->root(), 0), LV_STATE_CHECKED));
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 0);  // focus is not a pick
+    picker_->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderClick, 0});
+    Advance(2);
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 2);
+    EXPECT_EQ(nav.active(), root_);
+}

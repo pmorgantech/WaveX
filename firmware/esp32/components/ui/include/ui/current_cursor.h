@@ -73,6 +73,12 @@ bool currentVoiceOnTrack(uint8_t track);
 /// Compact header text for the cursor chips: "T3", "P7 Warm Pad", "V12 Kick".
 /// An empty string for a none entry. Slots print 1-based, like the Pool pages.
 void formatTrackChip(char* out, unsigned cap, uint8_t track);
+/// A destination card's text for an action that will claim `track` (Load & Play, Play on
+/// keys): the Track and what it holds now, from the binding the Daisy pushed. "Track 3 -
+/// Init Saw", "Track 5 - empty", "Track 3 - loading", or "Track 3 - reading..." until the
+/// binding is known. Naming the occupant before the action is track-and-patch-model.md
+/// §1.3; the Replace confirmation on the action itself stays.
+void formatTrackTarget(char* out, unsigned cap, uint8_t track);
 void formatPresetChip(char* out, unsigned cap);
 void formatVoiceChip(char* out, unsigned cap);
 

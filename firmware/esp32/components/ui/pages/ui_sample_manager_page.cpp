@@ -3,6 +3,7 @@
 
 #include <esp_log.h>
 
+#include "../components/ui_controls.h"
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
@@ -57,6 +58,18 @@ constexpr int kCardGap = 8;
 constexpr int kCardW = (kGridW - kCardGap) / 2;
 constexpr int kDetailX = UI_MARGIN_X + kGridW + 16;
 constexpr int kDetailW = UI_SCREEN_WIDTH - UI_MARGIN_X - kDetailX;
+// Inside the detail pane (20 px padded): the status line (two wrapped lines of
+// UI_FONT_SMALL clear the card), the PLAY ON KEYS destination card, then the sample's
+// details.
+constexpr int kTargetCardY = 48;
+constexpr int kTargetCardH = 64;
+constexpr int kDetailTextY = kTargetCardY + kTargetCardH + 12;
+
+// The destination card's tap opens the Track picker. Deferred: push() exits this page
+// and deletes the card while LVGL is still dispatching the card's own event.
+void openTrackPickerAsync(void*) {
+    UINavigator::instance().openTrackPicker();
+}
 
 void format_frames(uint32_t frames, uint32_t rate, char* out, size_t n) {
     const uint32_t hz = rate ? rate : 48000;
@@ -105,18 +118,38 @@ void UISampleManagerPage::onEnter(lv_obj_t* parent) {
     lv_label_set_text(status_label_, "Samples resident in RAM");
     lv_obj_align(status_label_, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    // Whether the list is choosing a sample to edit or managing memory.
-    track_label_ = lv_label_create(detail);
-    lv_obj_set_style_text_font(track_label_, UI_FONT_MONO_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(track_label_, UI_COLOR_FG, LV_PART_MAIN);
-    lv_obj_align(track_label_, LV_ALIGN_TOP_LEFT, 0, 44);
+    if (select_only_) {
+        // The picker says what it is choosing for.
+        track_label_ = lv_label_create(detail);
+        lv_obj_set_style_text_font(track_label_, UI_FONT_MONO_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(track_label_, UI_COLOR_FG, LV_PART_MAIN);
+        lv_obj_align(track_label_, LV_ALIGN_TOP_LEFT, 0, kTargetCardY + 4);
+    } else {
+        // Play on keys claims the current Track: the card names it and what it holds, and
+        // a tap opens the Track picker (the Card view's LOAD & PLAY card does the same).
+        target_card_ = cardCreate(detail, 0, kTargetCardY, kDetailW - 40, kTargetCardH);
+        lv_obj_add_flag(target_card_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(
+            target_card_,
+            [](lv_event_t*) { lv_async_call(openTrackPickerAsync, nullptr); },
+            LV_EVENT_CLICKED,
+            nullptr);
+        capsLabelCreate(target_card_, "PLAY ON KEYS", UI_PADDING_MEDIUM, 8);
+        track_label_ = lv_label_create(target_card_);
+        lv_obj_set_style_text_font(track_label_, UI_FONT_MONO_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(track_label_, UI_COLOR_FG, LV_PART_MAIN);
+        lv_label_set_long_mode(track_label_, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(track_label_, kDetailW - 40 - 2 * UI_PADDING_MEDIUM);
+        lv_obj_set_pos(track_label_, UI_PADDING_MEDIUM, 34);
+    }
+    target_text_[0] = '\0';
 
     detail_label_ = lv_label_create(detail);
     lv_obj_set_style_text_font(detail_label_, UI_FONT_SMALL, LV_PART_MAIN);
     lv_obj_set_style_text_color(detail_label_, UI_COLOR_DIM, LV_PART_MAIN);
     lv_label_set_long_mode(detail_label_, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(detail_label_, kDetailW - 40);
-    lv_obj_align(detail_label_, LV_ALIGN_TOP_LEFT, 0, 88);
+    lv_obj_align(detail_label_, LV_ALIGN_TOP_LEFT, 0, select_only_ ? 88 : kDetailTextY);
     lv_label_set_text(detail_label_, "");
 
     // The list is a window on the Pool, asked for on entry and again when
@@ -158,7 +191,9 @@ void UISampleManagerPage::onExit() {
         status_label_ = nullptr;
         detail_label_ = nullptr;
         track_label_ = nullptr;
+        target_card_ = nullptr;
     }
+    target_text_[0] = '\0';
     for (auto& r: rows_) {
         r = Row{};
     }
@@ -172,6 +207,7 @@ void UISampleManagerPage::refreshTimerCb(lv_timer_t* timer) {
     }
     if (self->servicePlay())
         return;
+    self->refreshTrackLabel();  // the Track's binding readback landing; else a strcmp
     // The Pool changed under the window (a push landed, or a status proved a
     // record gone): ask for the window again, and for the memory it now uses.
     // A request the link could not take is asked again next tick, so a full
@@ -520,11 +556,23 @@ void UISampleManagerPage::refreshDetail() {
     lv_label_set_text(detail_label_, text);
 }
 
+// The destination under PLAY ON KEYS: the current Track and what it holds, so the
+// Replace prompt is never a surprise and the occupant is visible before the Track is
+// claimed (track-and-patch-model.md §1.3).
 void UISampleManagerPage::refreshTrackLabel() {
     if (!track_label_) {
         return;
     }
-    lv_label_set_text(track_label_, select_only_ ? "Choose a sample to edit" : "MEMORY");
+    if (select_only_) {
+        lv_label_set_text(track_label_, "Choose a sample to edit");
+        return;
+    }
+    char target[sizeof(target_text_)];
+    formatTrackTarget(target, sizeof(target), getCurrentTrack());
+    if (std::strcmp(target, target_text_) != 0) {
+        std::memcpy(target_text_, target, sizeof(target_text_));
+        lv_label_set_text(track_label_, target_text_);
+    }
 }
 
 void UISampleManagerPage::moveFocus(int delta) {
@@ -651,7 +699,8 @@ void UISampleManagerPage::playOnKeys() {
         if (play_intent_.phase == SamplePlayIntent::Phase::Confirm) {
             lv_label_set_text_fmt(
                 status_label_,
-                "Play on Track %u? Replaces %.48s; the previous sound stays in the Pool.",
+                "Play on Track %u? Replaces %.40s (it stays in the Pool). Tap the Track card "
+                "to choose another Track.",
                 binding.track + 1u,
                 binding.name[0] ? binding.name : "its sound");
             UINavigator::instance().refreshSoftkeys();
@@ -853,6 +902,16 @@ size_t UISampleManagerPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "focusunsaved", row && row->unsaved ? 1 : 0);
     len = AppendKvText(
         out, cap, len, "status", status_label_ ? lv_label_get_text(status_label_) : "");
+    // The PLAY ON KEYS destination: its text, and its centre for a TAP through the touch path.
+    len = AppendKvText(out, cap, len, "target", target_text_);
+    if (target_card_) {
+        lv_obj_update_layout(target_card_);
+        lv_area_t a;
+        lv_obj_get_coords(target_card_, &a);
+        char xy[24];
+        snprintf(xy, sizeof(xy), "%ld,%ld", long((a.x1 + a.x2) / 2), long((a.y1 + a.y2) / 2));
+        len = AppendKv(out, cap, len, "targetxy", xy);
+    }
     return len;
 }
 

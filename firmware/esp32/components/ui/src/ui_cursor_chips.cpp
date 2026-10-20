@@ -17,6 +17,7 @@ constexpr int kChipH = UI_HEADER_PILL_H - 6;
 constexpr int kPresetMaxW = 210;
 constexpr int kVoiceMaxW = 210;
 constexpr int kVoiceMinW = 70;
+constexpr int kTrackChipExtClick = 14;  // (64 - kChipH) / 2, rounded down
 
 void setHidden(lv_obj_t* obj, bool hidden) {
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) == hidden)
@@ -41,8 +42,15 @@ void CursorChips::create(lv_obj_t* header) {
         lv_obj_set_style_pad_hor(chips_[i], 9, 0);
         lv_obj_set_style_pad_ver(chips_[i], 4, 0);
         lv_obj_set_size(chips_[i], LV_SIZE_CONTENT, kChipH);
-        lv_obj_remove_flag(
-            chips_[i], static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+        lv_obj_remove_flag(chips_[i], LV_OBJ_FLAG_SCROLLABLE);
+        if (i == 0) {
+            // The Track chip is a touch route (it opens the Track picker): keep it
+            // clickable and grow its hit area towards the design's 64 px target, since
+            // the chip itself is drawn smaller than that.
+            lv_obj_set_ext_click_area(chips_[i], kTrackChipExtClick);
+        } else {
+            lv_obj_remove_flag(chips_[i], LV_OBJ_FLAG_CLICKABLE);
+        }
         lv_obj_add_flag(chips_[i], LV_OBJ_FLAG_HIDDEN);
         labels_[i] = lv_label_create(chips_[i]);
         lv_label_set_long_mode(labels_[i], LV_LABEL_LONG_DOT);

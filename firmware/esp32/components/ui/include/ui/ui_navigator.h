@@ -66,6 +66,20 @@ class UINavigator {
     bool goHome();
     /// Registers what goHome() builds: the main menu. Called once at start-up.
     void setHomeFactory(PageFactory factory);
+    /// Registers what openTrackPicker() pushes: the Track picker (Track setup's sixteen
+    /// cards in pick mode, createTrackPickerPage()). Called once at start-up.
+    void setTrackPickerFactory(PageFactory factory);
+    /**
+     * @brief Change the current Track by touch, from anywhere.
+     *
+     * Pushes the Track picker over the active page: the header's Track chip, the Samples
+     * tab's destination cards and the debug console reach it. The picker names what every
+     * Track holds, makes the tapped Track current (the cursor follows, as the panel's
+     * TRACK_PREV / TRACK_NEXT keys do) and pops; Cancel/BACK leave the Track unchanged.
+     * False, changing nothing, with no factory registered, with the picker already open
+     * or when the active page refuses to leave (canLeave()).
+     */
+    bool openTrackPicker();
     /// True while the main menu is the open page.
     bool isHome() const { return home_; }
     /**
@@ -152,6 +166,8 @@ class UINavigator {
     bool home_ = false;  // the main menu is open (mode_ is None then, and before the first page)
     PageFactory factories_[static_cast<size_t>(UiMode::Count)]{};
     uint8_t mode_tab_[static_cast<size_t>(UiMode::Count)]{};
+    PageFactory track_picker_factory_;
+    std::weak_ptr<UIPage> track_picker_;  // the pushed picker, so a second tap is a no-op
 
     lv_obj_t* screen_ = nullptr;
     lv_obj_t* header_ = nullptr;
@@ -193,6 +209,7 @@ class UINavigator {
     void buildHomeChip();
     void refreshHomeChip();
     static void homeChipEventCb(lv_event_t* e);
+    static void trackChipEventCb(lv_event_t* e);
     void setHeaderFor(UIPage* page);
     // Places the pill, the tab strip and the context line against each
     // other. Runs only when one of them changed.

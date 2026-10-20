@@ -198,6 +198,20 @@ void formatTrackChip(char* out, unsigned cap, uint8_t track) {
         std::snprintf(out, cap, "T%u", trackDisplayNumber(track));
 }
 
+void formatTrackTarget(char* out, unsigned cap, uint8_t track) {
+    using namespace WaveX::Protocol;
+    if (!out || !cap)
+        return;
+    TrackBindingMessage binding{};
+    const bool known = inter_mcu_get_track_binding(track, &binding);
+    const char* holds = !known                                   ? "reading..."
+                        : binding.state == TRACK_BINDING_EMPTY   ? "empty"
+                        : binding.state == TRACK_BINDING_LOADING ? "loading"
+                        : binding.name[0]                        ? binding.name
+                                                                 : "unnamed";
+    std::snprintf(out, cap, "Track %u - %.24s", trackDisplayNumber(track), holds);
+}
+
 void formatPresetChip(char* out, unsigned cap) {
     formatChip(out, cap, 'P', getCurrentPreset());
 }

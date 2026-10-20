@@ -108,6 +108,9 @@ void UINavigator::ensureScreen() {
 
         header_tabs_.create(header_, headerLayoutCb, this);
         cursor_chips_.create(header_);
+        // Touch on the Track chip = the Track picker, like touch on Back and Home below.
+        if (auto* chip = cursor_chips_.trackChip())
+            lv_obj_add_event_cb(chip, trackChipEventCb, LV_EVENT_CLICKED, this);
 
         // Output meters and engine CPU live in the header so they are visible
         // from every page, not just diagnostics.
@@ -515,6 +518,25 @@ void UINavigator::setHomeFactory(PageFactory factory) {
     factories_[static_cast<size_t>(UiMode::None)] = std::move(factory);
 }
 
+void UINavigator::setTrackPickerFactory(PageFactory factory) {
+    track_picker_factory_ = std::move(factory);
+}
+
+bool UINavigator::openTrackPicker() {
+    if (!track_picker_factory_)
+        return false;
+    if (auto open = track_picker_.lock(); open && open == active_)
+        return false;  // already showing: a second tap on the chip is a no-op
+    if (active_ && !active_->canLeave())
+        return false;
+    auto page = track_picker_factory_();
+    if (!page)
+        return false;
+    track_picker_ = page;
+    push(page);
+    return active_ == page;
+}
+
 bool UINavigator::goHome() {
     if (!factories_[static_cast<size_t>(UiMode::None)]) {
         ESP_LOGW(TAG, "No home page registered");
@@ -740,6 +762,15 @@ void UINavigator::refreshHomeChip() {
     drawn_home_ = flags;
     lv_obj_set_style_text_color(home_label_, flags ? UI_COLOR_FG : UI_COLOR_DIMMER, LV_PART_MAIN);
     lv_obj_set_style_opa(home_chip_, flags ? LV_OPA_COVER : LV_OPA_60, LV_PART_MAIN);
+}
+
+void UINavigator::trackChipEventCb(lv_event_t* e) {
+    // The chip lives in the header, which push() leaves alone, so the picker can open
+    // from inside the chip's own event (Back and Home do the same).
+    auto* self = static_cast<UINavigator*>(lv_event_get_user_data(e));
+    if (self) {
+        self->openTrackPicker();
+    }
 }
 
 void UINavigator::homeChipEventCb(lv_event_t* e) {

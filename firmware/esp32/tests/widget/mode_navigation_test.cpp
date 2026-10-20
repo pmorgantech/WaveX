@@ -558,3 +558,39 @@ TEST_F(ModeNavigationTest, TheHostAddsNoBackSoftkey) {
     for (const auto& key: nav.active()->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
 }
+
+// The Track chip is the touch route to the Track picker: a tap pushes what the
+// registered factory builds, a second tap while it shows does nothing, BACK pops it,
+// and a page that cannot be left refuses it like any push.
+TEST_F(ModeNavigationTest, TrackChipOpensTheTrackPickerByTouchOnce) {
+    auto& nav = UINavigator::instance();
+    int built_pickers = 0;
+    nav.setTrackPickerFactory([&built_pickers] {
+        ++built_pickers;
+        return std::make_shared<Tab>("Choose Track");
+    });
+    nav.serviceNotices();  // reads the cursor into the chips and places them
+    Draw();
+    auto* chip = nav.cursorChips().trackChip();
+    ASSERT_NE(chip, nullptr);
+    ASSERT_TRUE(nav.cursorChips().visible(0));
+    EXPECT_TRUE(lv_obj_has_flag(chip, LV_OBJ_FLAG_CLICKABLE));
+    TouchChip(chip);
+    EXPECT_EQ(nav.depth(), 2u);
+    EXPECT_STREQ(nav.active()->name(), "Choose Track");
+    EXPECT_EQ(built_pickers, 1);
+    TouchChip(chip);  // already showing: nothing
+    EXPECT_EQ(nav.depth(), 2u);
+    EXPECT_EQ(built_pickers, 1);
+    EXPECT_TRUE(nav.back());
+    EXPECT_EQ(nav.depth(), 1u);
+    Live()->locked = true;
+    EXPECT_FALSE(nav.openTrackPicker());
+    EXPECT_EQ(nav.depth(), 1u);
+    Live()->locked = false;
+    EXPECT_TRUE(nav.openTrackPicker());
+    EXPECT_EQ(nav.depth(), 2u);
+    EXPECT_TRUE(nav.back());
+    nav.setTrackPickerFactory(nullptr);
+    EXPECT_FALSE(nav.openTrackPicker());
+}

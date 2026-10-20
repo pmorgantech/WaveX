@@ -91,6 +91,12 @@ bool isVoiceFile(const char* name) {
     return WaveX::Protocol::IsVoiceFileName(name);
 }
 
+// The destination card's tap opens the Track picker. Deferred: push() exits this page
+// and deletes the card while LVGL is still dispatching the card's own event.
+void openTrackPickerAsync(void*) {
+    UINavigator::instance().openTrackPicker();
+}
+
 // A listed file already in sample RAM gets the dot (Card view of Sample -> Samples).
 bool fileIsResident(const wavex_file_entry_t* entry, void*) {
     if (!entry || entry->is_directory || !entry->path[0])
@@ -302,6 +308,18 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_obj_set_style_text_color(play_target_label_, UI_COLOR_FG, LV_PART_MAIN);
         lv_obj_set_pos(play_target_label_, 16, kLoadRowY + UI_PADDING_LARGE * 2);
         lv_obj_set_width(play_target_label_, kDetailW - 32);
+        if (!picked_) {
+            // Load & Play claims the current Track, so the card is the touch route to
+            // changing it: the Track picker, as the header's Track chip opens it.
+            play_target_card_ = destination;
+            lv_obj_add_flag(destination, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(
+                destination,
+                [](lv_event_t*) { lv_async_call(openTrackPickerAsync, nullptr); },
+                LV_EVENT_CLICKED,
+                nullptr);
+        }
+        play_target_[0] = '\0';
         onTrackChanged();
     }
 
@@ -370,6 +388,8 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
 void UISampleBrowser::onExit() {
     play_intent_.Reset();
     play_target_label_ = nullptr;
+    play_target_card_ = nullptr;
+    play_target_[0] = '\0';
     tag_filter_label_ = nullptr;
     // NOTE: onExit is called from UINavigator::push/pop which already holds LVGL lock
     // No need to acquire lock here
@@ -1822,15 +1842,25 @@ void UISampleBrowser::onTrackChanged() {
             lv_label_set_text(play_target_label_, pick_destination_.c_str());
         return;
     }
-    if (play_target_label_) {
-        lv_label_set_text_fmt(
-            play_target_label_,
-            "Track %u - play on keys\nNo mapping needed.\nLoad alone keeps it in memory.",
-            getCurrentTrack() + 1u);
-    }
+    refreshPlayTarget();
     if (play_intent_.Active())
         cancelPlay("Track changed. A loaded sample stays in memory.");
     inter_mcu_request_track_binding(getCurrentTrack());
+}
+
+// Names the Track and what it holds under LOAD & PLAY, so the Replace prompt is never
+// a surprise and the occupant is visible before the Track is claimed (§1.3).
+void UISampleBrowser::refreshPlayTarget() {
+    if (!play_target_label_ || picked_ || voices_)
+        return;
+    char target[sizeof(play_target_)];
+    formatTrackTarget(target, sizeof(target), getCurrentTrack());
+    if (!std::strcmp(target, play_target_))
+        return;
+    std::memcpy(play_target_, target, sizeof(play_target_));
+    lv_label_set_text_fmt(play_target_label_,
+                          "%s\nTap to choose another Track.\nLoad alone keeps it in memory.",
+                          play_target_);
 }
 
 void UISampleBrowser::pickSample() {
@@ -1877,7 +1907,8 @@ void UISampleBrowser::loadAndPlay() {
             std::snprintf(
                 prompt,
                 sizeof(prompt),
-                "Play %.64s on Track %u? Replaces %.48s; the previous sound stays in the Pool.",
+                "Play %.64s on Track %u? Replaces %.40s (it stays in the Pool). Tap the Track "
+                "card to choose another Track.",
                 entry->name,
                 binding.track + 1u,
                 binding.name[0] ? binding.name : "its sample");
@@ -1902,6 +1933,7 @@ bool UISampleBrowser::servicePlay() {
         play_polled_ = now;
         inter_mcu_request_track_binding(getCurrentTrack());
     }
+    refreshPlayTarget();  // a readback landing changes the card; otherwise a strcmp
     if (!play_intent_.Active())
         return false;
     if (!inter_mcu_backend_link_alive() || inter_mcu_sample_session().epoch != play_intent_.epoch ||
@@ -2099,6 +2131,16 @@ size_t UISampleBrowser::consoleState(char* out, size_t cap, size_t len) {
         "entries",
         file_browser_ ? static_cast<long>(wavex_file_browser_get_entry_count(file_browser_)) : 0);
     len = AppendKvInt(out, cap, len, "playing", is_playing_ ? 1 : 0);
+    // The LOAD & PLAY destination: its text, and its centre for a TAP through the touch path.
+    len = AppendKvText(out, cap, len, "target", play_target_);
+    if (play_target_card_) {
+        lv_obj_update_layout(play_target_card_);
+        lv_area_t a;
+        lv_obj_get_coords(play_target_card_, &a);
+        char xy[24];
+        std::snprintf(xy, sizeof(xy), "%ld,%ld", long((a.x1 + a.x2) / 2), long((a.y1 + a.y2) / 2));
+        len = AppendKv(out, cap, len, "targetxy", xy);
+    }
     len = AppendKvInt(out, cap, len, "lastid", persistent_state_.last_load_sample_id);
     len = AppendKvInt(out, cap, len, "importresult", persistent_state_.last_load_result_request_id);
     return len;

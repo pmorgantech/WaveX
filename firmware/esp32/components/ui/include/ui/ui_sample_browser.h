@@ -350,7 +350,12 @@ class UISampleBrowser : public UIPage {
     void openSelectedFolder();
     void loadSelected();
     void auditionSelected();
+    /// LOAD & PLAY destination card: the current Track and what it holds (formatTrackTarget);
+    /// a tap opens the Track picker. The text is rewritten only when the readback changes.
+    lv_obj_t* play_target_card_ = nullptr;
     lv_obj_t* play_target_label_ = nullptr;
+    char play_target_[48] = {};
+    void refreshPlayTarget();
     SamplePlayIntent play_intent_;
     wavex_file_entry_t play_entry_{};
     uint32_t play_started_ = 0, play_polled_ = 0;

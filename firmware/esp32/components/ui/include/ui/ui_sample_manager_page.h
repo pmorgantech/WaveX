@@ -28,8 +28,9 @@ namespace wavex_ui {
  * 24-bit files.
  *
  * Tracks no longer bind a bare sample (a Track binds a Preset, decision 12), so the
- * Track strip and Assign this page once had are gone. `select_only` is the picker the
- * Sample editor's Select opens.
+ * Track strip and Assign this page once had are gone; Play on keys still claims the
+ * current Track, so a destination card names it and opens the Track picker.
+ * `select_only` is the picker the Sample editor's Select opens.
  */
 class UISampleManagerPage : public UIPage {
    public:
@@ -73,7 +74,12 @@ class UISampleManagerPage : public UIPage {
     lv_obj_t* list_ = nullptr;
     lv_obj_t* status_label_ = nullptr;
     lv_obj_t* detail_label_ = nullptr;
-    lv_obj_t* track_label_ = nullptr;  ///< "MEMORY", or the picker's prompt
+    /// The picker's prompt (select_only), else the PLAY ON KEYS destination: the current
+    /// Track and what it holds (formatTrackTarget) on a card whose tap opens the Track
+    /// picker, like the Card view's LOAD & PLAY card. Rewritten only when the readback changes.
+    lv_obj_t* track_label_ = nullptr;
+    lv_obj_t* target_card_ = nullptr;
+    char target_text_[48] = {};
     /// The tick only asks and only redraws when these have moved: a Pool
     /// change re-requests the window, an arrival rebuilds from the caches.
     uint32_t pool_revision_seen_ = 0;

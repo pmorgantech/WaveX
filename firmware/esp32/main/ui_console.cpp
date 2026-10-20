@@ -681,9 +681,14 @@ void serve_state(int32_t seq) {
                    len,
                    "mode",
                    nav.isHome() ? "Home" : wavex_ui::modeName(nav.activeMode()));
-    // The header's Home and Back icons: centres a host can TAP through the real touch path.
+    // The header's Home and Back icons and the Track chip (the Track picker's touch route):
+    // centres a host can TAP through the real touch path. The chip is reported only while
+    // the header shows it.
+    const auto& chips = nav.cursorChips();
     for (const auto& icon: {std::pair<const char*, lv_obj_t*>{"homexy", nav.homeChip()},
-                            std::pair<const char*, lv_obj_t*>{"backxy", nav.backChip()}}) {
+                            std::pair<const char*, lv_obj_t*>{"backxy", nav.backChip()},
+                            std::pair<const char*, lv_obj_t*>{
+                                "trackxy", chips.visible(0) ? chips.trackChip() : nullptr}}) {
         if (!icon.second)
             continue;
         lv_obj_update_layout(icon.second);

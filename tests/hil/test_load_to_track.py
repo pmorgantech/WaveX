@@ -350,3 +350,90 @@ def test_failed_import_preserves_tracks(esp32, daisy, request):
     assert "resident-playable_WAV" in state["status"], state
     assert daisy.tracks() == before
     esp32.tap(20, 400)  # dismiss terminal failure on the scrim
+
+
+def _xy(value):
+    """A STATE `<x>,<y>` centre, for TAP."""
+    x, y = value.split(",")
+    return int(x), int(y)
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_track_chip_picker_retargets_load_and_play(
+    esp32, daisy, sample_path, sample_path2
+):
+    """The header's Track chip opens the Track picker over the Card view; the
+    LOAD & PLAY card names the Track and what it holds, and Load & Play then
+    lands on the picked empty Track instead of the occupied one."""
+    occupied = _free_track(daisy)
+    free = _free_track(daisy, avoid=(occupied,))
+    esp32.track(occupied)
+    _open_browser(esp32, sample_path)
+    first = int(_load_and_wait(esp32)["lastid"])
+    daisy.bind_track(occupied, first)
+    state = esp32.wait_state(
+        tstate="sample",
+        tid=first,
+        target=lambda t: t.startswith(f"Track_{occupied + 1}_-_")
+        and not t.endswith("_-_empty"),
+    )
+    before, routing = daisy.tracks(), daisy.routing()
+    esp32.tap(*_xy(state["trackxy"]))
+    esp32.wait_state(page="Choose_Track", pick="1", sk0="Cancel")
+    esp32.page("SELECT", free + 1)
+    esp32.wait_state(
+        mode="Sample",
+        tab="Samples",
+        samples="Card",
+        track=free,
+        target=f"Track_{free + 1}_-_empty",
+    )
+    esp32.select_file(_split(sample_path2)[1])
+    esp32.softkey("Load & Play")
+    state = esp32.wait_state(
+        timeout=25, mode="Play", tab="Perform", view="Keys", tstate="sample"
+    )
+    second = int(state["tid"])
+    assert second != first
+    before[free] = f"sample:{second}"
+    assert daisy.tracks() == before
+    assert daisy.routing() == routing
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_memory_destination_card_opens_the_picker_and_cancel_keeps_the_track(
+    esp32, daisy, sample_path
+):
+    """The Memory view's PLAY ON KEYS card opens the same picker by touch:
+    Cancel keeps the Track, a pick moves it, and Play on keys follows."""
+    track = _free_track(daisy)
+    other = _free_track(daisy, avoid=(track,))
+    esp32.track(track)
+    _open_browser(esp32, sample_path)
+    sample_id = int(_load_and_wait(esp32)["lastid"])
+    before, routing = daisy.tracks(), daisy.routing()
+    _focus_sample(esp32, sample_id)
+    state = esp32.wait_state(target=f"Track_{track + 1}_-_empty")
+    esp32.tap(*_xy(state["targetxy"]))
+    esp32.wait_state(page="Choose_Track", pick="1")
+    esp32.softkey("Cancel")
+    state = esp32.wait_state(samples="Memory", track=track)
+    esp32.tap(*_xy(state["targetxy"]))
+    esp32.wait_state(page="Choose_Track", pick="1")
+    esp32.page("SELECT", other + 1)
+    esp32.wait_state(
+        samples="Memory",
+        track=other,
+        target=f"Track_{other + 1}_-_empty",
+    )
+    _focus_sample(esp32, sample_id)
+    esp32.softkey("Play on keys")
+    state = esp32.wait_state(
+        timeout=25, mode="Play", tab="Perform", view="Keys", tstate="sample"
+    )
+    assert int(state["tid"]) == sample_id
+    before[other] = f"sample:{sample_id}"
+    assert daisy.tracks() == before
+    assert daisy.routing() == routing

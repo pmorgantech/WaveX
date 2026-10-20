@@ -386,6 +386,31 @@ accepted designs or permission to expand the current audio workload.
 - Complete softkey destination/action label legibility, touch/panel input and
   listening acceptance in [HV-050p](hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation).
 
+### UI consistency pass — proposed (2026-10-20)
+
+Found while adding the Track picker. None is decided; each needs its convention
+chosen before the mechanical sweep, because the HIL suite matches softkey labels
+by text.
+
+- Step-pair labels use several idioms for one action: `Prev Track` / `Next Track`
+  (Presets, Voices), `Track +` with no `Track -` (Pad Map), `Tracks -` / `+`
+  (Steps), `< Param` / `Param >`, `Previous` / `Next`, `Up` / `Down`,
+  `Previous 20` / `Next 20`, `Tag <` / `Tag >`, `Pad -` / `+`. Proposal: `-` / `+`
+  for a value, `<` / `>` for a field, `Previous` / `Next` for a list item.
+- Cancel sits in slot 0 on pickers and sheets but in slot 4 (Card view's Replace
+  confirm, Pot calibration), slot 5 (Memory view's Replace confirm, USB import)
+  and slot 1 (Steps' Clear row, Storage's Format). The Samples tab reserves slot 0
+  for Memory/Card; its two confirm rows should at least agree with each other.
+- A trailing `...` marks a further step on the Presets, Voices and Banks keys
+  (`Rename...`, `Open...`, `Save as Bank...`) but not on Song, Pad Map or Pattern
+  slots (`Rename`), Sample Edit (`Save As`) or Project files (`Save as...`).
+- The Card view spends two of its five page slots on `Up` / `Down`, which the
+  encoder already does; the Memory view keeps them on Shift.
+- Record's Shift `To pad` / `To keys` claim the cursor Voice and Track without
+  naming either; give them the destination card the Samples views now have.
+- Pad Map's `Track +` is the last page-local Track control; with the Track picker
+  and TRACK_PREV / TRACK_NEXT it can go.
+
 ### Sampler and synth architecture references
 
 Evaluate the [ASR-10/E4/EOS notes](architecture-notes.md) during related work:

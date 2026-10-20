@@ -84,7 +84,7 @@ Stages 7d and 7e in the [Voice/Preset roadmap](voice-preset-roadmap.md).
 | SHIFT | Latched modifier; selects the shifted softkey row. |
 | SOFT1-6 | The displayed softkey. |
 | NAV_A_PUSH | Select. On the EDIT lists it does what EDIT does where Select had no other meaning. |
-| TRACK_PREV / TRACK_NEXT | Change the current Track. |
+| TRACK_PREV / TRACK_NEXT | Change the current Track. The header's Track chip is the touch route: it opens the [Track picker](#track-picker). |
 | PLAY_STOP | Global transport (below). |
 | REC | Global sequencer record (below). |
 
@@ -207,6 +207,25 @@ title is the mode name, or Home on the main menu.
   The meters and CPU readout positions derive from `UI_HOME_CHIP_X`.
 - **Cursor chips:** Track, Preset and Voice ([Global cursor](#global-cursor-and-header-chips-voicepreset-stage-7a)).
   The tab strip is placed before the chips and yields to the minimum width above.
+  Touch on the Track chip opens the [Track picker](#track-picker); the Preset and
+  Voice chips are read-only.
+
+### Track picker
+
+`UINavigator::openTrackPicker()` pushes Track setup's sixteen cards in pick mode
+(`createTrackPickerPage()`, page name "Choose Track") over the active page. Each
+card names what the Track holds. One tap on a card, Select on the encoder focus or
+the primary **Use Tn** key makes that Track current (the cursor follows, exactly as
+TRACK_PREV / TRACK_NEXT) and returns to the page underneath, which gets
+`onTrackChanged()` as it would from the panel keys. Cancel and BACK leave the Track
+unchanged. The picker loads, binds and replaces nothing: the action on the page
+underneath still confirms an occupied Track
+([track-and-patch-model.md §1.3](features/track-and-patch-model.md#13-nothing-claims-a-track-without-asking-rule-2026-09-03)).
+Routes: the header's Track chip from every page, and the destination cards on
+[Sample -> Samples](#samples-tab). A page that cannot be left (`canLeave()`)
+refuses it, and a second tap while it shows does nothing. The console STATE carries
+`trackxy=` (the chip's centre, while the header shows it), `pick=1` and `pickfocus=`
+on the picker, and the picker's `PAGE SELECT n` picks Track n.
 
 ### Global keys
 
@@ -236,7 +255,9 @@ header context names the current source before the child page's context.
 
 - **Memory:** resident samples, with unsaved recordings/rendered edits badged
   "unsaved". The primary **Play on keys** uses the selected sample to create a
-  full-keyboard Voice and Preset on the current Track, rooted at C4. An occupied
+  full-keyboard Voice and Preset on the current Track, rooted at C4. A **PLAY ON
+  KEYS** card in the detail pane names that Track and what it holds (`Track 3 -
+  Init Saw`); tapping it opens the [Track picker](#track-picker). An occupied
   Track offers **Replace Tn** / **Cancel** first; the previous sound remains in
   the Pool. Confirmed Track readback opens Play -> Perform in Keys view.
   **To Voice** opens the cursor Voice's map with the sample ready to assign;
@@ -253,7 +274,9 @@ header context names the current source before the child page's context.
   operation creates a keyboard Voice and Preset with a full-range zone rooted
   at C4 and binds the Track. Confirmed Track readback opens Play -> Perform in
   Keys view. No manual mapping is needed. Other softkeys: Audition, **Load**
-  (memory-only import), Up, Down. The destination card names the current Track.
+  (memory-only import), Up, Down. The **LOAD & PLAY** destination card names the
+  current Track and what it holds (`Track 3 - Init Saw`), so a Replace prompt is
+  never a surprise; tapping it opens the [Track picker](#track-picker).
   A Track/session change cancels the pending intent; an unconfirmed bind is not
   retried automatically. Navigation waits while the load/bind is in flight.
 - Voice-file (.wxv, SFZ) import and the Track-targeting Voice browser are not

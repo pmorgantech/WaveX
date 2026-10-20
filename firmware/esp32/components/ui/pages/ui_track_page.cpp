@@ -46,8 +46,10 @@ void UITrackPage::onEnter(lv_obj_t* parent) {
     const int grid_x = UI_PAGE_PAD;
     const int grid_y = UI_PAGE_PAD;
     const int grid_w = UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD;
-    const int grid_h = UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_GUTTER_WIDE - kDetailRowHeight -
-                       UI_GUTTER - UI_HINT_HEIGHT;
+    // The picker has no detail row: its cards take the whole area above the hint.
+    const int grid_h = pick_ ? UI_CONTENT_HEIGHT - 2 * UI_PAGE_PAD - UI_GUTTER - UI_HINT_HEIGHT
+                             : UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_GUTTER_WIDE - kDetailRowHeight -
+                                   UI_GUTTER - UI_HINT_HEIGHT;
     const int cell_w = (grid_w - 3 * UI_GUTTER) / 4;
     const int cell_h = (grid_h - 3 * UI_GUTTER) / 4;
 
@@ -97,6 +99,17 @@ void UITrackPage::onEnter(lv_obj_t* parent) {
         lv_obj_set_width(c.info, name_w);
         lv_obj_set_pos(c.info, name_x, UI_PADDING_MEDIUM + 24);
         lv_label_set_text(c.info, "");
+    }
+
+    if (pick_) {
+        hint_ = hintCreate(root_);
+        focus_ = getCurrentTrack() < 16 ? getCurrentTrack() : 0;
+        picked_ = 0xFF;
+        binding_poll_ = 0;
+        meter_sub_at_ = lv_tick_get() - 1000;
+        timer_ = lv_timer_create(tick, 100, this);
+        onTrackChanged();
+        return;
     }
 
     const int row_y = grid_y + grid_h + UI_GUTTER_WIDE;
@@ -171,6 +184,8 @@ void UITrackPage::onExit() {
     if (timer_)
         lv_timer_delete(timer_);
     timer_ = nullptr;
+    lv_async_call_cancel(pickAsync, this);  // a tap queued its finish; the page is going
+    picked_ = 0xFF;
     if (root_)
         lv_obj_delete(root_);
     root_ = hint_ = midi_card_ = midi_caps_ = midi_badge_ = nullptr;
@@ -192,7 +207,7 @@ void UITrackPage::onTrackChanged() {
     render();
 }
 void UITrackPage::read() {
-    if (!alive_)
+    if (!alive_ || pick_)  // the picker shows bindings only; Track settings are the setup page's
         return;
     TrackStateRequest r{nextId(), getCurrentTrack()};
     read_at_ = lv_tick_get();
@@ -234,6 +249,10 @@ void UITrackPage::service() {
 void UITrackPage::select(uint8_t track) {
     if (track >= 16)
         return;
+    if (pick_) {
+        pick(track);
+        return;
+    }
     if (track == getCurrentTrack())
         followCurrentTrack();  // selecting the same Track again re-points the cursor at it
     setCurrentTrack(track);
@@ -297,11 +316,14 @@ void UITrackPage::render() {
     const auto& s = model_.State();
     for (uint8_t i = 0; i < cells_.size(); ++i) {
         auto& c = cells_[i];
-        const bool selected = i == getCurrentTrack();
+        const bool current = i == getCurrentTrack();
+        // The picker's focus ring follows the encoder; the current Track keeps its
+        // accent number so what Cancel would leave stays visible.
+        const bool selected = pick_ ? i == focus_ : current;
 
         std::snprintf(text, sizeof(text), "%02u", trackDisplayNumber(i));
         labelSet(c.number, text);
-        const auto number_color = selected ? UI_COLOR_ACCENT : UI_COLOR_DIM;
+        const auto number_color = current ? UI_COLOR_ACCENT : UI_COLOR_DIM;
         if (!lv_color_eq(lv_obj_get_style_text_color(c.number, LV_PART_MAIN), number_color))
             lv_obj_set_style_text_color(c.number, number_color, 0);
         cardSetFocus(c.card, selected);
@@ -327,6 +349,13 @@ void UITrackPage::render() {
         const int peak = have_meters ? meters.peak[i] : 0;
         if (lv_bar_get_value(c.meter) != peak)
             lv_bar_set_value(c.meter, peak, LV_ANIM_OFF);
+    }
+
+    if (pick_) {
+        labelSet(hint_,
+                 !alive_ ? "Audio engine disconnected"
+                         : "Tap a Track to make it current. Nothing is loaded or replaced here.");
+        return;
     }
 
     if (!model_.Valid())
@@ -380,6 +409,15 @@ void UITrackPage::render() {
 }
 std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> k{};
+    if (pick_) {
+        // A picker's row: Cancel, and the one action named with its destination.
+        k[0] = {"Cancel", [] { UINavigator::instance().pop(); }};
+        char label[16];
+        std::snprintf(label, sizeof(label), "Use T%u", trackDisplayNumber(focus_));
+        k[5] = Softkey{
+            label, [this] { pick(focus_); }, picked_ == 0xFF, "", false, SoftkeyRole::Primary};
+        return k;
+    }
     // A Track plays a Preset (Voice/Preset roadmap Stage 6b): Assign opens Preset
     // selection, which names what the Track plays now and asks before replacing it.
     k[1] = Softkey{"Assign",
@@ -400,6 +438,16 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     return k;
 }
 void UITrackPage::onInput(const InputEvent& e) {
+    if (pick_) {
+        // The encoder walks the cards; Select takes the focused one.
+        if (e.steps()) {
+            focus_ = static_cast<uint8_t>(((static_cast<int>(focus_) + e.steps()) % 16 + 16) % 16);
+            render();
+            UINavigator::instance().refreshSoftkeys();
+        } else if (e.isSelect())
+            pick(focus_);
+        return;
+    }
     if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft)
         adjust(e.steps());
     else if (e.type == InputType::EncoderClick || e.type == InputType::ButtonPress)
@@ -407,6 +455,9 @@ void UITrackPage::onInput(const InputEvent& e) {
 }
 size_t UITrackPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
+    len = AppendKvInt(out, cap, len, "pick", pick_ ? 1 : 0);
+    if (pick_)
+        len = AppendKvInt(out, cap, len, "pickfocus", focus_);
     len = AppendKvInt(out, cap, len, "trackready", alive_ && model_.Ready());
     // All sixteen Tracks are always on screen now (no more first_ paging
     // window); the key is kept for the HIL suite and always reads 1.
@@ -435,7 +486,43 @@ bool UITrackPage::consoleCommand(const char* args, char* reply, size_t cap) {
 void UITrackPage::tick(lv_timer_t* t) {
     static_cast<UITrackPage*>(lv_timer_get_user_data(t))->service();
 }
+// Pick mode. A card tap arrives from the card's own event and pop() deletes that
+// card, so the finish is deferred to after LVGL has dispatched it, the way the main
+// menu defers its card activation; the softkey and Select routes share it.
+void UITrackPage::pick(uint8_t track) {
+    if (!pick_ || track >= 16 || picked_ != 0xFF)
+        return;
+    picked_ = track;
+    focus_ = track;
+    render();
+    UINavigator::instance().refreshSoftkeys();
+    lv_async_call(pickAsync, this);
+}
+void UITrackPage::pickAsync(void* self) {
+    static_cast<UITrackPage*>(self)->finishPick();
+}
+void UITrackPage::finishPick() {
+    const uint8_t track = picked_;
+    picked_ = 0xFF;
+    if (track >= 16)
+        return;
+    auto& nav = UINavigator::instance();
+    auto keep = nav.active();  // this page, kept alive past the pop below
+    if (track == getCurrentTrack())
+        followCurrentTrack();  // choosing the current Track again re-points the cursor at it
+    setCurrentTrack(track);
+    inter_mcu_request_track_binding(track);
+    nav.pop();
+    // What the InputDispatcher does after TRACK_PREV / TRACK_NEXT: the page showing
+    // again redraws for the Track, and its softkeys follow.
+    if (auto page = nav.active(); page && page != keep)
+        page->onTrackChanged();
+    nav.refreshSoftkeys();
+}
 std::shared_ptr<UIPage> createTrackPage() {
     return std::make_shared<UITrackPage>();
+}
+std::shared_ptr<UIPage> createTrackPickerPage() {
+    return std::make_shared<UITrackPage>(true);
 }
 }  // namespace wavex_ui

@@ -5,6 +5,7 @@
 
 #include "ui/ui_main_menu_page.h"
 #include "ui/ui_modes.h"
+#include "ui/ui_track_page.h"
 
 static const char* TAG = "UI_NAV_INTEGRATION";
 
@@ -18,6 +19,8 @@ void initNavigationSystem() {
 
     // The main menu: boot's screen and what the Home icon opens.
     UINavigator::instance().setHomeFactory(createMainMenuPage);
+    // The Track picker: what the header's Track chip and the Samples destination cards open.
+    UINavigator::instance().setTrackPickerFactory(createTrackPickerPage);
     UINavigator::instance().goHome();
 
     ESP_LOGI(TAG, "Navigation system initialized on the main menu");

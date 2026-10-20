@@ -13,6 +13,15 @@ versioning and release process.
 
 ### Added
 
+- The header's Track chip opens a **Track picker** from every page: Track setup's
+  sixteen cards in pick mode, each naming what the Track holds. A tap makes that
+  Track current and returns; Cancel and BACK change nothing. Sample -> Samples
+  shows the destination under **LOAD & PLAY** (Card) and **PLAY ON KEYS** (Memory)
+  as the Track and its current sound, and tapping either card opens the same
+  picker, so Load & Play no longer lands on Track 1 (bound to Init Saw at boot)
+  with no way to choose another Track. Host and HIL checks only; the panel route
+  stays open in HV-050o.
+
 - Preset Add/Change Voice now offers playable resident preview with touch keys,
   panel pads, MIDI and a hardware-mapped Audition softkey. Use commits the guarded
   ref change; Cancel/navigation preserve the Preset and unsaved sounds. Preview

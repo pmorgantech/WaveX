@@ -37,6 +37,10 @@ class CursorChips {
     /// For tests: the chips' current text, and whether each is visible.
     const char* text(uint32_t chip) const;
     bool visible(uint32_t chip) const { return chip < 3 && shown_[chip]; }
+    /// The Track chip: the one chip that takes touch. The navigator wires its click to
+    /// openTrackPicker(), so the Track can be changed from every page the way the
+    /// panel's TRACK_PREV / TRACK_NEXT keys change it. Null before create().
+    lv_obj_t* trackChip() const { return chips_[0]; }
 
    private:
     static constexpr uint32_t kChips = 3;  // Track, Preset, Voice

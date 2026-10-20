@@ -7087,7 +7087,11 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   editor; touch keys and external MIDI produce the selected sample at C4 with
   transposition. An occupied Track names the replacement and offers
   **Replace Tn** / **Cancel**. Cancel changes nothing; confirmation preserves
-  the prior sound in the Pool and changes only the selected Track. Repeat
+  the prior sound in the Pool and changes only the selected Track. The
+  **LOAD & PLAY** card reads `Track n - <sound>` for the current Track; tapping
+  it, or the header's Track chip, opens the Track picker: Cancel keeps the
+  Track, picking an empty Track makes Load & Play land there, and the card and
+  chip follow. Repeat the picker from Memory's **PLAY ON KEYS** card. Repeat
   **Load** to verify memory-only import still leaves all Tracks and routing
   unchanged. During load, change Track, disconnect/restart the peer, remove
   the card and exhaust the Voice/Preset Pool; no stale result may bind another
