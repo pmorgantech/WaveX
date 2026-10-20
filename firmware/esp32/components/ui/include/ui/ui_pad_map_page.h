@@ -135,7 +135,6 @@ class UIPadMapPage : public UIPage {
     char message_[160]{}, context_[96]{};
 };
 std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample);
-std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample);
 std::shared_ptr<UIPage> createPadMapPage();
 std::shared_ptr<UIPage> createSampleMapPage();
 std::shared_ptr<UIPage> createKeyMapPage();

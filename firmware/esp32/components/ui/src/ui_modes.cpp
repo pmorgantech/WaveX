@@ -74,9 +74,10 @@ std::shared_ptr<UIPage> createModePage(UiMode mode) {
             host->addTab(title(mode, kVoiceVoices), createPoolPage);
             host->addTab(title(mode, kVoiceOsc),
                          [] { return voiceStage(UIVoicePage::Stage::Oscillator); });
-            // Key Map or Pad Map, by the Voice's mode: the map page rebuilds itself as
-            // the other kind when the Voice it reads is a kit.
-            host->addTab(title(mode, kVoiceMap), createKeyMapPage);
+            // Key Map or Pad Map, by the Voice's mode: the following page rebuilds itself
+            // as the other kind whenever the Voice it reads is the other kind (the plain
+            // Key Map page would stay a Key Map over a kit).
+            host->addTab(title(mode, kVoiceMap), createSampleMapPage);
             host->addTab(title(mode, kVoiceEnv),
                          [] { return voiceStage(UIVoicePage::Stage::Envelopes); });
             host->addTab(title(mode, kVoiceAmp),

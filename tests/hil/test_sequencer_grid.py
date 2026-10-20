@@ -40,7 +40,7 @@ def test_sequencer_grid_edits_survive_navigation_and_page_boundaries(
     esp.wait_state(seqplaying=0)
     esp.key("SHIFT")
     esp.wait_state(shift=1)
-    esp.softkey("Clear row")
+    esp.softkey("Clear row...")
     st = esp.wait_state(shift=0)
     assert "Confirm" in esp.softkeys(st), st
     esp.softkey("Confirm")

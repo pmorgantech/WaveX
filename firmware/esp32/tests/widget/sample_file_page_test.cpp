@@ -24,7 +24,6 @@ std::vector<uint16_t> auditions;
 wavex_sample_load_cb_t load_listener = nullptr;
 void* load_user = nullptr;
 uint16_t mapped_sample = 0;
-bool mapped_keyboard = false;
 unsigned stops = 0;
 uint32_t Tick() {
     return ticks;
@@ -305,8 +304,8 @@ esp_err_t inter_mcu_send_sample_stop_req() {
     return ESP_OK;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
-    mapped_keyboard = keyboard;
+// To Voice opens the cursor Voice's map with the result ready to assign (stubbed).
+std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample) {
     mapped_sample = sample;
     return std::make_shared<EmptyPage>();
 }
@@ -320,7 +319,6 @@ class RenderReviewTest : public SampleFilePageTest {
         loads.clear();
         auditions.clear();
         stops = mapped_sample = 0;
-        mapped_keyboard = false;
         page = wavex_ui::createSampleRenderPage(1234, "/samples/Night.wav");
         wavex_ui::UINavigator::instance().push(page);
         Advance(1);
@@ -357,9 +355,9 @@ TEST_F(RenderReviewTest, ExplicitLoadAndCorrelatedCompletionEnableCompareAndMapp
     EXPECT_EQ(auditions, (std::vector<uint16_t>{1234, 88}));
     Advance(50);
     EXPECT_EQ(loads.size(), 1u);
-    Press(5);
+    EXPECT_EQ(page->getSoftkeys()[4].label, "To Voice");
+    Press(4);
     EXPECT_EQ(mapped_sample, 88u);
-    EXPECT_TRUE(mapped_keyboard);
     EXPECT_EQ(stops, 1u);
     EXPECT_EQ(load_listener, nullptr);
     // Return from the mocked map so fixture teardown leaves the root intact.

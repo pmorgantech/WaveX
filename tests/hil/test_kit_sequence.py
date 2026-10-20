@@ -30,7 +30,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     preserved = daisy.tracks()[1]
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    map_action(esp, "New kit")
+    map_action(esp, "New kit...")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -55,7 +55,7 @@ def test_full_kit_and_pad_pattern_round_trip(
             esp.wait_state(kitready=1, kitchoke=1)
     assert daisy.tracks()[1] == preserved
     daisy.wait_state(voices=1)
-    map_action(esp, "Save copy")
+    map_action(esp, "Save copy...")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=20)

@@ -54,7 +54,7 @@ class SampleRenderPage : public UIPage {
         lv_obj_set_width(info, UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD);
         lv_label_set_text(info,
                           "Load the result into the Pool to compare A/B. It stays in the Pool "
-                          "when you leave. To pad / To keys opens the existing assignment editor; "
+                          "when you leave. To Voice opens the cursor Voice's assignment editor; "
                           "choose a destination there before applying.");
         hint_ = hintCreate(root_);
         alive_ = inter_mcu_backend_link_alive();
@@ -102,10 +102,10 @@ class SampleRenderPage : public UIPage {
                    ready,
                    "Disconnected or result loading"};
         keys[3] = {"Stop", [this] { stop(true); }, alive_, "Audio engine disconnected"};
+        // One destination, as on the Record page: the cursor Voice's map, following that
+        // Voice's pads/keys kind.
         keys[4] = {
-            "To pad", [this] { assign(false); }, ready && result_, "Load the saved result first"};
-        keys[5] = {
-            "To keys", [this] { assign(true); }, ready && result_, "Load the saved result first"};
+            "To Voice", [this] { assign(); }, ready && result_, "Load the saved result first"};
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {
@@ -176,10 +176,10 @@ class SampleRenderPage : public UIPage {
             message("Preview stop requested.");
         }
     }
-    void assign(bool keyboard) {
+    void assign() {
         if (!alive_ || pending_ || !result_)
             return;
-        UINavigator::instance().push(createRecordedSampleMap(keyboard, result_));
+        UINavigator::instance().push(createSampleAssignmentPage(result_));
     }
     void refresh() {
         const uint32_t keys = uint32_t(alive_) | uint32_t(bool(pending_)) << 1 |
@@ -209,7 +209,7 @@ class SampleRenderPage : public UIPage {
             if (reply.status.state == SAMPLE_STATUS_LOAD_COMPLETE) {
                 result_ = reply.status.sample_id;
                 pending_ = 0;
-                message("Result is in the Pool. Compare A/B, then choose To pad or To keys.");
+                message("Result is in the Pool. Compare A/B, then choose To Voice.");
             } else if (reply.status.state == SAMPLE_STATUS_LOAD_FAILED) {
                 pending_ = 0;
                 std::snprintf(text,

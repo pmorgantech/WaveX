@@ -148,21 +148,21 @@ class SampleProcessPage : public UIPage {
             keys[5] = {"Confirm", [this] { nameSheetConfirm(sheet_); }};
             return keys;
         }
-        keys[1] = {"Operation -",
+        keys[1] = {"< Operation",
                    [this] {
                        op_ = nextOperation(op_, -1);
                        render();
                    },
                    ready(),
                    "Waiting / processing"};
-        keys[2] = {"Operation +",
+        keys[2] = {"Operation >",
                    [this] {
                        op_ = nextOperation(op_, 1);
                        render();
                    },
                    ready(),
                    "Waiting / processing"};
-        keys[3] = {status_.busy ? "Cancel" : "Process",
+        keys[3] = {status_.busy ? "Cancel process" : "Process",
                    [this] { send(status_.busy ? SAMPLE_PROCESS_CANCEL : op_); },
                    fresh() && (status_.busy || ready()),
                    "Waiting for backend"};
@@ -170,7 +170,7 @@ class SampleProcessPage : public UIPage {
                    [this] { send(SAMPLE_PROCESS_UNDO); },
                    ready() && status_.undo,
                    "No Undo for this zone"};
-        keys[5] = {"Save sample",
+        keys[5] = {"Save sample...",
                    [this] { saveName(); },
                    ready() && status_.unsaved,
                    "Already saved / waiting"};

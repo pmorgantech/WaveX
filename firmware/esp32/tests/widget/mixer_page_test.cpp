@@ -353,9 +353,9 @@ TEST_F(MixerPageTest, SceneKeysLiveOnTheShiftRow) {
     const auto keys = page_->getShiftedSoftkeys();
     EXPECT_EQ(keys[0].label, "Store");
     EXPECT_EQ(keys[1].label, "Recall");
-    EXPECT_EQ(keys[2].label, "Slot -");
-    EXPECT_EQ(keys[3].label, "Slot +");
-    EXPECT_EQ(keys[4].label, "Clear");
+    EXPECT_EQ(keys[2].label, "< Slot");
+    EXPECT_EQ(keys[3].label, "Slot >");
+    EXPECT_EQ(keys[4].label, "Clear...");
     EXPECT_TRUE(keys[0].enabled);
     EXPECT_FALSE(keys[1].enabled);  // an empty slot has nothing to recall
     EXPECT_FALSE(keys[2].enabled);  // the first slot

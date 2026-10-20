@@ -76,7 +76,7 @@ class UsbStoragePage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         const bool available = known_ && !pending_ && !busy();
-        keys[1] = {"Up",
+        keys[1] = {"Parent",
                    [this] {
                        char path[160];
                        std::strcpy(path, folder_);
@@ -110,7 +110,7 @@ class UsbStoragePage : public UIPage {
                    },
                    !pending_ && !busy(),
                    "Wait for current operation"};
-        keys[5] = {"Cancel",
+        keys[5] = {"Cancel copy",
                    [this] {
                        UsbStorageOpMessage m;
                        m.op = USB_STORAGE_CANCEL;

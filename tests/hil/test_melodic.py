@@ -61,8 +61,9 @@ def test_chords_gates_recording_and_pattern_recall(
     esp.page("QUANTIZE", 2)
     esp.wait_state(notesready=1, quantize=2)
     esp.key("SHIFT")
-    esp.wait_state(shift=1, sk2="Quant:_Half")
-    esp.softkey("Quant: Half")
+    # The cycle key names the next quantize: Off, after Half.
+    esp.wait_state(shift=1, sk2="Quant:_Off")
+    esp.softkey("Quant: Off")
     esp.wait_state(notesready=1, quantize=0)
     esp.wait_state(shift=0)
     # The Tracks are bound to keyboard Voices, so their rows play note lanes.

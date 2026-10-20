@@ -144,7 +144,7 @@ def _focus_sample(esp, sample_id, minimum_total=1):
         if int(state["focusid"]) == sample_id:
             return state
         prev = state["focusid"]
-        _shift_softkey(esp, "Down")
+        _shift_softkey(esp, "Next")
         state = esp.wait_state(focusid=lambda n: int(n) > 0 and n != prev)
         if int(state["focusid"]) == sample_id:
             return state
@@ -272,7 +272,7 @@ def test_load_and_play_cancel_then_confirm_preserves_other_tracks(
     before, routing = daisy.tracks(), daisy.routing()
     esp32.select_file(_split(sample_path2)[1])
     esp32.softkey("Load & Play")
-    esp32.wait_state(sk1=f"Replace_T{track + 1}", sk4="Cancel")
+    esp32.wait_state(sk1=f"Replace_T{track + 1}", sk0="Cancel")
     esp32.softkey("Cancel")
     assert daisy.tracks() == before
     esp32.softkey("Load & Play")
@@ -316,7 +316,7 @@ def test_collect_sixteen_samples_without_using_tracks(esp32, daisy):
             names.append(state["sel"])
         if len(names) >= 16 or index + 1 == count:
             break
-        esp32.softkey("Down", state)
+        _shift_softkey(esp32, "Next")  # the Card view keeps Next on Shift
         esp32.wait_state(sel=lambda n: n != "-" and n != state["sel"])
     assert len(names) >= 16, "the bench needs sixteen WAV fixtures"
     for name in names[:16]:

@@ -116,8 +116,12 @@ PanelPageLeds UISamplesPage::panelLeds() const {
 }
 
 // Slot 0 on both rows names the destination. The header identifies the current source.
+// A view whose row is owned by a prompt puts Cancel in slot 0 (ui-architecture.md "Back
+// and softkeys"); the toggle yields to it for as long as the prompt lasts.
 std::array<Softkey, NUM_SOFTKEYS> UISamplesPage::withToggle(
     std::array<Softkey, NUM_SOFTKEYS> keys) const {
+    if (keys[0].label == "Cancel")
+        return keys;
     keys[0] = {view_ == View::Card ? "Memory" : "Card",
                [this]() { const_cast<UISamplesPage*>(this)->toggle(); },
                card_ != nullptr,

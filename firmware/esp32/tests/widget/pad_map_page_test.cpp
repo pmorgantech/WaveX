@@ -702,7 +702,7 @@ TEST_F(PadMapPageTest, SlotZeroIsThePadsKeysToggleNotBack) {
 TEST_F(PadMapPageTest, FillPadsOpensOrderedSelectionDirectly) {
     Push(false);
     Advance();
-    ASSERT_EQ(page_->getSoftkeys()[5].label, "Fill pads");
+    ASSERT_EQ(page_->getSoftkeys()[5].label, "Fill pads...");
     page_->getSoftkeys()[5].onPress();
     Advance();
     ASSERT_EQ(page_->getSoftkeys()[3].label, "Single");
@@ -760,7 +760,7 @@ TEST_F(PadMapPageTest, CardAssignmentKeepsExistingKeyAndVelocitySplit) {
 TEST_F(PadMapPageTest, NewDrumKitConfirmsThenOpensFillWithoutNaming) {
     Push(true);
     Advance();
-    ASSERT_EQ(page_->getSoftkeys()[5].label, "New drum kit");
+    ASSERT_EQ(page_->getSoftkeys()[5].label, "New drum kit...");
     page_->getSoftkeys()[5].onPress();
     EXPECT_EQ(g_last_voice_op.request_id, 0u);
     ASSERT_EQ(page_->getSoftkeys()[1].label, "Create drum kit");

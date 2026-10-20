@@ -62,6 +62,8 @@ class View : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         keys[0] = {"Back", [] {}};  // a view that offers one is overridden: slot 0 is the toggle
+        if (prompt)
+            keys[0] = {"Cancel", [] {}};  // ...unless a prompt owns the row: Cancel keeps slot 0
         keys[1] = {std::string(name_) + " one", [] {}};
         return keys;
     }
@@ -72,6 +74,7 @@ class View : public UIPage {
     }
     int enters = 0, exits = 0, edits = 0;
     bool locked = false;
+    bool prompt = false;  // a Replace prompt or name sheet owns the row
 
    private:
     const char* name_;
@@ -203,4 +206,14 @@ TEST_F(SamplesPageTest, ConsoleSwitchesAndReportsTheView) {
     EXPECT_NE(std::strstr(out, "samples=Card"), nullptr) << out;
     EXPECT_FALSE(page->consoleCommand("VIEW Floppy", reply, sizeof(reply)));
     EXPECT_STREQ(reply, "noview");
+}
+
+// A view whose row a prompt owns (Replace Tn, a name sheet) puts Cancel in slot 0, and
+// the Memory/Card toggle yields to it for as long as the prompt lasts.
+TEST_F(SamplesPageTest, AViewsCancelKeepsSlotZeroFromTheToggle) {
+    memory->prompt = true;
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Cancel");
+    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Card");  // the shifted row has no Cancel
+    memory->prompt = false;
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Card");
 }

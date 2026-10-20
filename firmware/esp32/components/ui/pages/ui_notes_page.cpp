@@ -266,8 +266,8 @@ std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getSoftkeys() {
             },
             enabled,
             "Reading step"};
-    k[2] = {"Step -", [this] { selectStep(-1); }, step_ > 0, "First step"};
-    k[3] = {"Step +", [this] { selectStep(1); }, step_ < 63, "Last step"};
+    k[2] = {"< Step", [this] { selectStep(-1); }, step_ > 0, "First step"};
+    k[3] = {"Step >", [this] { selectStep(1); }, step_ < 63, "Last step"};
     k[4] = {"Field >", [this] {
                 focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
                 render();
@@ -301,8 +301,8 @@ std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getShiftedSoftkeys() {
             },
             enabled,
             "Reading step"};
-    k[4] = {"Lane -", [this] { adjust(0, -1); }, lane_ > 0, "First lane"};
-    k[5] = {"Lane +", [this] { adjust(0, 1); }, lane_ < 3, "Last lane"};
+    k[4] = {"< Lane", [this] { adjust(0, -1); }, lane_ > 0, "First lane"};
+    k[5] = {"Lane >", [this] { adjust(0, 1); }, lane_ < 3, "Last lane"};
     return k;
 }
 void UINotesPage::onInput(const InputEvent& e) {

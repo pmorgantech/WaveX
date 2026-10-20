@@ -22,7 +22,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.wait_state(voices=1)
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    map_action(esp, "New kit")
+    map_action(esp, "New kit...")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -58,9 +58,9 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
         esp.page(field, value)
         esp.wait_state(soundready=1, soundown=1, **{field.lower(): value})
     assert daisy.state()["voices"] == "1"
-    esp.softkey("Pad -")
+    esp.softkey("< Pad")
     esp.wait_state(soundready=1, soundvalid=0, soundpad=15)
-    esp.softkey("Pad +")
+    esp.softkey("Pad >")
     esp.wait_state(
         soundready=1,
         soundvalid=1,
@@ -70,11 +70,11 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     )
     esp.key("BACK")
     esp.wait_state(kitready=1, kitpad=16)
-    map_action(esp, "Save copy")
+    map_action(esp, "Save copy...")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=10)
-    map_action(esp, "Save copy")
+    map_action(esp, "Save copy...")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kiterror=9, timeout=10)

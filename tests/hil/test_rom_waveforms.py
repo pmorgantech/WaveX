@@ -258,11 +258,11 @@ def test_sample_edit_waveform_preview_draws_a_rom_sample(
         assert time.monotonic() < deadline, esp32.state()
         esp32.key("SHIFT")
         esp32.wait_state(shift=1)
-        esp32.softkey("Down")
+        esp32.softkey("Next")
         time.sleep(0.5)
         if esp32.state()["shift"] == "1":
             esp32.key("SHIFT")
-    esp32.wait_state(sk1="Edit", sk1en="1", focusid=sample)
+    esp32.wait_state(sk3="Edit", sk3en="1", focusid=sample)
     esp32.softkey("Edit")
     esp32.wait_state(mode="Sample", tab="Edit", editid=sample)
     time.sleep(2.5)  # envelope request, reply and a redraw

@@ -64,13 +64,13 @@ class UIStoragePage : public UIPage {
         keys[1] = {"USB import", [] { UINavigator::instance().push(createUsbStoragePage()); }};
         const bool busy = model_.Pending() || model_.State().state == CARD_FORMATTING;
         if (model_.Armed()) {
-            keys[1] = {"Cancel", [this] { send(CARD_CANCEL); }};
+            keys[0] = {"Cancel", [this] { send(CARD_CANCEL); }};
             keys[5] = {"Erase all data",
                        [this] { send(CARD_CONFIRM_FORMAT); },
                        model_.CanConfirm() && !offline_,
                        "Waiting for confirmation from the card"};
         } else {
-            keys[5] = {"Format Card",
+            keys[5] = {"Format Card...",
                        [this] { send(CARD_PREPARE_FORMAT); },
                        !busy && !offline_,
                        "Waiting for the audio engine"};

@@ -115,7 +115,7 @@ def test_store_and_clear_ask_before_replacing_a_scene(
 ):
     esp = esp32
     if _used(2)(_scenes(esp, 2)["sceneused"]):  # left over from an earlier run
-        _shifted(esp, "Clear")
+        _shifted(esp, "Clear...")
         _shifted(esp, "Confirm clear")
         esp.wait_state(sceneready=1, sceneused=_used(2, False), sceneerror=0)
     _shifted(esp, "Store")
@@ -124,7 +124,7 @@ def test_store_and_clear_ask_before_replacing_a_scene(
     _shifted(esp, "Store")
     _shifted(esp, "Confirm store")
     esp.wait_state(sceneready=1, sceneused=_used(2), sceneerror=0)
-    _shifted(esp, "Clear")
+    _shifted(esp, "Clear...")
     _shifted(esp, "Confirm clear")
     esp.wait_state(sceneready=1, sceneused=_used(2, False), sceneerror=0)
     esp.perform()

@@ -182,9 +182,15 @@ slot 0 is used only where a page function needed it: Perform (Pads/Keys),
 Mixer (Tracks 1-8 / 9-16), Steps (window `Steps 1-16`... cycles), Voices,
 Presets and Banks (`Page n/8` cycles the 16-slot page), Voice -> Map (Pads/Keys
 map type), Samples (Memory/Card). The Song page's slot 0 is Revert while the
-draft is dirty. Pages that block leaving while a command is in flight (polyphony,
-pad sound, pad map assignments, the Preset editor, pot calibration, display
-save) do so through `canLeave()`.
+draft is dirty. A prompt that takes over the row (a name sheet, a picker, a
+Replace or Clear confirmation, a running calibration) puts **Cancel in slot 0**
+for its duration, displacing the page's slot-0 key; the Samples tab's toggle
+yields to a view's Cancel the same way. Label conventions (step pairs, trailing
+dots, job cancels) are in the
+[design brief](ui-design-constraints.md#the-paste-ready-brief). Pages that
+block leaving while a command is in flight (polyphony, pad sound, pad map
+assignments, the Preset editor, pot calibration, display save) do so through
+`canLeave()`.
 
 ### Header
 
@@ -273,8 +279,10 @@ header context names the current source before the child page's context.
   Pool. After the correlated resident load succeeds, the existing SampleSelect
   operation creates a keyboard Voice and Preset with a full-range zone rooted
   at C4 and binds the Track. Confirmed Track readback opens Play -> Perform in
-  Keys view. No manual mapping is needed. Other softkeys: Audition, **Load**
-  (memory-only import), Up, Down. The **LOAD & PLAY** destination card names the
+  Keys view. No manual mapping is needed. Other softkeys: Audition and **Load**
+  (memory-only import); the encoder walks the list, and Shift holds Previous /
+  Next and Previous 20 / Next 20, as the Memory view keeps its list keys on
+  Shift. The **LOAD & PLAY** destination card names the
   current Track and what it holds (`Track 3 - Init Saw`), so a Replace prompt is
   never a surprise; tapping it opens the [Track picker](#track-picker).
   A Track/session change cancels the pending intent; an unconfirmed bind is not

@@ -17,7 +17,7 @@ def test_stealing_a_four_layer_note_retires_all_its_layers(
     a, b = sequence_samples
     esp = esp32
     open_keys(esp, 0)
-    map_action(esp, "New keys")
+    map_action(esp, "New keys...")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)

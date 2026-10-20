@@ -189,7 +189,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     bindings = daisy.tracks()
     esp.open_mode("Sample", "Edit")
     esp.key("SHIFT")
-    esp.softkey("Save As", esp.wait_state(shift="1", sk4="Save_As"))
+    esp.softkey("Save as...", esp.wait_state(shift="1", sk4="Save_as..."))
     esp.wait_state(page="Save_Sample_As", fileready="1")
     esp.page("NAME", name)
     previous = esp.state()["filecompleted"]

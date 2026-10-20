@@ -180,9 +180,9 @@ def test_sample_manager_pages_through_a_pool_larger_than_one_page(
     assert st["focuspinned"] == "1", "a user (MSG_SAMPLE_LOAD) load is pinned"
     # Down is on the Shift row of the Memory view.
     for _ in range(8):
-        load_flow._shift_softkey(esp32, "Down")
+        load_flow._shift_softkey(esp32, "Next")
     st = esp32.wait_state(first="8", rows="1", timeout=5.0)
-    load_flow._shift_softkey(esp32, "Down")
+    load_flow._shift_softkey(esp32, "Next")
     esp32.wait_state(first="0", rows="8", timeout=5.0)
 
 

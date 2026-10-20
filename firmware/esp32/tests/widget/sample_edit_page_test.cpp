@@ -516,6 +516,6 @@ TEST_F(SampleEditPageTest, RomWaveformCannotBeSavedOverButSaveAsStaysAvailable) 
     EXPECT_EQ(keys[3].label, "Save");
     EXPECT_FALSE(keys[3].enabled);
     EXPECT_NE(keys[3].why.find("read-only"), std::string::npos);
-    EXPECT_EQ(keys[4].label, "Save As");
+    EXPECT_EQ(keys[4].label, "Save as...");
     EXPECT_TRUE(keys[4].enabled);
 }

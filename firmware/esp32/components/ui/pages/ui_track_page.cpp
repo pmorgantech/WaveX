@@ -420,7 +420,7 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     }
     // A Track plays a Preset (Voice/Preset roadmap Stage 6b): Assign opens Preset
     // selection, which names what the Track plays now and asks before replacing it.
-    k[1] = Softkey{"Assign",
+    k[1] = Softkey{"Assign...",
                    [] { UINavigator::instance().push(createPresetsPage(true)); },
                    true,
                    "",

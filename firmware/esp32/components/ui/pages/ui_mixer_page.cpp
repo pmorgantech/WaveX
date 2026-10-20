@@ -589,15 +589,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getShiftedSoftkeys() {
                [this] { sceneOp(1); },
                ready && scenes_.used(),
                "Select an occupied Scene; wait for any queued recall"};
-    keys[2] = {"Slot -",
+    keys[2] = {"< Slot",
                [this] { stepScene(-1); },
                !scenes_.pending() && scenes_.slot() > 0,
                "First Scene"};
-    keys[3] = {"Slot +",
+    keys[3] = {"Slot >",
                [this] { stepScene(1); },
                !scenes_.pending() && scenes_.slot() + 1 < SceneSnapshots::kSlots,
                "Last Scene"};
-    keys[4] = {scenes_.armed() == WaveX::Protocol::SCENE_CLEAR ? "Confirm clear" : "Clear",
+    keys[4] = {scenes_.armed() == WaveX::Protocol::SCENE_CLEAR ? "Confirm clear" : "Clear...",
                [this] { sceneOp(2); },
                ready && scenes_.used(),
                "Select an occupied Scene"};

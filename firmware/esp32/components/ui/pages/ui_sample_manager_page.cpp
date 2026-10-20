@@ -844,7 +844,9 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
                    !play_intent_.Busy(),
                    "Waiting for Track confirmation"};
         keys[1].role = SoftkeyRole::Primary;
-        keys[5] = {"Cancel",
+        // Cancel takes slot 0 while the Replace prompt owns the row (the Samples tab's
+        // Memory/Card toggle yields it); see ui-architecture.md "Back and softkeys".
+        keys[0] = {"Cancel",
                    [this] { cancelPlay("Track unchanged"); },
                    !play_intent_.Busy(),
                    "Waiting for Track confirmation"};
@@ -867,8 +869,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getShiftedSoftkeys() {
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool have = focusedRow() != nullptr;
-    keys[1] = {"Up", [this]() { moveFocus(-1); }};
-    keys[2] = {"Down", [this]() { moveFocus(+1); }};
+    keys[1] = {"Previous", [this]() { moveFocus(-1); }};
+    keys[2] = {"Next", [this]() { moveFocus(+1); }};
     keys[3] = {"Unload", [this] { unloadFocused(); }, have, "No sample selected"};
     keys[3].role = SoftkeyRole::Destructive;
     keys[5] = {"Refresh", [this]() {

@@ -97,7 +97,7 @@ def test_shift_then_softkey_fires_the_shifted_row_once(at_perform):
     esp.wait_state(scene=1)
     esp.key("SHIFT")  # the Mixer's Shift row carries the Scene slot keys
     st = esp.wait_state(shift="1")
-    idx, enabled, _ = esp.softkeys(st)["Slot +"]
+    idx, enabled, _ = esp.softkeys(st)["Slot >"]
     assert enabled
     esp.key(f"SOFT{idx + 1}")
     # The shifted action ran and Shift unstuck itself.

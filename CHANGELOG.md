@@ -11,6 +11,40 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Changed
+
+- Softkey labels follow one convention on every page: step pairs use `-` / `+`
+  for a value, `<` / `>` for a choice among items (`< Pad` / `Pad >`, `< Track` /
+  `Track >`, `< Lock` / `Lock >`, `< Slot` / `Slot >`) and `Previous` / `Next`
+  for a list (the Samples views' `Up` / `Down`); a key that opens a further step
+  ends in `...` (`Assign...`, `Select...`, `Save as...`, `Rename...`,
+  `Save copy...`, `From card...`, `Fill pads...`, `New drum kit...`,
+  `New keys...` / `New kit...`, `Clear row...`, `Clear...`, `Format Card...`,
+  `Save sample...`); a prompt that takes over the row puts Cancel in slot 0 (the
+  Replace prompts on both Samples views, Steps' Clear row, Format Card, pot
+  calibration); a job cancel names its job (`Cancel copy`, `Cancel process`);
+  USB import's `Up` is `Parent`.
+
+- Sample -> Samples (Card) keeps its list keys on Shift (`Previous` / `Next`,
+  then `Previous 20` / `Next 20`), as the Memory view does; the encoder walks the
+  list and the normal row holds page actions only. Voice -> Map's Pad Map lost
+  its page-local `Track +`: the Track changes from the header's Track chip or the
+  panel keys, as everywhere.
+
+- Sample -> Record's Shift row offers one **To Voice** instead of `To pad` /
+  `To keys`: it opens the cursor Voice's map, following that Voice's pads/keys
+  kind (the Memory view's To Voice), with the take ready to assign; a map with no
+  Voice creates one from its Actions. A **TO VOICE** card names that Voice, and
+  tapping it opens the Voice chooser, whose Choose moves the cursor to the pick.
+
+### Fixed
+
+- Voice -> Map now follows the cursor Voice's kind: the tab was built from the
+  plain Key Map page, so a kit Voice showed as a read-only Key Map with Use Pads
+  disabled, and the following page's one-shot flag was spent by the first
+  readback even when no map had loaded yet. The tab uses the following page and
+  the page keeps following whenever a loaded readback disagrees with the view.
+
 ### Added
 
 - The header's Track chip opens a **Track picker** from every page: Track setup's

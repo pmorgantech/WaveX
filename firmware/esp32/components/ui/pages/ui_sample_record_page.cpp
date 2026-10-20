@@ -2,10 +2,13 @@
 
 #include <esp_random.h>
 
+#include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_sample.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
+#include "ui/ui_pool_page.h"
 #include "ui_theme.h"
 
 #include <algorithm>
@@ -85,6 +88,16 @@ constexpr int kPairY = kMonitorY + kMonitorH + UI_GUTTER_WIDE;
 constexpr int kMaxLenH = 64;
 constexpr int kMaxLenY = kPairY + kTileH + UI_GUTTER_WIDE;
 constexpr int kStepperW = 180;
+// Below MAX LENGTH: the destination of Shift > To Voice, the cursor Voice by name.
+constexpr int kVoiceY = kMaxLenY + kMaxLenH + UI_GUTTER_WIDE;
+constexpr int kVoiceH = 64;
+
+// The TO VOICE card's tap opens the Voice chooser. Deferred: push() exits this page and
+// deletes the card while LVGL is still dispatching the card's own event.
+void openVoicePickerAsync(void*) {
+    UINavigator::instance().push(
+        createCursorVoicePickerPage("Choose the Voice the take is assigned to"));
+}
 
 void setHidden(lv_obj_t* obj, bool hidden) {
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) == hidden)
@@ -302,6 +315,24 @@ void UISampleRecordPage::onEnter(lv_obj_t* parent) {
                                    UI_CONTROL_HEIGHT);
     stepperSetOnStep(maxLenStepper_, [this](int d) { adjust(4, d); });
 
+    // ---- TO VOICE: where Shift > To Voice sends the take ----
+    voiceCard_ = cardCreate(root_, kRightX, kVoiceY, kRightW, kVoiceH);
+    lv_obj_add_flag(voiceCard_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(
+        voiceCard_,
+        [](lv_event_t*) { lv_async_call(openVoicePickerAsync, nullptr); },
+        LV_EVENT_CLICKED,
+        nullptr);
+    capsLabelCreate(voiceCard_, "TO VOICE", 20, 8);
+    voiceLabel_ = lv_label_create(voiceCard_);
+    lv_obj_set_style_text_font(voiceLabel_, UI_FONT_MONO_SMALL, 0);
+    lv_obj_set_style_text_color(voiceLabel_, UI_COLOR_FG, 0);
+    lv_label_set_long_mode(voiceLabel_, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(voiceLabel_, kRightW - 40);
+    lv_obj_set_pos(voiceLabel_, 20, 34);
+    voice_text_[0] = '\0';
+    refreshVoiceTarget();
+
     hint_ = hintCreate(root_);
 
     alive_ = inter_mcu_backend_link_alive();
@@ -358,6 +389,8 @@ void UISampleRecordPage::onExit() {
     meterFill_[0] = meterFill_[1] = nullptr;
     takeNameCard_ = takeNameLabel_ = renameBtn_ = hint_ = nullptr;
     sourceCard_ = sourceBadge_ = monitorCard_ = monitorBadge_ = maxLenCard_ = nullptr;
+    voiceCard_ = voiceLabel_ = nullptr;
+    voice_text_[0] = '\0';
     sourceSeg_ = Segmented{};
     monitorSeg_ = Segmented{};
     thresholdTile_ = ValueTile{};
@@ -423,8 +456,7 @@ void UISampleRecordPage::service() {
             const auto assignment = assignment_;
             assignment_ = {};
             pending_ = 0;
-            UINavigator::instance().push(
-                createRecordedSampleMap(assignment.keyboard, assignment.sample));
+            UINavigator::instance().push(createSampleAssignmentPage(assignment.sample));
             return;  // Navigation deletes this page's widgets/timer.
         }
         if (pending_ && received.completed_request_id == pending_) {
@@ -435,7 +467,7 @@ void UISampleRecordPage::service() {
                 setCurrentSampleId(received.sample_id);
                 std::snprintf(message_,
                               sizeof(message_),
-                              "Saved: %s. Shift: To pad / To keys, or Done to keep it in the Pool.",
+                              "Saved: %s. Shift: To Voice assigns it; Done keeps it in the Pool.",
                               received.path);
             }
         } else if (pending_ && received.active_request_id != pending_ && !received.take_id &&
@@ -600,6 +632,21 @@ void UISampleRecordPage::render() {
     else
         labelSet(hint_,
                  "Capture continues if you leave this tab. An unsaved take is lost on power-off.");
+    refreshVoiceTarget();
+}
+// Names the cursor Voice under TO VOICE (the chip's text, "V3 Kick"), so the map that
+// Shift > To Voice opens is never a surprise; with no Voice the map's Actions create one.
+void UISampleRecordPage::refreshVoiceTarget() {
+    if (!voiceLabel_)
+        return;
+    char text[sizeof(voice_text_)];
+    formatVoiceChip(text, sizeof(text));
+    if (!text[0])
+        std::snprintf(text, sizeof(text), "No Voice - the map's Actions create one");
+    if (std::strcmp(text, voice_text_) != 0) {
+        std::memcpy(voice_text_, text, sizeof(voice_text_));
+        lv_label_set_text(voiceLabel_, voice_text_);
+    }
 }
 void UISampleRecordPage::adjust(uint8_t field, int delta) {
     if (!ready() || status_.state != REC_IDLE || !delta)
@@ -674,20 +721,22 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleRecordPage::getSoftkeys() {
                status_.path[0] ? SoftkeyRole::Normal : SoftkeyRole::Destructive};
     return keys;
 }
-void UISampleRecordPage::assign(bool keyboard) {
+void UISampleRecordPage::assign() {
     if (!ready() || status_.state != REC_READY || !status_.path[0])
         return;
     send(REC_DISCARD);
     if (pending_)
-        assignment_.Begin(status_, pending_, keyboard);
+        assignment_.Begin(status_, pending_, true);
 }
 std::array<Softkey, NUM_SOFTKEYS> UISampleRecordPage::getShiftedSoftkeys() {
     if (nameSheet_.open())
         return getSoftkeys();
     auto keys = getSoftkeys();
     const bool saved = ready() && status_.state == REC_READY && status_.path[0];
-    keys[1] = {"To pad", [this] { assign(false); }, saved, "Save the take first"};
-    keys[2] = {"To keys", [this] { assign(true); }, saved, "Save the take first"};
+    // One destination, named on the TO VOICE card: the cursor Voice's map, which
+    // follows that Voice's pads/keys kind (the Memory view's To Voice).
+    keys[1] = {"To Voice", [this] { assign(); }, saved, "Save the take first"};
+    keys[2] = {};
     return keys;
 }
 size_t UISampleRecordPage::consoleState(char* out, size_t cap, size_t len) {
@@ -710,7 +759,20 @@ size_t UISampleRecordPage::consoleState(char* out, size_t cap, size_t len) {
                                 bool(status_.path[0]),
                                 status_.peak_l,
                                 static_cast<unsigned long>(status_.clip_count));
-    return n > 0 ? len + static_cast<size_t>(n) : len;
+    if (n <= 0)
+        return len;
+    len += static_cast<size_t>(n);
+    // The TO VOICE destination: its text, and its centre for a TAP through the touch path.
+    len = WaveX::Debug::AppendKvText(out, cap, len, "tovoice", voice_text_);
+    if (voiceCard_) {
+        lv_obj_update_layout(voiceCard_);
+        lv_area_t a;
+        lv_obj_get_coords(voiceCard_, &a);
+        char xy[24];
+        std::snprintf(xy, sizeof(xy), "%ld,%ld", long((a.x1 + a.x2) / 2), long((a.y1 + a.y2) / 2));
+        len = WaveX::Debug::AppendKv(out, cap, len, "targetxy", xy);
+    }
+    return len;
 }
 bool UISampleRecordPage::consoleCommand(const char* args, char* reply, size_t cap) {
     unsigned source = 0;

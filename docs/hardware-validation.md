@@ -5136,7 +5136,8 @@ controls, listening and save/reboot acceptance remain open.
 *Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
 - [ ] **030a — Direct assignment:** after a successful codec/internal Save,
-  use Shift → To pad / To keys, select an empty and an occupied destination,
+  use Shift → To Voice (the TO VOICE card names the cursor Voice; tap it to
+  choose another), select an empty and an occupied destination,
   then Assign take. Confirm the same Pool sample is assigned, existing ranges
   and sound settings survive, and other Tracks keep playing. Cancel/back must
   leave maps untouched; unsaved takes disable the shortcut. Disconnect during
@@ -6022,7 +6023,7 @@ another Track playing, serial logs and callback/stream counters.
   evidence; host PCM and widget tests do not close this check.
 - [ ] After a confirmed Save As, open Shift → Review copy. Load result, compare
   A: Source / B: Result and stop the preview. Verify the result stays in the Pool,
-  and no Track binding changes until To pad/To keys → Assign sample is applied
+  and no Track binding changes until To Voice → Assign sample is applied
   to the selected destination. Test full RAM, lost load replies, navigation and
   disconnect/reconnect: retain the saved WAV, reject stale results and never
   replay load/audition automatically. Confirm the mapped render sequences and

@@ -17,7 +17,6 @@ uint16_t pixels[1280 * 800];
 uint32_t ticks = 0, read_id = 0;
 bool alive = true, respond = true;
 uint16_t assigned_sample = 0;
-bool assigned_keyboard = false;
 RecordStatusMessage status;
 std::vector<RecordOpMessage> mutations;
 uint32_t Tick() {
@@ -79,9 +78,13 @@ class SampleRecordPageTest : public ::testing::Test {
 };
 }  // namespace
 namespace wavex_ui {
-std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
+// To Voice opens the cursor Voice's map with the take ready to assign; the TO VOICE
+// card's tap opens the Voice chooser. Both are stubbed: the test watches the hand-off.
+std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample) {
     assigned_sample = sample;
-    assigned_keyboard = keyboard;
+    return std::make_shared<EmptyPage>();
+}
+std::shared_ptr<UIPage> createCursorVoicePickerPage(const char*) {
     return std::make_shared<EmptyPage>();
 }
 }  // namespace wavex_ui
@@ -156,10 +159,11 @@ TEST_F(SampleRecordPageTest, AssignmentNavigatesOnlyAfterSuccessfulDoneAcknowled
     status.sample_id = 1234;
     status.frames = status.max_frames = 48000;
     Advance(5);
-    EXPECT_FALSE(page->getShiftedSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getShiftedSoftkeys()[1].enabled);
     std::strcpy(status.path, "/wavex/recordings/Take.wav");
     Advance(5);
-    auto key = page->getShiftedSoftkeys()[2];
+    auto key = page->getShiftedSoftkeys()[1];
+    EXPECT_EQ(key.label, "To Voice");
     ASSERT_TRUE(key.enabled);
     key.onPress();
     ASSERT_EQ(mutations.size(), 1u);
@@ -170,7 +174,6 @@ TEST_F(SampleRecordPageTest, AssignmentNavigatesOnlyAfterSuccessfulDoneAcknowled
     status.completed_op = REC_DISCARD;
     Advance(5);
     EXPECT_EQ(assigned_sample, 1234);
-    EXPECT_TRUE(assigned_keyboard);
     wavex_ui::UINavigator::instance().pop();  // Return to Record for fixture teardown.
 }
 

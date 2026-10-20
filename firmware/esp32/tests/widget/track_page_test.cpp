@@ -255,7 +255,7 @@ TEST_F(TrackPageTest, SoftkeysAreTrackSetupOnlyAndConsoleStateKeysAreTrimmed) {
     auto keys = page_->getSoftkeys();
     ASSERT_EQ(keys.size(), 6u);
     EXPECT_TRUE(keys[0].label.empty());  // no Back softkey (decision 18)
-    EXPECT_EQ(keys[1].label, "Assign");
+    EXPECT_EQ(keys[1].label, "Assign...");
     EXPECT_EQ(keys[1].role, wavex_ui::SoftkeyRole::Primary);
     EXPECT_EQ(keys[2].label, "Polyphony");
     EXPECT_EQ(keys[3].label, "Program On");

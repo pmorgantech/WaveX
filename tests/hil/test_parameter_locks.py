@@ -24,10 +24,10 @@ def test_parameter_locks_edit_clear_and_survive_pattern_recall(esp32, daisy):
     esp.softkey("Locks")
     esp.wait_state(seqlocks=1, lockslot=1, lockparam=0, sk2en=0, sk3en=1)
     for slot in range(2, 5):
-        esp.softkey("Lock +")
+        esp.softkey("Lock >")
         esp.wait_state(lockslot=slot, sk2en=1, sk3en=int(slot < 4))
     for slot in range(3, 0, -1):
-        esp.softkey("Lock -")
+        esp.softkey("< Lock")
         esp.wait_state(lockslot=slot, sk2en=int(slot > 1), sk3en=1)
     locks = [(2, 12345), (3, 45000), (8, 65535), (9, 32768)]
     for slot, (parameter, value) in enumerate(locks, 1):

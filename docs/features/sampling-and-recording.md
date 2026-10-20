@@ -53,10 +53,11 @@ Auto-trim is nondestructive: first/last samples of magnitude at least 33 are
 padded by 480 frames, with silent takes retaining their full span. Save binds
 the final path to the same Pool identity. Done releases session ownership and
 selects the saved sample for the existing Sample Edit/Pool and Voice
-assignment workflows. Shift → To pad / To keys performs the same acknowledged
-Done operation, then opens the existing map with the saved sample carried by
-identity. Choose a destination and press Assign sample; entering the map never
-replaces a zone automatically. New kit/keys retains its replacement confirmation,
+assignment workflows. Shift → To Voice performs the same acknowledged Done
+operation, then opens the cursor Voice's map (following that Voice's pads/keys
+kind; the TO VOICE card on the page names it, and a tap on the card chooses
+another) with the saved sample carried by identity. Choose a destination and
+press Assign sample; entering the map never replaces a zone automatically. New kit/keys retains its replacement confirmation,
 and assignment preserves existing ranges and sound settings. An unsaved take
 cannot use this shortcut. Leaving Record or losing the link cancels the
 navigation intent; stale or failed acknowledgments cannot open a map.

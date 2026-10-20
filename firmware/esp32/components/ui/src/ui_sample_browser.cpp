@@ -542,21 +542,45 @@ void UISampleBrowser::changeTagFilter(uint8_t tag) {
         refreshSoftkeys();
     }
 }
+// One list step, for the Card view's Shift row and the Voices / picker rows.
+Softkey UISampleBrowser::listKey(int direction) {
+    return Softkey{direction < 0 ? "Previous" : "Next", [this, direction]() {
+                       if (!file_browser_)
+                           return;
+                       if (direction < 0)
+                           wavex_file_browser_navigate_up_entry(file_browser_);
+                       else
+                           wavex_file_browser_navigate_down_entry(file_browser_);
+                   }};
+}
+
 std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
     auto keys = getSoftkeys();
     const bool ready = file_browser_ && !wavex_file_browser_loading(file_browser_);
-    keys[1] = {"Previous 20",
-               [this] { wavex_file_browser_move_page(file_browser_, -1); },
-               ready && file_browser_->selected_index > 0,
-               "First page or reading directory"};
-    keys[2] = {"Next 20",
-               [this] { wavex_file_browser_move_page(file_browser_, 1); },
-               ready && file_browser_->selected_index + 1 < file_browser_->entry_count,
-               "Last page or reading directory"};
+    const Softkey previous_page = {"Previous 20",
+                                   [this] { wavex_file_browser_move_page(file_browser_, -1); },
+                                   ready && file_browser_->selected_index > 0,
+                                   "First page or reading directory"};
+    const Softkey next_page = {
+        "Next 20",
+        [this] { wavex_file_browser_move_page(file_browser_, 1); },
+        ready && file_browser_->selected_index + 1 < file_browser_->entry_count,
+        "Last page or reading directory"};
+    if (!voices_ && !picked_) {
+        // The Card view: list steps first, as on the Memory view's Shift row, then pages.
+        keys[1] = listKey(-1);
+        keys[2] = listKey(+1);
+        keys[3] = previous_page;
+        keys[4] = next_page;
+        keys[5] = {};
+        return keys;
+    }
+    keys[1] = previous_page;
+    keys[2] = next_page;
     if (!voices_)
         return keys;
     keys[3] = {"All tags", [this] { changeTagFilter(0); }, ready, "Reading directory"};
-    keys[4] = {"Tag <",
+    keys[4] = {"< Tag",
                [this] { changeTagFilter((persistent_state_.tag_filter + 8) % 9); },
                ready,
                "Reading directory"};
@@ -675,14 +699,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         return keys;
     }
 
-    auto up = Softkey{"Up", [this]() {
-                          if (file_browser_)
-                              wavex_file_browser_navigate_up_entry(file_browser_);
-                      }};
-    auto down = Softkey{"Down", [this]() {
-                            if (file_browser_)
-                                wavex_file_browser_navigate_down_entry(file_browser_);
-                        }};
+    const Softkey up = listKey(-1);
+    const Softkey down = listKey(+1);
     Softkey audition;
     if (is_playing_) {
         audition = {"Stop", [this]() {
@@ -737,8 +755,12 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                    [this]() { loadSelected(); },
                    selected && !selected_dir && !busy && !confirm,
                    "Imports to memory without changing a Track"};
-        keys[4] = confirm ? Softkey{"Cancel", [this] { cancelPlay("Track unchanged"); }} : up;
-        keys[5] = down;
+        // Cancel takes slot 0 while the Replace prompt owns the row (the Samples tab's
+        // Memory/Card toggle yields it); see ui-architecture.md "Back and softkeys".
+        if (confirm)
+            keys[0] = {"Cancel", [this] { cancelPlay("Track unchanged"); }};
+        // Previous / Next live on the Shift row, as the Memory view's do: the encoder
+        // walks the list, and the normal row keeps its slots for page actions.
         return keys;
     }
 

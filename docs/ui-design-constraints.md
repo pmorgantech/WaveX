@@ -31,7 +31,17 @@ structured, and how to build a page.
 > a press, never the current state: Card view offers "Memory", an enabled arp
 > offers "Arp Off", and a page cycle names its next page, including wraparound.
 > Current state belongs in the header or page content; LED state is explicit
-> metadata independent of the label. At most one key per row is **primary** (filled
+> metadata independent of the label. **Step pairs** follow what they step: a
+> value gets `-` / `+` (`Value -`, `Oct +`, `Zoom -`), a choice among items
+> such as a field, pad, lane, lock, Track or page gets `<` / `>` with the arrow
+> on the outside (`< Param`, `Param >`, `< Pad`, `Pad >`), and a list walks
+> with `Previous` / `Next` (`Previous 20` when it pages). A key whose press
+> opens a further step before the action completes (a name sheet, picker or
+> confirmation) ends in `...` (`Rename...`, `Save as...`, `Clear row...`); a
+> destination key (`Files`, `Notes`, `To Voice`) and an immediate action do
+> not. A prompt that takes over the row puts **Cancel in slot 0**, displacing a
+> page's own slot-0 toggle for its duration; a job cancel is an action named
+> with its job (`Cancel copy`). At most one key per row is **primary** (filled
 > in the accent); a **destructive** key keeps the neutral card and reads in
 > the error colour; an action that is unavailable leaves its cell as a ghost
 > outline; one that exists but is disabled stays a dimmed card. Either way

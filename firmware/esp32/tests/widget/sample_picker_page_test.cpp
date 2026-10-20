@@ -353,7 +353,8 @@ TEST_F(MemoryViewTest, OccupiedTrackRequiresExplicitReplacementAndCancelDoesNoth
     manager->getSoftkeys()[1].onPress();
     EXPECT_EQ(mutations, 0u);
     EXPECT_EQ(manager->getSoftkeys()[1].label, "Replace T5");
-    manager->getSoftkeys()[5].onPress();
+    EXPECT_EQ(manager->getSoftkeys()[0].label, "Cancel");  // the prompt owns slot 0
+    manager->getSoftkeys()[0].onPress();
     EXPECT_EQ(mutations, 0u);
     manager->getSoftkeys()[1].onPress();
     manager->getSoftkeys()[1].onPress();

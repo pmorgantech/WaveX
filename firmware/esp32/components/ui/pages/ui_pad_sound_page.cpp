@@ -252,8 +252,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
                },
                ready && model_.Snapshot().valid && model_.Snapshot().own,
                "Already inherited"};
-    keys[4] = {"Pad -", [this] { select(-1); }, !model_.Pending() && pad_ > 0, "First pad"};
-    keys[5] = {"Pad +", [this] { select(1); }, !model_.Pending() && pad_ < 15, "Last pad"};
+    keys[4] = {"< Pad", [this] { select(-1); }, !model_.Pending() && pad_ > 0, "First pad"};
+    keys[5] = {"Pad >", [this] { select(1); }, !model_.Pending() && pad_ < 15, "Last pad"};
     return keys;
 }
 size_t UIPadSoundPage::consoleState(char* out, size_t cap, size_t len) {

@@ -283,7 +283,7 @@ def test_shift_is_a_sticky_modifier(at_perform):
     esp.wait_state(samples="Memory")
     esp.key("SHIFT")
     st = esp.wait_state(shift="1")
-    assert "Up" in esp.softkeys(st), st  # the Memory view's Shift row
+    assert "Previous" in esp.softkeys(st), st  # the Memory view's Shift row
     esp.key("SHIFT")
     esp.wait_state(shift="0")
 

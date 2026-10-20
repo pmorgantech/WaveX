@@ -1282,8 +1282,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     const bool transport_ready = link_alive_ && (playhead_.playing || model_.AllReady());
     if (locks_mode_) {
         keys[1] = {"Grid", [this] { lockMode(false); }};
-        keys[2] = {"Lock -", [this] { adjustLock(4, -1); }, lock_slot_ > 0, "First lock"};
-        keys[3] = {"Lock +", [this] { adjustLock(4, 1); }, lock_slot_ < 3, "Last lock"};
+        keys[2] = {"< Lock", [this] { adjustLock(4, -1); }, lock_slot_ > 0, "First lock"};
+        keys[3] = {"Lock >", [this] { adjustLock(4, 1); }, lock_slot_ < 3, "Last lock"};
         keys[4] = {"Clear lock", [this] { setLock(0, 0); }, editable(), "Reading step"};
         keys[4].role = SoftkeyRole::Destructive;
         keys[5] = {playhead_.playing                          ? "Stop"
@@ -1297,7 +1297,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
         return keys;
     }
     if (clear_armed_) {
-        keys[1] = {"Cancel", [this] {
+        // The prompt owns the row: Cancel takes slot 0 from the step window for its duration.
+        keys[0] = {"Cancel", [this] {
                        clear_armed_ = false;
                        render();
                        UINavigator::instance().refreshSoftkeys();
@@ -1316,14 +1317,14 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     keys[1].role = SoftkeyRole::Primary;
     if (kit_view_) {
         // The same paging as the Tracks keys below, over the kit's sixteen pads.
-        keys[2] = {"Pads -", [this] { movePad(-4); }, selected_pad_ >= 4, "First four pads"};
-        keys[3] = {"Pads +", [this] { movePad(4); }, selected_pad_ < 12, "Last four pads"};
+        keys[2] = {"< Pads", [this] { movePad(-4); }, selected_pad_ >= 4, "First four pads"};
+        keys[3] = {"Pads >", [this] { movePad(4); }, selected_pad_ < 12, "Last four pads"};
     } else {
-        keys[2] = {"Tracks -",
+        keys[2] = {"< Tracks",
                    [this] { focus(getCurrentTrack() - 4, selected_step_); },
                    model_.FirstTrack() > 0,
                    "First four Tracks"};
-        keys[3] = {"Tracks +",
+        keys[3] = {"Tracks >",
                    [this] { focus(getCurrentTrack() + 4, selected_step_); },
                    model_.FirstTrack() < 12,
                    "Last four Tracks"};
@@ -1360,7 +1361,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
                },
                ready,
                "Waiting for the Track"};
-    keys[2] = {"Clear row",
+    keys[2] = {"Clear row...",
                [this] {
                    clear_armed_ = true;
                    render();

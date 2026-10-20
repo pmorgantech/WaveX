@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_key_map import map_action
+from test_key_map import _is_keys, map_action
 from wavex_target import GM_PAD_FIRST_NOTE
 
 
@@ -49,12 +49,19 @@ def test_capture_audition_save_and_assign(at_perform, daisy, source):
     assert saved["recerror"] == "0", saved
     assert int(saved["recsample"]) == sample
     esp.key("SHIFT")
-    esp.softkey("To keys" if source == 3 else "To pad")
+    esp.softkey("To Voice")
     prefix = "key" if source == 3 else "kit"
-    # To pad / To keys opens the Map editor for the take. With no cursor
-    # Voice it reads nothing yet (`*ready` stays 0): Actions > New creates it.
+    # To Voice opens the cursor Voice's map for the take. With no cursor Voice
+    # it opens as keys and reads nothing yet (`*ready` stays 0): Use Pads just
+    # switches the view, and Actions > New creates the Voice.
     esp.wait_state(assigntake=sample)
-    map_action(esp, "New keys" if source == 3 else "New kit")
+    if source != 3:
+        esp.softkey("Use Pads")
+        deadline = time.monotonic() + 5
+        while _is_keys(esp.state()):
+            assert time.monotonic() < deadline, esp.state()
+            time.sleep(0.05)
+    map_action(esp, "New keys..." if source == 3 else "New kit...")
     # The tap lands asynchronously; wait for the confirm view (3) the way
     # test_key_map / test_kit_sequence do before pressing its Confirm.
     esp.wait_state(**{prefix + "view": "3"})

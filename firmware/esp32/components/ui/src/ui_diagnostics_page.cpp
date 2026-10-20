@@ -809,7 +809,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIDiagnosticsPage::getSoftkeys() {
 
     // Page </> choose which of the seven pages shows: the header strip belongs to the
     // System mode's tabs, so this page carries its own selector.
-    keys[1] = {"Page <", [this]() {
+    keys[1] = {"< Page", [this]() {
                    setActiveTab(static_cast<uint8_t>((active_tab + TAB_COUNT - 1) % TAB_COUNT));
                }};
     keys[2] = {"Page >",

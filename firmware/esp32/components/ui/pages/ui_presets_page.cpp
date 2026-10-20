@@ -990,10 +990,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
                               plays ? "Replace on" : "Assign to",
                               track_ + 1u);
             keys[0] = {"Cancel", cancel};
-            keys[1] = {"Prev Track",
-                       [this] { pickTrack(static_cast<uint8_t>((track_ + 15) % 16)); }};
-            keys[2] = {"Next Track",
-                       [this] { pickTrack(static_cast<uint8_t>((track_ + 1) % 16)); }};
+            keys[1] = {"< Track", [this] { pickTrack(static_cast<uint8_t>((track_ + 15) % 16)); }};
+            keys[2] = {"Track >", [this] { pickTrack(static_cast<uint8_t>((track_ + 1) % 16)); }};
             keys[5] = {label,
                        [this] { sendAssign(); },
                        have && known_binding,

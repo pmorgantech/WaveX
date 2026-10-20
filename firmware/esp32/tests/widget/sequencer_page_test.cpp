@@ -301,7 +301,7 @@ TEST_F(SequencerPageTest, MelodicTracksKeepTheTrackRowsAndTrackPagingKeys) {
     EXPECT_NE(FindLabel(lv_screen_active(), "Track 1"), nullptr);
     EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "NOTE"), nullptr);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks +");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks >");
     EXPECT_NE(State().find("seqkit=0"), std::string::npos);
 }
 
@@ -313,9 +313,9 @@ TEST_F(SequencerPageTest, AKitTrackShowsPadsAsRowsAndPagesThemInFours) {
     EXPECT_EQ(FindLabel(lv_screen_active(), "Track 2"), nullptr);
     EXPECT_EQ(FindLabel(lv_screen_active(), "NOTE"), nullptr);
     auto keys = page->getSoftkeys();
-    EXPECT_EQ(keys[2].label, "Pads -");
+    EXPECT_EQ(keys[2].label, "< Pads");
     EXPECT_FALSE(keys[2].enabled);
-    ASSERT_EQ(keys[3].label, "Pads +");
+    ASSERT_EQ(keys[3].label, "Pads >");
     ASSERT_TRUE(keys[3].enabled);
     keys[3].onPress();
     Advance(2);
@@ -386,7 +386,7 @@ TEST_F(SequencerPageTest, ChangingTheTracksVoiceSwitchesTheViewWithoutLosingTheC
     EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
     EXPECT_NE(State().find("seqkit=0"), std::string::npos);
     EXPECT_NE(State().find("seqstep="), std::string::npos);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks +");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks >");
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).

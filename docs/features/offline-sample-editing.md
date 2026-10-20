@@ -499,7 +499,7 @@ this is listening comparison, without synchronized transport or loudness
 matching. **Stop** and page exit request preview stop. No automatic audition,
 load retry or Track replacement follows a save, timeout or reconnect.
 
-**To pad** and **To keys** open the existing assignment editor with the result
+**To Voice** opens the cursor Voice's assignment editor with the result
 selected; choose a pad/key zone and press **Assign sample** there. Its normal
 Voice readback and edit checks still apply. Loading for review and switching
 A/B never change Track assignments. Lost connections expire the retained Pool

@@ -986,10 +986,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                               current ? "Replace on" : "Assign to",
                               track_ + 1u);
             keys[0] = {"Cancel", cancel};
-            keys[1] = {"Prev Track",
-                       [this] { pickTrack(static_cast<uint8_t>((track_ + 15) % 16)); }};
-            keys[2] = {"Next Track",
-                       [this] { pickTrack(static_cast<uint8_t>((track_ + 1) % 16)); }};
+            keys[1] = {"< Track", [this] { pickTrack(static_cast<uint8_t>((track_ + 15) % 16)); }};
+            keys[2] = {"Track >", [this] { pickTrack(static_cast<uint8_t>((track_ + 1) % 16)); }};
             keys[5] = {label,
                        [this] { sendAssign(); },
                        have && current_known,
@@ -1079,6 +1077,14 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                            // pop and then receives the slot.
                            const auto chosen = pick_;
                            const uint8_t slot = focus_;
+                           if (cursor_on_choose_) {
+                               CursorObject voice;
+                               voice.slot = slot;
+                               voice.id = slots_[slot].id;
+                               std::snprintf(
+                                   voice.name, sizeof(voice.name), "%s", slots_[slot].name);
+                               setCurrentVoice(voice);
+                           }
                            UINavigator::instance().pop();
                            if (chosen)
                                chosen(slot);
@@ -1347,5 +1353,10 @@ std::shared_ptr<UIPage> createPoolPage() {
 }
 std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char* prompt) {
     return std::make_shared<UIPoolPage>(std::move(chosen), prompt);
+}
+std::shared_ptr<UIPage> createCursorVoicePickerPage(const char* prompt) {
+    auto page = std::make_shared<UIPoolPage>([](uint8_t) {}, prompt);
+    page->setCursorOnChoose(true);
+    return page;
 }
 }  // namespace wavex_ui

@@ -102,7 +102,7 @@ class TagsPage final : public UIPage {
                    },
                    model_.Dirty() && !model_.Pending(),
                    "No staged tags"};
-        keys[3] = {"Tag <", [this] {
+        keys[3] = {"< Tag", [this] {
                        focus_ = (focus_ + 7) % 8;
                        render();
                    }};

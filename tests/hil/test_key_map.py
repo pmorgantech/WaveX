@@ -19,7 +19,7 @@ def open_map(esp, track, keyboard=True):
 
     A Track with nothing on it has no cursor Voice: the page then reads
     nothing (`*ready` stays 0), Use Keys / Use Pads just switches the view
-    and Actions > New keys / New kit creates the Voice.
+    and Actions > New keys... / New kit... creates the Voice.
     """
     esp.perform()
     esp.track(track)
@@ -33,6 +33,14 @@ def open_map(esp, track, keyboard=True):
             break
         assert time.monotonic() < deadline, state
         time.sleep(0.05)
+    if _is_keys(state) != keyboard and not no_voice:
+        # A bound Voice's map follows that Voice's own kind once it loads (the
+        # tab rebuilds as the other kind, and Use Pads / Use Keys is disabled
+        # until then); give it a moment before forcing the view.
+        deadline = time.monotonic() + 3
+        while _is_keys(state) != keyboard and time.monotonic() < deadline:
+            time.sleep(0.05)
+            state = esp.state()
     if _is_keys(state) != keyboard:
         action = "Use Pads" if not keyboard else "Use Keys"
         esp.softkey(action)
@@ -80,7 +88,7 @@ def map_action(esp, label):
     deadline = time.monotonic() + 8.0
     while True:
         keys = esp.softkeys()
-        if "Cancel" in keys and "Save copy" in keys:
+        if "Cancel" in keys and "Save copy..." in keys:
             break
         if keys.get("Actions", (0, False, 0))[1]:
             try:
@@ -111,7 +119,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     open_keys(esp, 0)
-    map_action(esp, "New keys")
+    map_action(esp, "New keys...")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)
@@ -163,7 +171,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     # press left open would swallow the next off for note 60 on this Track.
     daisy.note(0, 60, on=False)
     stage(esp, KEYLO=48)
-    map_action(esp, "Save copy")
+    map_action(esp, "Save copy...")
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)
@@ -226,7 +234,7 @@ def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
     esp = esp32
     a, _ = sequence_samples
     open_keys(esp, 0)
-    map_action(esp, "New keys")
+    map_action(esp, "New keys...")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)
@@ -240,7 +248,7 @@ def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
     esp.page("CHOOSE", 1)
     esp.wait_state(keyready=1, keysample=a)
     stage(esp, KEYLO=48, KEYHI=60, VELLO=1, VELHI=127, ROOT=60)
-    map_action(esp, "Save copy")
+    map_action(esp, "Save copy...")
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)

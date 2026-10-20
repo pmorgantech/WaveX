@@ -67,11 +67,11 @@ class PotCalPage : public UIPage {
         auto state = wavex_panel::ReadPots();
         const bool idle = state.stage == Stage::Idle;
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[1] = {"Pot -",
+        keys[1] = {"< Pot",
                    [this] { select(-1); },
                    idle && !state.busy && selected_ > 0,
                    "Finish or cancel first"};
-        keys[2] = {"Pot +",
+        keys[2] = {"Pot >",
                    [this] { select(1); },
                    idle && !state.busy && selected_ < 3,
                    "Finish or cancel first"};
@@ -83,7 +83,7 @@ class PotCalPage : public UIPage {
                    [this] { advance(); },
                    !state.busy && state.adc_ready && state.stage != Stage::Verify,
                    "Waiting for a valid sweep / ADC"};
-        keys[4] = {"Cancel",
+        keys[0] = {"Cancel",
                    [] { wavex_panel::CancelPotCalibration(); },
                    !idle && !state.busy,
                    "No calibration in progress"};

@@ -548,7 +548,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getSoftkeys() {
 // Shifted row: sample selection, parameter operations and standalone file saves.
 std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Select", []() { UINavigator::instance().push(createSamplePickerPage()); }};
+    keys[0] = {"Select...", []() { UINavigator::instance().push(createSamplePickerPage()); }};
     keys[1] = {loop_enabled_ ? "Loop Off" : "Loop On", [this]() {
                    if (!has_sample_ || seam_pending_)
                        return;
@@ -582,7 +582,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
                rom_sample ? "ROM waveform is read-only. Use Save As." : "Select a sample",
                false,
                SoftkeyRole::Primary};
-    keys[4] = {"Save As",
+    keys[4] = {"Save as...",
                [this] {
                    if (sampleAvailable())
                        UINavigator::instance().push(createSampleFilePage(currentSampleId(), true));

@@ -26,6 +26,9 @@ class UIPoolPage : public UIPage {
     using PickCallback = std::function<void(uint8_t voice_slot)>;
     UIPoolPage() = default;
     UIPoolPage(PickCallback pick, const char* prompt);
+    /// Pick mode browses without moving the cursor Voice; a chooser opened to change the
+    /// cursor itself (Record's To Voice destination) asks Choose to set it.
+    void setCursorOnChoose(bool on) { cursor_on_choose_ = on; }
     explicit UIPoolPage(const WaveX::Protocol::PresetEditOpMessage& target);
     bool canLeave() override;
     void onTrackChanged() override;
@@ -143,6 +146,7 @@ class UIPoolPage : public UIPage {
     uint8_t focus_ = 0, page_ = 0, source_ = 0, track_ = 0;
     Mode mode_ = Mode::Browse;
     PickCallback pick_;
+    bool cursor_on_choose_ = false;
     char prompt_[64]{};
     Sheet sheet_mode_ = Sheet::None;
     char message_[240]{};
@@ -150,6 +154,8 @@ class UIPoolPage : public UIPage {
 std::shared_ptr<UIPage> createPoolPage();
 // A Voice chooser over the Pool grid; `chosen` runs after the page has closed.
 std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char* prompt);
+// The same chooser, whose Choose makes the focused Voice the cursor Voice.
+std::shared_ptr<UIPage> createCursorVoicePickerPage(const char* prompt);
 }  // namespace wavex_ui
 
 namespace wavex_ui {

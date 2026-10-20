@@ -624,12 +624,15 @@ void UIPadMapPage::service() {
                                            : "Actions > New kit creates a drum Voice. Use "
                                              "Keys switches mode."));
         }
-        if (follow_mode_) {
-            follow_mode_ = false;
-            if (map_.loaded && keyboard_ != (map_.mode == 0)) {
-                rebuild(map_.mode == 0);
-                return;
-            }
+        // A following page (the Map tab, To Voice) shows the Voice's own kind: whenever
+        // a loaded readback disagrees with the view, rebuild as the other kind. Not a
+        // one-shot: the tab outlives the Voice it was built for, and a readback that
+        // arrives before the map is loaded must not use the chance up. A conversion
+        // the user asks for lands as the Daisy's new mode, so the view and the Voice
+        // never fight.
+        if (follow_mode_ && map_.loaded && keyboard_ != (map_.mode == 0)) {
+            rebuild(map_.mode == 0);
+            return;
         }
         if (changed)
             UINavigator::instance().refreshSoftkeys();
@@ -1222,7 +1225,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        "Waiting for confirmed Voice"};
             keys[1].role = SoftkeyRole::Primary;
         } else if (view_ == View::Actions) {
-            keys[1] = {keyboard_ ? "New keys" : "New kit",
+            keys[1] = {keyboard_ ? "New keys..." : "New kit...",
                        [this] {
                            closeOverlay();
                            quick_kit_ = false;
@@ -1238,7 +1241,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        canCreate(),
                        "Waiting for the audio engine"};
             keys[1].role = SoftkeyRole::Destructive;
-            keys[2] = {keyboard_ ? "Rename" : "Sound",
+            keys[2] = {keyboard_ ? "Rename..." : "Sound",
                        [this] {
                            if (keyboard_)
                                showNames(VOICE_OP_SET_NAME);
@@ -1247,7 +1250,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        },
                        keyboard_ ? idle && map_.loaded : ready && selectedSample(),
                        "Choose a populated pad"};
-            keys[3] = {"Save copy",
+            keys[3] = {"Save copy...",
                        [this] { showNames(VOICE_OP_SAVE); },
                        idle && map_.loaded,
                        "No Voice to save"};
@@ -1279,7 +1282,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                            UINavigator::instance().refreshSoftkeys();
                        }};
             if (!multiple_)
-                keys[4] = {"From card", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
+                keys[4] = {
+                    "From card...", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
             if (keyboard_ && multiple_)
                 keys[4] = {spread_keys_ ? "Keep ranges" : "Spread keys", [this] {
                                spread_keys_ = !spread_keys_;
@@ -1335,11 +1339,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                idle || (alive_ && !voice_id_ && !pending_id_),
                "Finish pending edits first"};
     if (keyboard_)
-        keys[5] = {"New drum kit", [this] { newKit(); }, canCreate(), "Finish pending edits first"};
+        keys[5] = {
+            "New drum kit...", [this] { newKit(); }, canCreate(), "Finish pending edits first"};
     if (!assign_sample_)
-        keys[2] = {"From card", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
+        keys[2] = {"From card...", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
     if (!keyboard_ && voice_id_)
-        keys[5] = {"Fill pads", [this] { fillPads(); }, ready, "Waiting for Voice"};
+        keys[5] = {"Fill pads...", [this] { fillPads(); }, ready, "Waiting for Voice"};
     if (keyboard_ && keyDirty()) {
         keys[2] = {"Apply", [this] { applyKeys(); }, editable(), "Updating map"};
         keys[2].role = SoftkeyRole::Primary;
@@ -1393,7 +1398,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
         return keys;
     }
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[1] = {"Rename",
+    keys[1] = {"Rename...",
                [this] { showNames(VOICE_OP_SET_NAME); },
                valid_ && map_.loaded && !map_.busy && !pending_id_,
                "No Voice"};
@@ -1407,13 +1412,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
                [this] { openProcess(); },
                editable() && selectedSample(),
                "Assign a sample first"};
-    keys[5] = {"Track +",
-               [this] {
-                   setCurrentTrack(getCurrentTrack() + 1);
-                   onTrackChanged();
-               },
-               getCurrentTrack() < 15,
-               "Last Track"};
+    // The Track changes from the header's Track chip (the Track picker) or the panel's
+    // TRACK_PREV / TRACK_NEXT, as on every page; this row once had its own "Track +".
     return keys;
 }
 size_t UIPadMapPage::consoleState(char* out, size_t cap, size_t len) {
@@ -1637,9 +1637,6 @@ std::shared_ptr<UIPage> createKeyMapPage() {
 }
 std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample) {
     return std::make_shared<UIPadMapPage>(true, sample, true);
-}
-std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
-    return std::make_shared<UIPadMapPage>(keyboard, sample);
 }
 std::shared_ptr<UIPage> createPadMapPage() {
     return std::make_shared<UIPadMapPage>();
