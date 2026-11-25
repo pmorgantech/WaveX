@@ -20,7 +20,7 @@ class MidiOutputRoute : public ::testing::Test {
         Ready(Port::Usb, false);
     }
 };
-TEST_F(MidiOutputRoute, UartAndUnifiedClockMessagesReachIndependentQueues) {
+TEST_F(MidiOutputRoute, UartClockMessagesReachIndependentQueues) {
     SeqClockOutMessage message(MIDI_CLK_SPP, 5, 0x321);
     router.route_uart_message(
         MSG_SEQ_CLOCK_OUT, reinterpret_cast<uint8_t*>(&message), sizeof(message), 0, 1);
@@ -31,9 +31,8 @@ TEST_F(MidiOutputRoute, UartAndUnifiedClockMessagesReachIndependentQueues) {
     ASSERT_TRUE(Take(Port::Usb, packet));
     EXPECT_EQ(packet.Usb()[0], 3);
     message = {MIDI_CLK_START, 6, 0};
-    auto wire = WaveX::Test::ProtocolTestHelper::CreateWaveXPacket(
-        MSG_SEQ_CLOCK_OUT, &message, sizeof(message));
-    router.route_packet(wire.data(), wire.size());
+    router.route_uart_message(
+        MSG_SEQ_CLOCK_OUT, reinterpret_cast<uint8_t*>(&message), sizeof(message), 0, 2);
     ASSERT_TRUE(Take(Port::Usb, packet));
     EXPECT_EQ(packet.bytes[0], 0xfa);
     ASSERT_TRUE(Take(Port::Din, packet));
@@ -48,11 +47,6 @@ TEST_F(MidiOutputRoute, InvalidPayloadsAcksAndUnavailablePortCannotLeakMessages)
     router.route_uart_message(MSG_SEQ_CLOCK_OUT, bytes, sizeof(message), PKT_FLAG_ACK, 1);
     message.reserved = 1;
     router.route_uart_message(MSG_SEQ_CLOCK_OUT, bytes, sizeof(message), 0, 1);
-    uint8_t padded[9]{};
-    padded[8] = 1;
-    auto wire = WaveX::Test::ProtocolTestHelper::CreateWaveXPacket(
-        MSG_SEQ_CLOCK_OUT, padded, sizeof(padded));
-    router.route_packet(wire.data(), wire.size());
     WaveX::Midi::ClockPacket packet;
     EXPECT_FALSE(Take(Port::Din, packet));
     EXPECT_FALSE(Take(Port::Usb, packet));

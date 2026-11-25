@@ -19,8 +19,4 @@ esp_err_t EnsureSpiBus() {
     owned = error == ESP_OK;
     return error;  // INVALID_STATE is not permission to take over somebody else's bus
 }
-void CloseSpiBus() {
-    if (owned && spi_bus_free(kPanelSpiHost) == ESP_OK)
-        owned = false;
-}
 }  // namespace wavex_panel

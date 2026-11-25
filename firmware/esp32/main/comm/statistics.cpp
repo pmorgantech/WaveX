@@ -341,10 +341,6 @@ void StatisticsManager::update_meter_data(float rms_left,
 #endif
     m_meter_data.valid = true;
     taskEXIT_CRITICAL(&m_meter_lock);
-
-    // Outside the spinlock above: that one guards the meter snapshot, and a
-    // spinlock must not span a callback. The slot has its own mutex.
-    m_meter_listener.invoke(rms_left, rms_right, peak_left, peak_right);
 }
 
 void StatisticsManager::get_meter_data(wavex_meter_data_t* out) const {
@@ -354,15 +350,6 @@ void StatisticsManager::get_meter_data(wavex_meter_data_t* out) const {
     taskENTER_CRITICAL(&m_meter_lock);
     *out = m_meter_data;
     taskEXIT_CRITICAL(&m_meter_lock);
-}
-
-void StatisticsManager::set_meter_callback(void (*callback)(float rms_left,
-                                                            float rms_right,
-                                                            float peak_left,
-                                                            float peak_right,
-                                                            void* user_data),
-                                           void* user_data) {
-    m_meter_listener.set(callback, user_data);
 }
 
 void StatisticsManager::set_storage_status_callback(void (*callback)(bool mounted, void* user_data),

@@ -33,8 +33,6 @@
 #include "ui/ui_screenshot.h"
 #include "ui_task.h"
 
-#include <atomic>
-
 // LVGL includes
 #include "esp_heap_caps.h"
 #include "esp_lvgl_port.h"
@@ -60,10 +58,6 @@ static const uint32_t MAX_REFRESH_INTERVAL_MS = 100;  // 10 FPS minimum
 
 // Global UITask instance (singleton pattern)
 static UITask *g_ui_task_instance = nullptr;
-
-// Shutdown handshake. The UI task takes the LVGL port lock, so deleting it
-// outright could leave that lock held forever and wedge the LVGL port task.
-static std::atomic<bool> s_ui_running{false};
 
 // UITask class implementation
 UITask::UITask(WaveX::Comm::ICommInterface &comm_interface) : m_comm_interface(comm_interface) {
@@ -121,7 +115,6 @@ esp_err_t UITask::start() {
 
     wavex_ui::InputDispatcher::instance().setActiveContext(wavex_ui::createNavigationContext());
 
-    s_ui_running = true;
     TaskHandle_t handle = NULL;
     BaseType_t task_ret =
         xTaskCreatePinnedToCore(uiTaskFunction,
@@ -132,40 +125,15 @@ esp_err_t UITask::start() {
                                 &handle,
                                 1  // Run on Core 1
         );
-    m_context.ui_task_handle = handle;
 
     if (task_ret != pdPASS) {
         ESP_LOGE(TAG, "Failed to create UI task");
-        s_ui_running = false;
         return ESP_FAIL;
     }
 
     g_ui_task_instance = this;
 
     ESP_LOGI(TAG, "UITask started successfully");
-    return ESP_OK;
-}
-
-esp_err_t UITask::stop() {
-    ESP_LOGI(TAG, "Stopping UITask");
-
-    // Ask the task to leave rather than deleting it. Its loop takes the LVGL
-    // port lock (input dispatch, deferred updates, lv_refr_now), and killing
-    // it inside one of those regions would leave the lock held forever and
-    // wedge the LVGL port task with it. It exits between passes, always
-    // unlocked, and clears its own handle.
-    s_ui_running = false;
-    for (int waited_ms = 0; m_context.ui_task_handle != NULL && waited_ms < 500; waited_ms += 10) {
-        vTaskDelay(pdMS_TO_TICKS(10));
-    }
-    if (m_context.ui_task_handle != NULL) {
-        ESP_LOGE(TAG, "UI task did not exit; leaving the display up");
-        return ESP_ERR_TIMEOUT;
-    }
-
-    wavex_ui::DisplayManager::instance().deinit();
-
-    ESP_LOGI(TAG, "UITask stopped");
     return ESP_OK;
 }
 
@@ -212,7 +180,7 @@ void UITask::run() {
 
     ESP_LOGI(TAG, "UI loop started with adaptive refresh rate control");
     wavex_console_start();
-    while (s_ui_running) {
+    for (;;) {
         auto &input = wavex_ui::InputDispatcher::instance();
         // Older queued keys select the page/Track before newly polled controls.
         // Limit the drain to one queue capacity so producers cannot starve us.
@@ -255,12 +223,6 @@ void UITask::run() {
 
         vTaskDelay(pdMS_TO_TICKS(32));  // 32ms delay for 30 FPS theoretical maximum
     }
-
-    // Reached only via stop(). Published before self-deleting, and always
-    // outside LV_LOCK, so the port lock cannot be left held.
-    ESP_LOGI(TAG, "UI task exiting");
-    m_context.ui_task_handle = NULL;
-    vTaskDelete(NULL);
 }
 
 // Global functions for C compatibility
@@ -284,21 +246,4 @@ esp_err_t wavex_ui_task_start(WaveX::Comm::ICommInterface &comm_interface) {
     }
 
     return g_ui_task_instance->start();
-}
-
-esp_err_t wavex_ui_task_stop(void) {
-    if (!g_ui_task_instance) {
-        ESP_LOGW(TAG, "UI task not started");
-        return ESP_OK;
-    }
-
-    esp_err_t ret = g_ui_task_instance->stop();
-    if (ret != ESP_OK) {
-        // The task still owns this object when its exit handshake times out.
-        // Keep it alive so a later stop can finish safely.
-        return ret;
-    }
-    delete g_ui_task_instance;
-    g_ui_task_instance = nullptr;
-    return ret;
 }

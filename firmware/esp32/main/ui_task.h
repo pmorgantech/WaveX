@@ -25,8 +25,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include <atomic>
-
 // Forward declarations - only define when not in test mode
 #ifndef WAVEX_TEST_BUILD
 typedef struct _lv_obj_t lv_obj_t;
@@ -38,12 +36,6 @@ typedef struct _lv_timer_t lv_timer_t;
 
 // UI Context - encapsulates all UI state (moved from global to class)
 struct UiContext {
-    // Task handle. Written by start()/run() (different tasks/cores) and
-    // polled by stop() from whichever task calls it - atomic per
-    // docs/esp32p4_coding_guide.md (do not use a plain pointer or `volatile`
-    // for cross-task synchronization).
-    std::atomic<TaskHandle_t> ui_task_handle{NULL};
-
     WaveX::Comm::ICommInterface *comm_interface = nullptr;
 
     // Adaptive refresh rate control
@@ -59,7 +51,6 @@ class UITask {
 
     esp_err_t init();
     esp_err_t start();
-    esp_err_t stop();
 
    private:
     WaveX::Comm::ICommInterface &m_comm_interface;
@@ -78,6 +69,5 @@ class UITask {
 
 // Global functions (for C compatibility)
 esp_err_t wavex_ui_task_start(WaveX::Comm::ICommInterface &comm_interface);
-esp_err_t wavex_ui_task_stop(void);
 
 #endif  // WAVEX_TEST_BUILD

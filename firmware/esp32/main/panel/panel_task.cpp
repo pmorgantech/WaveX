@@ -17,7 +17,6 @@ wavex_ui::PanelLedFrame published;
 uint32_t published_at = 0;
 Status status;
 std::atomic<TaskHandle_t> task{nullptr};
-std::atomic<bool> running{false};
 uint32_t nowMs() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
@@ -29,7 +28,7 @@ void run(void*) {
     Status local;
     bool attempted = false;
     uint32_t checked_at = nowMs() - 20, attempted_at = 0;
-    while (running.load()) {
+    for (;;) {
         pcnt_poll();
         ServicePots(nowMs());
         const uint32_t now = nowMs();
@@ -75,14 +74,6 @@ void run(void*) {
         }
         vTaskDelay(pdMS_TO_TICKS(2));
     }
-    backend.shutdown();
-    StopPots();
-    CloseSpiBus();
-    portENTER_CRITICAL(&mux);
-    status.ready = status.applied = false;
-    portEXIT_CRITICAL(&mux);
-    task.store(nullptr);
-    vTaskDelete(nullptr);
 }
 }  // namespace
 esp_err_t Start() {
@@ -93,21 +84,12 @@ esp_err_t Start() {
     published_at = 0;
     status = {};
     portEXIT_CRITICAL(&mux);
-    running.store(true);
     TaskHandle_t handle = nullptr;
-    if (xTaskCreate(run, "panel_task", 4096, nullptr, 5, &handle) != pdPASS) {
-        running.store(false);
+    if (xTaskCreate(run, "panel_task", 4096, nullptr, 5, &handle) != pdPASS)
         return ESP_ERR_NO_MEM;
-    }
     task.store(handle);
     xTaskNotifyGive(handle);
     return ESP_OK;
-}
-esp_err_t Stop() {
-    running.store(false);
-    for (int waited = 0; task.load() && waited < 500; waited += 10)
-        vTaskDelay(pdMS_TO_TICKS(10));
-    return task.load() ? ESP_ERR_TIMEOUT : ESP_OK;
 }
 void Publish(const wavex_ui::PanelLedFrame& frame, uint32_t now_ms) {
     portENTER_CRITICAL(&mux);

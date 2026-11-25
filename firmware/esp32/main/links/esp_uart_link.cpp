@@ -46,7 +46,6 @@ struct uart_msg_entry_t {
     uint8_t frame[UART_MAX_PAYLOAD + UART_FRAME_OVERHEAD];
     size_t frame_len = 0;
     uint16_t seq = 0;
-    bool pending = false;
 };
 
 // Individual counters are atomic; a diagnostic read is not a synchronized
@@ -73,7 +72,6 @@ std::atomic<uint8_t> s_drop_left{0};
 std::atomic<TaskHandle_t> s_uart_task_handle{nullptr};
 QueueHandle_t s_uart_event_queue = nullptr;
 SemaphoreHandle_t s_uart_mutex = nullptr;
-bool s_uart_driver_installed = false;
 
 // Guarded by s_uart_mutex on every access below; plain ints rather than
 // volatile/atomic because the mutex already provides the ordering guarantee -
@@ -87,8 +85,6 @@ static int s_msg_count = 0;
 // review P3.14) over caller-provided storage. Only uart_task touches it.
 static uint8_t s_rx_storage[RX_PENDING_CAPACITY];
 static WaveX::UartProtocol::FrameScanner s_scanner(s_rx_storage, sizeof(s_rx_storage));
-
-static std::atomic<bool> s_uart_running{false};
 
 // Waking the TX side.
 //
@@ -237,7 +233,6 @@ bool dequeue_tx_entry(uart_msg_entry_t& out_entry) {
     if (has_entry) {
         uart_msg_entry_t& entry = s_msg_queue[s_msg_head];
         out_entry = entry;
-        entry.pending = false;
         s_msg_head = (s_msg_head + 1) % MSG_QUEUE_SIZE;
         s_msg_count = s_msg_count - 1;
         UART_LOGI(TAG,
@@ -282,7 +277,7 @@ void uart_task(void* /*param*/) {
     uint32_t rx_overflows = 0, framing_errors = 0, parity_errors = 0;
 #endif
 
-    while (s_uart_running) {
+    for (;;) {
         // This task starts independently of LCD/LVGL. Never hold s_uart_mutex
         // when entering the note owner: its sender acquires the link mutex.
         inter_mcu_service_note_releases();
@@ -446,11 +441,6 @@ void uart_task(void* /*param*/) {
             stall_at = stall_now;
         }
     }
-
-    UART_LOGI(TAG, "UART task stopping");
-    // The link has application lifetime; no task tears down its resources.
-    s_uart_task_handle = nullptr;
-    vTaskDelete(nullptr);
 }
 
 }  // namespace
@@ -535,14 +525,12 @@ esp_err_t uart_link_init(void) {
         return err;
     }
 
-    s_uart_driver_installed = true;
     // The default 120-byte threshold leaves only eight bytes (tens of
     // microseconds at the link baud) before the 128-byte FIFO overflows. Service half-full instead;
     // the IDF ISR is kept in IRAM by sdkconfig.defaults during flash writes.
     err = uart_set_rx_full_threshold(WAVEX_ESP_UART_INTER_NUM, 64);
     if (err != ESP_OK) {
         uart_driver_delete(WAVEX_ESP_UART_INTER_NUM);
-        s_uart_driver_installed = false;
         s_uart_event_queue = nullptr;
         return err;
     }
@@ -550,12 +538,10 @@ esp_err_t uart_link_init(void) {
     if (!s_uart_mutex) {
         UART_LOGE(TAG, "Failed to create UART mutex");
         uart_driver_delete(WAVEX_ESP_UART_INTER_NUM);
-        s_uart_driver_installed = false;
         s_uart_event_queue = nullptr;
         return ESP_ERR_NO_MEM;
     }
 
-    s_uart_running = true;
     // Init precedes task creation and producer admission. Diagnostics use
     // relaxed atomics: counters carry no ownership/publication relationship.
     s_stats.packets_sent.store(0, std::memory_order_relaxed);
@@ -665,7 +651,6 @@ int uart_link_send(uint16_t msg_type, const void* payload, uint16_t len) {
 
     entry.frame_len = frame_len;
     entry.seq = seq;
-    entry.pending = true;
 
     s_msg_tail = (s_msg_tail + 1) % MSG_QUEUE_SIZE;
     s_msg_count = s_msg_count + 1;

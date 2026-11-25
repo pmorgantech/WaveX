@@ -37,8 +37,6 @@ esp_err_t spi_link_start(void);
 // retains DMA ownership; retry after the master completes the pending frame.
 esp_err_t spi_link_stop(void);
 int spi_link_send(uint16_t type, const void* payload, uint16_t len);
-int spi_link_recv(void** out);
-void spi_link_recycle(void* p, int is_rx);
 
 typedef struct {
     uint32_t packets_sent;
@@ -54,8 +52,6 @@ void spi_link_get_stats(spi_link_stats_t* stats);
 void spi_link_log_stats(void);
 
 bool spi_link_is_active(void);
-
-void spi_link_set_packet_callback(void (*callback)(const uint8_t* data, size_t length));
 
 #endif  // WAVEX_SPI_LINK_ENABLED
 

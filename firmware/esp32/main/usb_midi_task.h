@@ -1,6 +1,9 @@
 /**
  * @file usb_midi_task.h
- * @brief USB MIDI device I/O task (roadmap Phase 2.P.5)
+ * @brief USB MIDI device-mode I/O task (roadmap Phase 2.P.5)
+ *
+ * Device mode only. Host mode (a USB MIDI keyboard plugged into WaveX) lives
+ * in usb_midi_host.cpp; usb_midi_port.cpp picks one at boot.
  *
  * Presents the ESP32-P4's native USB-OTG port as a class-compliant USB
  * MIDI device (via the esp_tinyusb device stack), so a host DAW/computer

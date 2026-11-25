@@ -19,7 +19,6 @@
 #include <gtest/gtest.h>
 
 #include "../../mocks/esp32_mocks.h"
-#include "../../utils/test_helpers.h"
 #include "protocol.h"
 
 #include <cstring>
@@ -99,18 +98,29 @@ class PacketRouterTest : public ::testing::Test {
                cap.cv_cal_calls;
     }
 
+    // Delivers a fixed-size message exactly as the UART RX task does.
+    template <class T>
+    void Route(uint8_t type, const T& msg, uint8_t flags = 0, uint16_t sequence = 1) {
+        router_->route_uart_message(
+            type, reinterpret_cast<const uint8_t*>(&msg), sizeof(msg), flags, sequence);
+    }
+
+    // Same, but with one extra trailing zero byte: fixed messages must be exact.
+    template <class T>
+    void RouteOversized(uint8_t type, const T& msg, uint16_t sequence = 1) {
+        std::vector<uint8_t> bytes(sizeof(msg) + 1, 0);
+        memcpy(bytes.data(), &msg, sizeof(msg));
+        router_->route_uart_message(type, bytes.data(), bytes.size(), 0, sequence);
+    }
+
     std::unique_ptr<PacketRouter> router_;
 };
 
-// A CRC-valid unified packet must reach the real heartbeat handler, which
-// converts the x10 wire fields to percent before handing them to inter_mcu.
-TEST_F(PacketRouterTest, RouteValidHeartbeatPacketReachesBackendWithConvertedCpu) {
+// A heartbeat must reach the real handler, which converts the x10 wire
+// fields to percent before handing them to inter_mcu.
+TEST_F(PacketRouterTest, RouteHeartbeatReachesBackendWithConvertedCpu) {
     HeartbeatMessage msg(1000, 5000, 10000, 256, 128, 512);
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_HEARTBEAT, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_HEARTBEAT, msg);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.heartbeat_calls, 1);
@@ -122,13 +132,9 @@ TEST_F(PacketRouterTest, RouteValidHeartbeatPacketReachesBackendWithConvertedCpu
     EXPECT_FLOAT_EQ(cap.hb_cpu_max, 51.2f);
 }
 
-TEST_F(PacketRouterTest, RouteValidSyncPacketDispatchesTimestamp) {
+TEST_F(PacketRouterTest, RouteSyncDispatchesTimestamp) {
     SyncMessage msg(0xCAFE1234);
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_SYNC, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_SYNC, msg);
 
     EXPECT_EQ(g_handlers.sync_calls, 1);
     EXPECT_EQ(g_handlers.sync_timestamp, 0xCAFE1234u);
@@ -137,11 +143,7 @@ TEST_F(PacketRouterTest, RouteValidSyncPacketDispatchesTimestamp) {
 // Q15 wire values must arrive at the meter listener boundary as 0.0-1.0.
 TEST_F(PacketRouterTest, RouteMeterPushConvertsQ15ToFloat) {
     MeterPushMessage msg(0x7FFF, 0x4000, 0x7FFF, 0x2000);
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_METER_PUSH, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_METER_PUSH, msg);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.meter_calls, 1);
@@ -155,17 +157,18 @@ TEST_F(PacketRouterTest, RouteMeterPushConvertsQ15ToFloat) {
 TEST_F(PacketRouterTest, RouteBrowseRespForwardsPayloadVerbatim) {
     std::vector<FileEntryWire> entries = {FileEntryWire(1, 0, "dir1"),
                                           FileEntryWire(0, 1024, "file1.wav")};
-    std::vector<uint8_t> packet = ProtocolTestHelper::CreateBrowseRespPacket(2, entries);
-    ASSERT_FALSE(packet.empty());
+    const BrowseRespHeader wire_header(2, static_cast<uint8_t>(entries.size()));
+    std::vector<uint8_t> payload(sizeof(wire_header) + entries.size() * sizeof(FileEntryWire));
+    memcpy(payload.data(), &wire_header, sizeof(wire_header));
+    memcpy(payload.data() + sizeof(wire_header),
+           entries.data(),
+           entries.size() * sizeof(FileEntryWire));
 
-    router_->route_packet(packet.data(), packet.size());
+    router_->route_uart_message(MSG_BROWSE_RESP, payload.data(), payload.size(), 0, 1);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.browse_resp_calls, 1);
-    // WaveX packets are size-class quantized (32..2048 bytes total), so the
-    // delivered payload may carry zero padding after the real content.
-    ASSERT_GE(cap.browse_resp_data.size(),
-              sizeof(BrowseRespHeader) + entries.size() * sizeof(FileEntryWire));
+    ASSERT_EQ(cap.browse_resp_data.size(), payload.size());
 
     BrowseRespHeader header;
     memcpy(&header, cap.browse_resp_data.data(), sizeof(header));
@@ -180,11 +183,7 @@ TEST_F(PacketRouterTest, RouteBrowseRespForwardsPayloadVerbatim) {
 
 TEST_F(PacketRouterTest, RouteErrorMessageDeliversCodeAndBoundedText) {
     ErrorMessage msg(0x0042, "Test error");
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_ERROR, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_ERROR, msg);
 
     EXPECT_EQ(g_handlers.error_calls, 1);
     EXPECT_EQ(g_handlers.error_code, 0x0042);
@@ -193,11 +192,7 @@ TEST_F(PacketRouterTest, RouteErrorMessageDeliversCodeAndBoundedText) {
 
 TEST_F(PacketRouterTest, RouteSampleStatusForwardsAllFields) {
     SampleStatusMessage msg(7, 1, 2, 48000, 12345);
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_SAMPLE_STATUS, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_SAMPLE_STATUS, msg);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.sample_status_calls, 1);
@@ -218,11 +213,7 @@ TEST_F(PacketRouterTest, RouteVoiceStatusForwardsInspectionAndProgressFields) {
     msg.current_bytes = 2000;
     msg.current_loaded_bytes = 1000;
     std::strcpy(msg.current_name, "soft.wav");
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_STATUS, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_VOICE_STATUS, msg);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.voice_status_calls, 1);
@@ -233,19 +224,15 @@ TEST_F(PacketRouterTest, RouteVoiceStatusForwardsInspectionAndProgressFields) {
 
 TEST_F(PacketRouterTest, RouteStorageStatusConvertsWireByteToBool) {
     StorageStatusMessage mounted(1);
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_STORAGE_STATUS, &mounted, sizeof(mounted));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_STORAGE_STATUS, mounted);
 
     StorageStatusMessage unmounted(0);
-    std::vector<uint8_t> packet2 =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_STORAGE_STATUS, &unmounted, sizeof(unmounted));
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.storage_status_calls, 1);
     EXPECT_TRUE(cap.storage_status_mounted);
 
-    router_->route_packet(packet2.data(), packet2.size());
+    Route(MSG_STORAGE_STATUS, unmounted);
     ASSERT_EQ(cap.storage_status_calls, 2);
     EXPECT_FALSE(cap.storage_status_mounted);
 }
@@ -254,17 +241,14 @@ TEST_F(PacketRouterTest, RouteStorageStatusConvertsWireByteToBool) {
 // false; both directions must survive the trip.
 TEST_F(PacketRouterTest, RouteSampleStopRespConvertsSuccessByte) {
     SampleStopRespMessage ok(1);
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_SAMPLE_STOP_RESP, &ok, sizeof(ok));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_SAMPLE_STOP_RESP, ok);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.stop_resp_calls, 1);
     EXPECT_TRUE(cap.stop_resp_success);
 
     SampleStopRespMessage failed(0);
-    packet = ProtocolTestHelper::CreateWaveXPacket(MSG_SAMPLE_STOP_RESP, &failed, sizeof(failed));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_SAMPLE_STOP_RESP, failed);
     ASSERT_EQ(cap.stop_resp_calls, 2);
     EXPECT_FALSE(cap.stop_resp_success);
 }
@@ -288,11 +272,7 @@ TEST_F(PacketRouterTest, RouteEnvelopeChunkDeliversColumns) {
     msg.columns[1] = EnvelopeColumn8{-20, 20};
     msg.columns[2] = EnvelopeColumn8{-30, 30};
 
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_ENVELOPE_CHUNK, &msg, sizeof(msg));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_ENVELOPE_CHUNK, msg);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.envelope_chunk_calls, 1);
@@ -319,68 +299,30 @@ TEST_F(PacketRouterTest, RouteEnvelopeChunkMalformedIsDropped) {
 
     // channels == 0
     msg.header.channels = 0;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_ENVELOPE_CHUNK, &msg, sizeof(msg));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_ENVELOPE_CHUNK, msg);
     EXPECT_EQ(GetInterMcuCapture().envelope_chunk_calls, 0);
 
     // channels > 2
     msg.header.channels = 3;
-    packet = ProtocolTestHelper::CreateWaveXPacket(MSG_ENVELOPE_CHUNK, &msg, sizeof(msg));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_ENVELOPE_CHUNK, msg);
     EXPECT_EQ(GetInterMcuCapture().envelope_chunk_calls, 0);
 
     // stereo claim with mono-sized payload: 2 columns * 2 channels needs 4
-    // EnvelopeColumn values but only 2 are present. Routed through the UART
-    // entry point because the unified-packet path pads payloads up to the
-    // packet size class, which would mask the truncation.
+    // EnvelopeColumn values but only 2 are present.
     msg.header.channels = 2;
-    router_->route_uart_message(
-        MSG_ENVELOPE_CHUNK, reinterpret_cast<const uint8_t*>(&msg), sizeof(msg), 0, 1);
+    Route(MSG_ENVELOPE_CHUNK, msg);
     EXPECT_EQ(GetInterMcuCapture().envelope_chunk_calls, 0);
-}
-
-TEST_F(PacketRouterTest, RouteInvalidPacketTooSmall) {
-    std::vector<uint8_t> small_packet = {0x00, 0x01, 0x02};
-    router_->route_packet(small_packet.data(), small_packet.size());
-    EXPECT_EQ(TotalDispatches(), 0);
-}
-
-TEST_F(PacketRouterTest, RouteInvalidPacketCorruptedCRC) {
-    std::vector<uint8_t> packet = ProtocolTestHelper::CreateHeartbeatPacket(1000, 5000, 10000);
-    packet[packet.size() - 2] ^= 0xFF;
-    packet[packet.size() - 1] ^= 0xFF;
-
-    router_->route_packet(packet.data(), packet.size());
-    EXPECT_EQ(TotalDispatches(), 0);
-}
-
-// route_uart_message is the entry point the UART RX task actually uses; the
-// already-parsed payload must dispatch identically to the unified-packet path.
-TEST_F(PacketRouterTest, RouteUartMessageDispatchesHeartbeat) {
-    HeartbeatMessage msg(1000, 5000, 10000, 256, 128, 512);
-    router_->route_uart_message(
-        MSG_HEARTBEAT, reinterpret_cast<const uint8_t*>(&msg), sizeof(msg), 0, 0x1234);
-
-    const auto& cap = GetInterMcuCapture();
-    ASSERT_EQ(cap.heartbeat_calls, 1);
-    EXPECT_EQ(cap.hb_uptime_ms, 1000u);
-    EXPECT_FLOAT_EQ(cap.hb_cpu_avg, 25.6f);
 }
 
 // Unknown message types must go to handle_unknown_message with the original
 // type and payload length, and nowhere else.
 TEST_F(PacketRouterTest, RouteUnknownMessage) {
     uint8_t unknown_payload[] = {0x01, 0x02, 0x03};
-    std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(0xEE, unknown_payload, sizeof(unknown_payload));
-    ASSERT_FALSE(packet.empty());
-
-    router_->route_packet(packet.data(), packet.size());
+    router_->route_uart_message(0xEE, unknown_payload, sizeof(unknown_payload), 0, 1);
 
     EXPECT_EQ(g_handlers.unknown_calls, 1);
     EXPECT_EQ(g_handlers.unknown_type, 0xEE);
-    // Size-class padding: the delivered length is at least the payload sent.
-    EXPECT_GE(g_handlers.unknown_len, sizeof(unknown_payload));
+    EXPECT_EQ(g_handlers.unknown_len, sizeof(unknown_payload));
     EXPECT_EQ(TotalDispatches(), 1);
 }
 
@@ -396,9 +338,7 @@ TEST_F(PacketRouterTest, AckFlagSuppressesHandlerButCountsPacket) {
     });
 
     HeartbeatMessage msg(1000, 5000, 10000, 256, 128, 512);
-    std::vector<uint8_t> packet = ProtocolTestHelper::CreateWaveXPacket(
-        MSG_HEARTBEAT, &msg, sizeof(msg), 0x1234, PKT_FLAG_ACK);
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_HEARTBEAT, msg, PKT_FLAG_ACK, 0x1234);
 
     EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 0);
     EXPECT_EQ(stats_calls, 1);
@@ -407,9 +347,7 @@ TEST_F(PacketRouterTest, AckFlagSuppressesHandlerButCountsPacket) {
 
 TEST_F(PacketRouterTest, NackFlagSuppressesHandler) {
     HeartbeatMessage msg(1000, 5000, 10000, 256, 128, 512);
-    std::vector<uint8_t> packet = ProtocolTestHelper::CreateWaveXPacket(
-        MSG_HEARTBEAT, &msg, sizeof(msg), 0x1234, PKT_FLAG_NACK);
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_HEARTBEAT, msg, PKT_FLAG_NACK, 0x1234);
 
     EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 0);
     EXPECT_EQ(TotalDispatches(), 0);
@@ -466,18 +404,7 @@ TEST_F(PacketRouterTest, OversizedUartPayloadIsRejected) {
     EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 0);
 }
 
-TEST_F(PacketRouterTest, RouteNullPacket) {
-    router_->route_packet(nullptr, 0);
-    EXPECT_EQ(TotalDispatches(), 0);
-}
-
-TEST_F(PacketRouterTest, RouteEmptyPacket) {
-    std::vector<uint8_t> empty_packet;
-    router_->route_packet(empty_packet.data(), 0);
-    EXPECT_EQ(TotalDispatches(), 0);
-}
-
-// Review H3 regression tests: a CRC-valid frame whose payload is empty or
+// Review H3 regression tests: a frame whose payload is empty or
 // shorter than the typed message must be dropped, not memcpy'd. Before the
 // CopyMessage guard, a zero-length payload reached
 // memcpy(&msg, nullptr, sizeof(msg)) - undefined behavior (segfault here on
@@ -736,14 +663,13 @@ TEST_F(PacketRouterTest, KeyMapReadbackRoutesLastSlotAndRejectsTruncation) {
     EXPECT_EQ(GetInterMcuCapture().key_map.revision, 17);
 }
 
-TEST_F(PacketRouterTest, OscillatorSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
+TEST_F(PacketRouterTest, OscillatorSnapshotsAcceptExactFramesAndRejectWrongSizes) {
     VoiceOscSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
     state.voice = 3;
     state.value.fine = -25;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_OSC_SYNC, &state, sizeof(state));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_VOICE_OSC_SYNC, state);
     ASSERT_EQ(GetInterMcuCapture().oscillator_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().oscillator.request_id, 19u);
     EXPECT_EQ(GetInterMcuCapture().oscillator.value.fine, -25);
@@ -751,18 +677,19 @@ TEST_F(PacketRouterTest, OscillatorSnapshotsAcceptPaddedFramesAndRejectTruncated
     for (size_t size = 0; size < sizeof(state); ++size)
         router_->route_uart_message(MSG_VOICE_OSC_SYNC, bytes, size, 0, 1);
     EXPECT_EQ(GetInterMcuCapture().oscillator_calls, 1);
+    RouteOversized(MSG_VOICE_OSC_SYNC, state);
+    EXPECT_EQ(GetInterMcuCapture().oscillator_calls, 1);
     router_->route_uart_message(MSG_VOICE_OSC_SYNC, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().oscillator_calls, 2);
 }
 
-TEST_F(PacketRouterTest, ModulatorSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
+TEST_F(PacketRouterTest, ModulatorSnapshotsAcceptExactFramesAndRejectWrongSizes) {
     VoiceModSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
     state.voice = 3;
     state.slots[7].depth = -25;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_MOD_SYNC, &state, sizeof(state));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_VOICE_MOD_SYNC, state);
     ASSERT_EQ(GetInterMcuCapture().modulator_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().modulator.request_id, 19u);
     EXPECT_EQ(GetInterMcuCapture().modulator.slots[7].depth, -25);
@@ -770,18 +697,19 @@ TEST_F(PacketRouterTest, ModulatorSnapshotsAcceptPaddedFramesAndRejectTruncatedU
     for (size_t size = 0; size < sizeof(state); ++size)
         router_->route_uart_message(MSG_VOICE_MOD_SYNC, bytes, size, 0, 1);
     EXPECT_EQ(GetInterMcuCapture().modulator_calls, 1);
+    RouteOversized(MSG_VOICE_MOD_SYNC, state);
+    EXPECT_EQ(GetInterMcuCapture().modulator_calls, 1);
     router_->route_uart_message(MSG_VOICE_MOD_SYNC, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().modulator_calls, 2);
 }
 
-TEST_F(PacketRouterTest, VoiceEditSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
+TEST_F(PacketRouterTest, VoiceEditSnapshotsAcceptExactFramesAndRejectWrongSizes) {
     VoiceEditSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
     state.voice = 3;
     state.dirty = 1;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_EDIT_SYNC, &state, sizeof(state));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_VOICE_EDIT_SYNC, state);
     ASSERT_EQ(GetInterMcuCapture().voice_edit_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().voice_edit.request_id, 19u);
     EXPECT_EQ(GetInterMcuCapture().voice_edit.dirty, 1);
@@ -789,24 +717,27 @@ TEST_F(PacketRouterTest, VoiceEditSnapshotsAcceptPaddedFramesAndRejectTruncatedU
     for (size_t size = 0; size < sizeof(state); ++size)
         router_->route_uart_message(MSG_VOICE_EDIT_SYNC, bytes, size, 0, 1);
     EXPECT_EQ(GetInterMcuCapture().voice_edit_calls, 1);
+    RouteOversized(MSG_VOICE_EDIT_SYNC, state);
+    EXPECT_EQ(GetInterMcuCapture().voice_edit_calls, 1);
     router_->route_uart_message(MSG_VOICE_EDIT_SYNC, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().voice_edit_calls, 2);
 }
 
-TEST_F(PacketRouterTest, LfoSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
+TEST_F(PacketRouterTest, LfoSnapshotsAcceptExactFramesAndRejectWrongSizes) {
     VoiceLfoSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
     state.voice = 3;
     state.values[1].rate_hz = 2.5f;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_LFO_SYNC, &state, sizeof(state));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_VOICE_LFO_SYNC, state);
     ASSERT_EQ(GetInterMcuCapture().voice_lfo_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().voice_lfo.request_id, 19u);
     EXPECT_EQ(GetInterMcuCapture().voice_lfo.values[1].rate_hz, 2.5f);
     const auto* bytes = reinterpret_cast<const uint8_t*>(&state);
     for (size_t size = 0; size < sizeof(state); ++size)
         router_->route_uart_message(MSG_VOICE_LFO_SYNC, bytes, size, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_lfo_calls, 1);
+    RouteOversized(MSG_VOICE_LFO_SYNC, state);
     EXPECT_EQ(GetInterMcuCapture().voice_lfo_calls, 1);
     router_->route_uart_message(MSG_VOICE_LFO_SYNC, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().voice_lfo_calls, 2);
@@ -963,8 +894,7 @@ TEST_F(PacketRouterTest, AllocationSnapshotsRejectTruncationAndInvalidPolicies) 
     state.revision = 27;
     state.voice = 3;
     state.voice_id = 77;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_ALLOC_SYNC, &state, sizeof(state));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_ALLOC_SYNC, state);
     ASSERT_EQ(GetInterMcuCapture().allocation_calls, 1);
     const auto* bytes = reinterpret_cast<const uint8_t*>(&state);
     for (size_t size = 0; size < sizeof(state); ++size)
@@ -1041,8 +971,7 @@ TEST_F(PacketRouterTest, RecordingStatusRejectsTruncatedAndInvalidReplies) {
     router_->route_uart_message(MSG_REC_STATUS, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().record_status_calls, 0);
     state.state = REC_IDLE;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_REC_STATUS, &state, sizeof(state));
-    router_->route_packet(packet.data(), packet.size());
+    Route(MSG_REC_STATUS, state);
     EXPECT_EQ(GetInterMcuCapture().record_status_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().record_status.request_id, 19u);
 }
@@ -1068,9 +997,7 @@ TEST_F(PacketRouterTest, CorrelatedSampleLoadAcceptsOnlyExactValidReplies) {
         MSG_SAMPLE_LOAD_REPLY, reinterpret_cast<const uint8_t*>(&reply), sizeof(reply), 0, 4);
     EXPECT_EQ(GetInterMcuCapture().sample_load_reply_calls, 1);
     reply.request_id = 44;
-    auto frame =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_SAMPLE_LOAD_REPLY, &reply, sizeof(reply));
-    router_->route_packet(frame.data(), frame.size());
+    Route(MSG_SAMPLE_LOAD_REPLY, reply, 0, 5);
     EXPECT_EQ(GetInterMcuCapture().sample_load_reply_calls, 2);
 }
 
@@ -1096,7 +1023,7 @@ TEST_F(PacketRouterTest, SceneStatusRejectsWrongSizeInvalidSlotsAndUnterminatedN
     EXPECT_EQ(GetInterMcuCapture().scene_status.request_id, 9u);
 }
 
-TEST_F(PacketRouterTest, UsbStorageRequiresExactValidSnapshotOnBothTransports) {
+TEST_F(PacketRouterTest, UsbStorageRequiresExactValidSnapshot) {
     UsbStorageStatusMessage s;
     s.request_id = 19;
     const auto* bytes = reinterpret_cast<const uint8_t*>(&s);
@@ -1107,8 +1034,8 @@ TEST_F(PacketRouterTest, UsbStorageRequiresExactValidSnapshotOnBothTransports) {
     EXPECT_EQ(GetInterMcuCapture().usb_storage_calls, 0);
     s.count = 0;
     router_->route_uart_message(MSG_USB_STORAGE_STATUS, bytes, sizeof(s), 0, 1);
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_USB_STORAGE_STATUS, &s, sizeof(s));
-    router_->route_packet(packet.data(), packet.size());
-    ASSERT_EQ(GetInterMcuCapture().usb_storage_calls, 2);
+    ASSERT_EQ(GetInterMcuCapture().usb_storage_calls, 1);
+    RouteOversized(MSG_USB_STORAGE_STATUS, s);
+    EXPECT_EQ(GetInterMcuCapture().usb_storage_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().usb_storage.request_id, 19u);
 }

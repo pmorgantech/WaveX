@@ -64,10 +64,9 @@ These components are used by both Daisy and ESP32:
 
 ### ESP32-Specific Components
 
-- **Quadrature Encoder** (`WAVEX_ENCODER_PCNT_ENABLED`)
-  - Controls the PCNT peripheral for encoder input
-  - Configurable via `WAVEX_ENCODER_INPUT_ENABLED` and `WAVEX_ENCODER_IRQ_ENABLED`
-  - Includes PCNT unit, channel, and filter configuration
+- **Quadrature Encoder** (`WAVEX_ESP_ENCODER_PCNT_ENABLED`)
+  - Controls the PCNT peripheral for encoder input (polled by the panel task)
+  - Includes PCNT unit, direction and glitch-filter configuration
 
 - **TCA8418 Button Matrix** (`WAVEX_TCA8418_BUTTON_MATRIX_ENABLED`)
   - Controls the 8x8 capacitive button matrix

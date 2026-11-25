@@ -14,14 +14,12 @@
 #include <gtest/gtest.h>
 
 #include "../mocks/esp32_mocks.h"
-#include "../utils/test_helpers.h"
 
 #include <vector>
 
 namespace {
 
 using WaveX::Test::GetInterMcuCapture;
-using WaveX::Test::ProtocolTestHelper;
 using WaveX::Test::ResetInterMcuCapture;
 
 class ApplicationContextTest : public ::testing::Test {
@@ -63,13 +61,13 @@ TEST_F(ApplicationContextTest, ListenersRegisteredViaCommInterfaceFire) {
     EXPECT_TRUE(mounted);
 }
 
-// The context's router must actually route: a real heartbeat packet through
+// The context's router must actually route: a real heartbeat message through
 // getPacketRouter() must reach the inter_mcu boundary with its content.
-TEST_F(ApplicationContextTest, RouterRoutesRealPacketsToHandlers) {
-    std::vector<uint8_t> packet = ProtocolTestHelper::CreateHeartbeatPacket(1000, 5000, 10000);
-    ASSERT_FALSE(packet.empty());
+TEST_F(ApplicationContextTest, RouterRoutesRealMessagesToHandlers) {
+    WaveX::Protocol::HeartbeatMessage msg(1000, 5000, 10000);
 
-    context->getPacketRouter().route_packet(packet.data(), packet.size());
+    context->getPacketRouter().route_uart_message(
+        WaveX::Protocol::MSG_HEARTBEAT, reinterpret_cast<const uint8_t*>(&msg), sizeof(msg), 0, 1);
 
     const auto& cap = GetInterMcuCapture();
     ASSERT_EQ(cap.heartbeat_calls, 1);
@@ -78,9 +76,10 @@ TEST_F(ApplicationContextTest, RouterRoutesRealPacketsToHandlers) {
     EXPECT_EQ(cap.hb_loop_counter, 10000u);
 }
 
-TEST_F(ApplicationContextTest, RouterDropsGarbageWithoutDispatching) {
+TEST_F(ApplicationContextTest, RouterDropsWrongSizedPayloadWithoutDispatching) {
     const uint8_t garbage[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07};
-    context->getPacketRouter().route_packet(garbage, sizeof(garbage));
+    context->getPacketRouter().route_uart_message(
+        WaveX::Protocol::MSG_HEARTBEAT, garbage, sizeof(garbage), 0, 1);
 
     const auto& cap = GetInterMcuCapture();
     EXPECT_EQ(cap.heartbeat_calls, 0);

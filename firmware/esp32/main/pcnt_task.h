@@ -1,9 +1,11 @@
 /**
  * @file pcnt_task.h
- * @brief PCNT (Pulse Counter) Task for ESP32 Encoder Handling
+ * @brief PCNT (Pulse Counter) encoder units and the panel worker's entry point
  *
  * This module provides polled PCNT-based encoder reading for the main encoder
- * and a second quadrature input, built on the `driver/pulse_cnt.h` API.
+ * and a second quadrature input, built on the `driver/pulse_cnt.h` API. It
+ * has no task of its own: pcnt_task_start() starts the whole panel worker
+ * (panel/panel_task.cpp), which polls these units alongside the pots and LEDs.
  *
  * Features:
  * - Hardware quadrature decoding (4x, both channels, both edges)
@@ -53,7 +55,6 @@ esp_err_t pcnt_task_init(void);
 esp_err_t pcnt_task_start(void);
 // One pass, called exclusively by panel_task. No blocking delay.
 void pcnt_poll(void);
-esp_err_t pcnt_task_stop(void);
 
 /** Accumulated driver counter value for `unit`, bypassing delta tracking. Debugging only. */
 esp_err_t pcnt_get_raw_count(uint8_t unit, int *count);

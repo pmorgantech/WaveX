@@ -13,6 +13,15 @@ versioning and release process.
 
 ### Changed
 
+- ESP32 dead code removed: the unused unified-packet path in `PacketRouter`
+  (`route_packet`, which also held a 2 KB stack buffer), the meter callback,
+  the UI, panel, PCNT and UART task stop paths that nothing called, the SPI
+  link's unused receive/recycle/packet-callback API, and ten encoder and USB
+  MIDI knobs in `hardware_config.h` that no code read. Fixed-size UART
+  messages must still match their size exactly. Header comments now say that
+  `pcnt_task_start()` starts the whole panel worker and that `usb_midi_task`
+  is device mode only.
+
 - Softkey labels follow one convention on every page: step pairs use `-` / `+`
   for a value, `<` / `>` for a choice among items (`< Pad` / `Pad >`, `< Track` /
   `Track >`, `< Lock` / `Lock >`, `< Slot` / `Slot >`) and `Previous` / `Next`

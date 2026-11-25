@@ -22,7 +22,7 @@ typedef void* portMUX_TYPE;
  *
  * Each stat group (packet counters, TX counters, heartbeat, meter data) is guarded
  * by its own spinlock, written from the UART RX task and read from the UI task. The
- * UI-facing callbacks (meter/browse/storage/sample-status) are separate from those
+ * UI-facing callbacks (browse/storage/sample-status) are separate from those
  * spinlocks - they go through ListenerSlot (listener_slot.h), which is mutex-guarded
  * across the invocation so a page can safely deregister while a callback may be in flight.
  */
@@ -70,12 +70,6 @@ class StatisticsManager {
     // Meter data
     void update_meter_data(float rms_left, float rms_right, float peak_left, float peak_right);
     void get_meter_data(wavex_meter_data_t* out) const;
-    void set_meter_callback(void (*callback)(float rms_left,
-                                             float rms_right,
-                                             float peak_left,
-                                             float peak_right,
-                                             void* user_data),
-                            void* user_data);
 
     // Storage status and browse response callbacks
     void set_storage_status_callback(void (*callback)(bool mounted, void* user_data),
@@ -123,15 +117,11 @@ class StatisticsManager {
     mutable wavex_meter_data_t m_meter_data;
     mutable portMUX_TYPE m_meter_lock;
 
-    // Listener slots. These four used to be four different disciplines - one
+    // Listener slots. These used to be four different disciplines - one
     // mutex held across the call, one deliberately released before it, one
     // spinlock covering only the write, and one with no locking at all - which
     // is how three of them ended up with torn-pair or use-after-free windows.
     // They are one mechanism now; see listener_slot.h.
-    WaveX::Comm::ListenerSlot<void (*)(
-        float rms_left, float rms_right, float peak_left, float peak_right, void* user_data)>
-        m_meter_listener;
-
     WaveX::Comm::ListenerSlot<void (*)(const uint8_t* data, size_t length, void* user_data)>
         m_browse_resp_listener;
 

@@ -280,9 +280,6 @@ esp_err_t pcnt_task_init(void) {
 esp_err_t pcnt_task_start(void) {
     return wavex_panel::Start();
 }
-esp_err_t pcnt_task_stop(void) {
-    return wavex_panel::Stop();
-}
 
 esp_err_t pcnt_get_raw_count(uint8_t unit, int *count) {
     if (unit >= WAVEX_PCNT_UNIT_COUNT || count == NULL) {

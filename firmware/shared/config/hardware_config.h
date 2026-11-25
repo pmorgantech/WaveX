@@ -644,16 +644,6 @@
 
 // Encoder Configuration
 #if WAVEX_ESP_ENCODER_PCNT_ENABLED
-// Set to 1 to enable encoder input processing, 0 to disable
-#ifndef WAVEX_ENCODER_INPUT_ENABLED
-#define WAVEX_ENCODER_INPUT_ENABLED 1
-#endif
-
-// Set to 1 to enable encoder interrupt handling, 0 for polling only
-#ifndef WAVEX_ENCODER_IRQ_ENABLED
-#define WAVEX_ENCODER_IRQ_ENABLED 1
-#endif
-
 // WaveX logical PCNT unit index. The pulse_cnt driver allocates hardware
 // units as opaque handles, so this is an index into WaveX's own table, not a
 // hardware unit number. Channel selection is gone with the legacy driver:
@@ -672,18 +662,7 @@
 #define WAVEX_ENCODER_DIRECTION 1
 #endif
 
-// Encoder filter configuration
-#ifndef WAVEX_ENCODER_FILTER_ENABLED
-#define WAVEX_ENCODER_FILTER_ENABLED 1
-#endif
-
-// Glitch filter width. The legacy driver counted APB clock cycles (800 @
-// 80 MHz = 10 us); pulse_cnt takes nanoseconds directly, so the ns value is
-// now the source of truth and the cycle count is retained only for reference.
-#ifndef WAVEX_ENCODER_FILTER_VALUE
-#define WAVEX_ENCODER_FILTER_VALUE 800
-#endif
-
+// Glitch filter width in nanoseconds (pulse_cnt glitch filter).
 #ifndef WAVEX_ENCODER_FILTER_NS
 #define WAVEX_ENCODER_FILTER_NS 10000
 #endif
@@ -704,15 +683,7 @@
 #define WAVEX_PCNT1_DIRECTION -1
 #endif
 
-// PCNT1 filter configuration
-#ifndef WAVEX_PCNT1_FILTER_ENABLED
-#define WAVEX_PCNT1_FILTER_ENABLED 1
-#endif
-
-#ifndef WAVEX_PCNT1_FILTER_VALUE
-#define WAVEX_PCNT1_FILTER_VALUE 800
-#endif
-
+// Glitch filter width in nanoseconds (see WAVEX_ENCODER_FILTER_NS).
 #ifndef WAVEX_PCNT1_FILTER_NS
 #define WAVEX_PCNT1_FILTER_NS 10000
 #endif
@@ -721,15 +692,6 @@
 // edges of both signals), so one detent click moves the counter by 4.
 #ifndef WAVEX_PCNT1_COUNTS_PER_DETENT
 #define WAVEX_PCNT1_COUNTS_PER_DETENT 4
-#endif
-
-// PCNT1 interrupt thresholds
-#ifndef WAVEX_PCNT1_THRESH_POS
-#define WAVEX_PCNT1_THRESH_POS 4
-#endif
-
-#ifndef WAVEX_PCNT1_THRESH_NEG
-#define WAVEX_PCNT1_THRESH_NEG -4
 #endif
 #endif
 // Panel output backend. Pages publish chip-independent brightness frames.
@@ -842,15 +804,6 @@
 // Set to 1 to enable USB MIDI output, 0 to disable
 #ifndef WAVEX_USB_MIDI_OUTPUT_ENABLED
 #define WAVEX_USB_MIDI_OUTPUT_ENABLED 1
-#endif
-
-// USB MIDI buffer sizes
-#ifndef WAVEX_USB_MIDI_RX_BUFFER_SIZE
-#define WAVEX_USB_MIDI_RX_BUFFER_SIZE 64
-#endif
-
-#ifndef WAVEX_USB_MIDI_TX_BUFFER_SIZE
-#define WAVEX_USB_MIDI_TX_BUFFER_SIZE 64
 #endif
 
 // USB MIDI task priorities

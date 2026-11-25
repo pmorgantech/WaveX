@@ -16,10 +16,6 @@
 namespace {
 
 // Static callback variables for testing
-static float g_callback_rms_left = 0.0f;
-static float g_callback_rms_right = 0.0f;
-static float g_callback_peak_left = 0.0f;
-static float g_callback_peak_right = 0.0f;
 static bool g_callback_called = false;
 static uint8_t g_callback_state = 0;
 static uint32_t g_callback_sample_rate = 0;
@@ -27,17 +23,6 @@ static uint8_t g_callback_channels = 0;
 static uint32_t g_callback_frames_played = 0;
 
 // Static callback functions
-static void meter_callback(
-    float rms_left, float rms_right, float peak_left, float peak_right, void* user_data) {
-    g_callback_rms_left = rms_left;
-    g_callback_rms_right = rms_right;
-    g_callback_peak_left = peak_left;
-    g_callback_peak_right = peak_right;
-    if (user_data) {
-        *static_cast<float*>(user_data) = rms_left;
-    }
-}
-
 static void sample_status_callback(uint16_t sample_id,
                                    uint8_t state,
                                    uint32_t sample_rate,
@@ -72,10 +57,6 @@ class StatisticsManagerTest : public ::testing::Test {
         stats = new StatisticsManager();
 
         // Reset static callback variables
-        g_callback_rms_left = 0.0f;
-        g_callback_rms_right = 0.0f;
-        g_callback_peak_left = 0.0f;
-        g_callback_peak_right = 0.0f;
         g_callback_called = false;
         g_callback_state = 0;
         g_callback_sample_rate = 0;
@@ -234,23 +215,6 @@ TEST_F(StatisticsManagerTest, MeterData) {
     EXPECT_FLOAT_EQ(meter_data.peak_left, 0.8f);
     EXPECT_FLOAT_EQ(meter_data.peak_right, 0.6f);
     // Note: last_update_ms is 0 in test environment (non-ESP_PLATFORM)
-}
-
-// Test meter callback
-TEST_F(StatisticsManagerTest, MeterCallback) {
-    float user_data = 42.0f;
-
-    // Set callback
-    stats->set_meter_callback(meter_callback, &user_data);
-
-    // Update meter data (should trigger callback)
-    stats->update_meter_data(0.7f, 0.4f, 0.9f, 0.7f);
-
-    EXPECT_FLOAT_EQ(g_callback_rms_left, 0.7f);
-    EXPECT_FLOAT_EQ(g_callback_rms_right, 0.4f);
-    EXPECT_FLOAT_EQ(g_callback_peak_left, 0.9f);
-    EXPECT_FLOAT_EQ(g_callback_peak_right, 0.7f);
-    EXPECT_FLOAT_EQ(user_data, 0.7f);  // Should be modified by callback
 }
 
 // Test browse response callback
@@ -424,22 +388,17 @@ TEST_F(StatisticsManagerTest, NullOutputPointersAreSafe) {
 
 // Clearing a listener must stop further invocations - the use-after-free
 // guard every UI page relies on in onExit.
-TEST_F(StatisticsManagerTest, ClearedMeterCallbackIsNotInvoked) {
-    float user_data = 0.0f;
-    stats->set_meter_callback(meter_callback, &user_data);
-    stats->update_meter_data(0.5f, 0.5f, 0.5f, 0.5f);
-    ASSERT_FLOAT_EQ(g_callback_rms_left, 0.5f);
+TEST_F(StatisticsManagerTest, ClearedStorageCallbackIsNotInvoked) {
+    int calls = 0;
+    stats->set_storage_status_callback(
+        [](bool, void* user_data) { ++*static_cast<int*>(user_data); }, &calls);
+    stats->invoke_storage_status_callback(true);
+    ASSERT_EQ(calls, 1);
 
-    stats->set_meter_callback(nullptr, nullptr);
-    g_callback_rms_left = 0.0f;
-    stats->update_meter_data(0.9f, 0.9f, 0.9f, 0.9f);
+    stats->set_storage_status_callback(nullptr, nullptr);
+    stats->invoke_storage_status_callback(false);
 
-    EXPECT_FLOAT_EQ(g_callback_rms_left, 0.0f) << "callback ran after being cleared";
-
-    // The snapshot must still update even with no listener.
-    wavex_meter_data_t meter_data;
-    stats->get_meter_data(&meter_data);
-    EXPECT_FLOAT_EQ(meter_data.rms_left, 0.9f);
+    EXPECT_EQ(calls, 1) << "callback ran after being cleared";
 }
 
 TEST_F(StatisticsManagerTest, SampleStatusReRegistrationUsesLatestUserData) {

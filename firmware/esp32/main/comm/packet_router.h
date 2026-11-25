@@ -10,16 +10,13 @@
 namespace WaveX {
 namespace Comm {
 
-// Unified packet router - single entry point for all packet processing
+// Routes parsed link messages to their handlers.
 class PacketRouter {
    public:
     PacketRouter() = default;
     ~PacketRouter() = default;
 
-    // Main entry point - routes packets based on format and type
-    void route_packet(const uint8_t* packet_data, size_t packet_len);
-
-    // Route already-parsed UART message payloads
+    // Routes one parsed UART-framed message (both links use this framing).
     void route_uart_message(uint8_t msg_type,
                             const uint8_t* payload,
                             size_t payload_len,
@@ -33,17 +30,12 @@ class PacketRouter {
     }
 
    private:
-    void route_unified_packet(const uint8_t* packet_data, size_t packet_len);
-
     // Returns false when a known message type's payload is rejected.
     bool route_by_message_type(uint8_t msg_type,
                                const uint8_t* payload,
                                size_t payload_len,
                                uint8_t flags,
-                               uint16_t sequence_number,
-                               bool padded);
-
-    void route_browse_response(const uint8_t* packet_data, size_t packet_len);
+                               uint16_t sequence_number);
 
     // Message handlers
     void handle_sync(const WaveX::Protocol::SyncMessage& msg);

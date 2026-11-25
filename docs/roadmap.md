@@ -463,10 +463,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
 - **Suggestion — log floods on a down link:** failed sends log every event
   (`inter_mcu.cpp`, `midi_task.cpp`) while dropped MIDI clock is not counted.
   Rate-limit and count. Revisit with HV-014 jitter triage.
-- **Suggestion — dead code and misleading names:** unused `PacketRouter` entry
-  points, `set_meter_callback`, UI/panel stop paths, unused encoder/USB
-  `hardware_config.h` knobs; `pcnt_task` starts the whole panel worker and
-  `usb_midi_task` is device mode only. Clean up alongside related changes.
 - **Suggestion — panel loop load:** the priority-5 panel task scans all eight
   pots every 2 ms and commits pot NVS inline. Measure its CPU share before
   slowing the pot schedule.

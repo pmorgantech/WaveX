@@ -43,7 +43,6 @@ std::atomic<bool> stop_requested{false};
 bool initialized = false;
 bool driver_initialized = false;
 WaveX::Comm::PacketRouter* router = nullptr;
-void (*packet_callback)(const uint8_t*, size_t) = nullptr;
 
 void IRAM_ATTR SlaveReady(spi_slave_transaction_t*) {
     // queue_trans only enqueues work. This callback means hardware is loaded.
@@ -62,7 +61,6 @@ RxResult ProcessRx(size_t actual_bytes) {
         return result;
     xSemaphoreTake(mutex, portMAX_DELAY);
     auto* target = router;
-    auto callback = packet_callback;
     xSemaphoreGive(mutex);
     // Dispatch outside the queue mutex: handlers may enqueue responses.
     uint8_t payload[kMaxPayload];
@@ -74,8 +72,6 @@ RxResult ProcessRx(size_t actual_bytes) {
         return RxResult::Invalid;
     if (target)
         target->route_uart_message(type, bytes ? payload : nullptr, bytes, flags, sequence);
-    else if (callback)
-        callback(rx_dma, packet_bytes);
     return result;
 }
 
@@ -332,14 +328,6 @@ esp_err_t spi_link_stop() {
     return ESP_OK;
 }
 
-int spi_link_recv(void** out) {
-    if (out)
-        *out = nullptr;
-    return 0;  // Packets are dispatched directly by the task.
-}
-
-void spi_link_recycle(void*, int) {}
-
 void spi_link_get_stats(spi_link_stats_t* out) {
     if (!out)
         return;
@@ -364,14 +352,6 @@ void spi_link_log_stats() {
 bool spi_link_is_active() {
     return running.load(std::memory_order_acquire) &&
            !stop_requested.load(std::memory_order_acquire);
-}
-
-void spi_link_set_packet_callback(void (*callback)(const uint8_t*, size_t)) {
-    if (mutex)
-        xSemaphoreTake(mutex, portMAX_DELAY);
-    packet_callback = callback;
-    if (mutex)
-        xSemaphoreGive(mutex);
 }
 
 void spi_link_set_packet_router(WaveX::Comm::PacketRouter* packet_router) {

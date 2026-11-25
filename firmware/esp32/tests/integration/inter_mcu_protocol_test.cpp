@@ -11,9 +11,9 @@
 // frame the Daisy would send arrives at the ESP32's consumer boundary with
 // the right values, after every real conversion/validation step in between.
 //
-// The previous version of this file routed the *parsed payload* through
-// route_packet(), which expects a full WaveX packet with its own header and
-// CRC - validation always failed, nothing was ever dispatched, and the tests
+// The previous version of this file fed the *parsed payload* to an entry
+// point that expected a full WaveX packet with its own header and CRC -
+// validation always failed, nothing was ever dispatched, and the tests
 // passed on the encode/parse half alone.
 
 #include <gtest/gtest.h>
