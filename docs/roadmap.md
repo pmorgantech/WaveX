@@ -490,8 +490,7 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   the bypass.
 - **CC republishes the voice map:** every routed CC rebuilds and republishes
   the sequencer voice map. A CC stream turns that into main-loop churn.
-- **10 ms main-loop stalls:** `StopTracksAndWait` and the UART reset path
-  (a `Delay(10)` and a double reset) block the main loop.
+- **10 ms main-loop stall:** `StopTracksAndWait` blocks the main loop.
 - **Storage arbitration:** every caller of the card checks its own list of
   busy predicates (`StorageJobBusy`, `CardService::Busy`,
   `UsbStorageBusy`, …). Replace the lists with one arbiter that hands out a
@@ -504,8 +503,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   clock-out tick.
 - **Retired PCM GC:** collection runs only when idle, so it can starve under
   steady use, and its removal notices to the frontend can be dropped.
-- **Message handlers:** handlers `reinterpret_cast` the payload and check its
-  size with `<` rather than `==`, which admits longer, mismatched frames.
 - **SFZ import:**
   - `group=` is treated as a choke group.
   - `trigger`, round-robin and keyswitch opcodes are ignored.
@@ -526,11 +523,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   - The CDC state is in DMA memory.
   - CV calibration blocks.
   - `METADATA_TIMEOUT`.
-- **Diagnostics and replies:**
-  - `log_ring` skips its tail.
-  - Diag converts float to uint without a clamp.
-  - A failed browse sends no reply.
-  - The play path is truncated.
 - **SFZ:**
   - `key=-1`.
   - `<master>`, `#include` and block comments are not handled.

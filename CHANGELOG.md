@@ -105,6 +105,23 @@ versioning and release process.
 - Removed the unused `ParamSlewEngine`; corrected the `StopAll` and arp
   release comments.
 
+- Daisy inter-MCU handlers require each fixed-size message to match its
+  size exactly and copy it out of the receive buffer instead of casting the
+  unaligned bytes to a struct. A mismatched frame is rejected rather than
+  read with shifted fields.
+
+- A UART link reset no longer blocks the Daisy main loop for 10 ms, and a
+  receive error that the immediate restart already recovered no longer
+  triggers a second reset a second later, dropping the frames received since.
+
+- The Daisy USB log no longer skips unsent lines after the ring overflows
+  while a packet is staged.
+
+- A browse that fails (no card, a FatFs error) answers with an empty page
+  instead of leaving the ESP32 to time out. A sample-play path too long for
+  the buffer is rejected instead of truncated to a different file. Diag CPU
+  load values are clamped before conversion.
+
 - Open Voice, Preset, Pool and Bank pages now reread when the Daisy reboots
   and the link never drops. The Daisy can restart its Pool generation and Bank
   revision at the same numbers, so before this fix the open page kept pages,

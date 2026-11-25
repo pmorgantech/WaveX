@@ -672,22 +672,28 @@ static void HandleSyncMessage(const uint8_t*, size_t) {}
 // reappear.
 
 static void HandleControlChangeMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::ControlChangeMessage)) {
-        UART_LOGE("daisy_msg", "CONTROL_CHANGE payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::ControlChangeMessage)) {
+        UART_LOGE("daisy_msg", "CONTROL_CHANGE payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::ControlChangeMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::ControlChangeMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     WaveX::AudioEngine::OnControlChange(*msg);
 #endif
 }
 
 static void HandleNoteMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::NoteMessage)) {
-        UART_LOGE("daisy_msg", "NOTE_ON payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::NoteMessage)) {
+        UART_LOGE("daisy_msg", "NOTE_ON payload size wrong (%d)", (int)payload_size);
         return;
     }
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::NoteMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::NoteMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     // A valid frame CRC does not validate MIDI values. In particular, the
     // engine's release-overflow bitmap has exactly 128 note bits per Track.
     if (msg->note > 127 || msg->velocity > 127 || (msg->channel & 0x70u) != 0) {
@@ -707,11 +713,14 @@ static void HandleNoteMessage(const uint8_t* payload, size_t payload_size) {
 }
 
 static void HandleNoteOffMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::NoteMessage)) {
-        UART_LOGE("daisy_msg", "NOTE_OFF payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::NoteMessage)) {
+        UART_LOGE("daisy_msg", "NOTE_OFF payload size wrong (%d)", (int)payload_size);
         return;
     }
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::NoteMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::NoteMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     if (msg->note > 127 || msg->velocity > 127 || (msg->channel & 0x70u) != 0) {
         return;
     }
@@ -722,7 +731,7 @@ static void HandleNoteOffMessage(const uint8_t* payload, size_t payload_size) {
 }
 
 static void HandleSampleLoadMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SampleLoadMessage)) {
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SampleLoadMessage)) {
         if (s_hw) {
             WAVEX_HOT_PATH_LOG(
                 "DAISY: Invalid payload size for SampleLoadMessage: %d (expected %d)",
@@ -755,8 +764,8 @@ static void HandleSampleDataMessage(const uint8_t* payload, size_t payload_size)
 }
 
 static void HandleSampleControlMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SampleCtrlMessage)) {
-        UART_LOGE("daisy_msg", "SAMPLE_CTRL payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SampleCtrlMessage)) {
+        UART_LOGE("daisy_msg", "SAMPLE_CTRL payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -769,7 +778,7 @@ static void HandleSampleControlMessage(const uint8_t* payload, size_t payload_si
 }
 
 static void HandleEnvelopeReqMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(EnvelopeReqMessage)) {
+    if (!payload || payload_size != sizeof(EnvelopeReqMessage)) {
         if (s_hw) {
             WAVEX_HOT_PATH_LOG("DAISY: EnvelopeReq invalid size %d (expected %d)",
                                (int)payload_size,
@@ -799,11 +808,14 @@ static void HandleMeterPushMessage(const uint8_t*, size_t) {}
 static void HandleHeartbeatMessage(const uint8_t*, size_t) {}
 
 static void HandleSampleSelectMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SampleSelectMessage)) {
-        UART_LOGE("daisy_msg", "SAMPLE_SELECT payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SampleSelectMessage)) {
+        UART_LOGE("daisy_msg", "SAMPLE_SELECT payload size wrong (%d)", (int)payload_size);
         return;
     }
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::SampleSelectMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::SampleSelectMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
 #if WAVEX_AUDIO_ENGINE_ENABLED
     WaveX::AudioEngine::SelectSample(msg->sample_id, msg->slot);
 #else
@@ -812,11 +824,14 @@ static void HandleSampleSelectMessage(const uint8_t* payload, size_t payload_siz
 }
 
 static void HandleSampleUnloadMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SampleUnloadMessage)) {
-        UART_LOGE("daisy_msg", "SAMPLE_UNLOAD payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SampleUnloadMessage)) {
+        UART_LOGE("daisy_msg", "SAMPLE_UNLOAD payload size wrong (%d)", (int)payload_size);
         return;
     }
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::SampleUnloadMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::SampleUnloadMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
 #if WAVEX_AUDIO_ENGINE_ENABLED
     if (WaveX::AudioEngine::UnloadSample(msg->sample_id)) {
         // Tell the frontend what is left, so its list cannot drift from RAM.
@@ -844,19 +859,22 @@ static void HandleSampleUnloadMessage(const uint8_t* payload, size_t payload_siz
 }
 
 static void HandleTrackBindingReqMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(TrackBindingReqMessage)) {
-        UART_LOGE("daisy_msg", "TRACK_BINDING_REQ payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(TrackBindingReqMessage)) {
+        UART_LOGE("daisy_msg", "TRACK_BINDING_REQ payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
-    const auto* msg = reinterpret_cast<const TrackBindingReqMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    TrackBindingReqMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     WaveX::AudioEngine::PushTrackBinding(msg->track);
 #endif
 }
 
 static void HandleSampleMetaPageReqMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(SampleMetaPageReqMessage)) {
-        UART_LOGE("daisy_msg", "SAMPLE_META_PAGE_REQ payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(SampleMetaPageReqMessage)) {
+        UART_LOGE("daisy_msg", "SAMPLE_META_PAGE_REQ payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -867,7 +885,7 @@ static void HandleSampleMetaPageReqMessage(const uint8_t* payload, size_t payloa
 }
 
 static void HandleSampleEditMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(SampleEditMessage)) {
+    if (!payload || payload_size != sizeof(SampleEditMessage)) {
         return;
     }
     SampleEditMessage msg;
@@ -888,7 +906,7 @@ static void HandleSampleEditMessage(const uint8_t* payload, size_t payload_size)
 }
 
 static void HandleMixOpMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(MixOpMessage)) {
+    if (!payload || payload_size != sizeof(MixOpMessage)) {
         return;
     }
     MixOpMessage msg;
@@ -897,7 +915,7 @@ static void HandleMixOpMessage(const uint8_t* payload, size_t payload_size) {
 }
 
 static void HandleTrackOpMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(TrackOpMessage)) {
+    if (!payload || payload_size != sizeof(TrackOpMessage)) {
         return;
     }
     TrackOpMessage msg;
@@ -907,7 +925,7 @@ static void HandleTrackOpMessage(const uint8_t* payload, size_t payload_size) {
 }
 
 static void HandleSampleMetaReqMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(SampleMetaReqMessage)) {
+    if (!payload || payload_size != sizeof(SampleMetaReqMessage)) {
         return;
     }
     SampleMetaReqMessage msg;
@@ -918,7 +936,7 @@ static void HandleSampleMetaReqMessage(const uint8_t* payload, size_t payload_si
 }
 
 static void HandleDiagSubscribeMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(DiagSubscribeMessage)) {
+    if (!payload || payload_size != sizeof(DiagSubscribeMessage)) {
         return;
     }
     DiagSubscribeMessage msg;
@@ -927,7 +945,7 @@ static void HandleDiagSubscribeMessage(const uint8_t* payload, size_t payload_si
 }
 
 static void HandleStatusRequestMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::StatusRequestMessage)) {
+    if (!payload || payload_size != sizeof(WaveX::Protocol::StatusRequestMessage)) {
         if (s_hw) {
             WAVEX_HOT_PATH_LOG("DAISY: Invalid status request payload (size=%d)",
                                (int)payload_size);
@@ -935,7 +953,10 @@ static void HandleStatusRequestMessage(const uint8_t* payload, size_t payload_si
         return;
     }
 
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::StatusRequestMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::StatusRequestMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     if (msg->category == STATUS_CATEGORY_SAMPLE_MEM) {
         WaveX::Protocol::SampleMemStatusMessage status{};
         WaveX::AudioEngine::GetSampleMemStatus(status);
@@ -971,7 +992,9 @@ static void HandleSamplePlayRequestMessage(const uint8_t* payload, size_t payloa
     size_t path_len = strnlen(path_ptr, payload_size);
     char path[96] = {0};
     if (path_len >= sizeof(path)) {
-        path_len = sizeof(path) - 1;
+        // Truncating opened a different file, or none, with no error.
+        UART_LOGE("daisy_msg", "SAMPLE_PLAY path too long (%d)", (int)path_len);
+        return;
     }
     memcpy(path, path_ptr, path_len);
     path[path_len] = '\0';
@@ -980,10 +1003,13 @@ static void HandleSamplePlayRequestMessage(const uint8_t* payload, size_t payloa
 
 // Sample stop request handler - requires inter-MCU comm and audio support
 static void HandleSampleStopRequestMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SampleStopReqMessage)) {
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SampleStopReqMessage)) {
         return;
     }
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::SampleStopReqMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::SampleStopReqMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     WaveX::Comm::ProcessSampleStopRequest(msg->slot);
 }
 
@@ -991,7 +1017,7 @@ static void HandleSampleStatusMessage(const uint8_t*, size_t) {}
 
 // Sample play index request handler - requires inter-MCU comm and audio/filesystem support
 static void HandleSamplePlayIndexRequestMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SamplePlayIndexMessage)) {
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SamplePlayIndexMessage)) {
         if (s_hw) {
             WAVEX_HOT_PATH_LOG(
                 "DAISY: Invalid payload size for SamplePlayIndexMessage: %d (expected %d)",
@@ -1001,7 +1027,10 @@ static void HandleSamplePlayIndexRequestMessage(const uint8_t* payload, size_t p
         return;
     }
 
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::SamplePlayIndexMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::SamplePlayIndexMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
 
     if (s_hw) {
         WAVEX_HOT_PATH_LOG("DAISY: Parsed sample play index request - index=%lu",
@@ -1021,8 +1050,8 @@ static void HandleSampleGetPathResponseMessage(const uint8_t*, size_t) {}
 // CV calibration workflow (item 5 stage 4) - same validate-and-dispatch
 // shape as the note handlers; pinned by message_dispatch_test.
 static void HandleCvCalSetMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::CvCalMessage)) {
-        UART_LOGE("daisy_msg", "CV_CAL_SET payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::CvCalMessage)) {
+        UART_LOGE("daisy_msg", "CV_CAL_SET payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -1033,19 +1062,22 @@ static void HandleCvCalSetMessage(const uint8_t* payload, size_t payload_size) {
 }
 
 static void HandleCvCalGetMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::CvCalGetMessage)) {
-        UART_LOGE("daisy_msg", "CV_CAL_GET payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::CvCalGetMessage)) {
+        UART_LOGE("daisy_msg", "CV_CAL_GET payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::CvCalGetMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::CvCalGetMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     WaveX::AudioEngine::OnCvCalGet(*msg);
 #endif
 }
 
 static void HandleCvTestMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::CvTestMessage)) {
-        UART_LOGE("daisy_msg", "CV_TEST payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::CvTestMessage)) {
+        UART_LOGE("daisy_msg", "CV_TEST payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -1060,8 +1092,8 @@ static void HandleCvTestMessage(const uint8_t* payload, size_t payload_size) {
 // can't silently reappear (the C1 lesson). All forward to the engine-owned
 // SequencerTransport via AudioEngine::On*.
 static void HandleSeqTransportMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SeqTransportMessage)) {
-        UART_LOGE("daisy_msg", "SEQ_TRANSPORT payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SeqTransportMessage)) {
+        UART_LOGE("daisy_msg", "SEQ_TRANSPORT payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -1082,7 +1114,7 @@ static void HandleSeqFileOpMessage(const uint8_t* payload, size_t payload_size) 
 }
 
 static void HandleSeqPatternRequestMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SeqPatternRequestMessage))
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SeqPatternRequestMessage))
         return;
 #if WAVEX_AUDIO_ENGINE_ENABLED
     WaveX::Protocol::SeqPatternRequestMessage msg;
@@ -1092,8 +1124,8 @@ static void HandleSeqPatternRequestMessage(const uint8_t* payload, size_t payloa
 }
 
 static void HandleSeqPatternOpMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::SeqPatternOpMessage)) {
-        UART_LOGE("daisy_msg", "SEQ_PATTERN_OP payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::SeqPatternOpMessage)) {
+        UART_LOGE("daisy_msg", "SEQ_PATTERN_OP payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -1104,8 +1136,8 @@ static void HandleSeqPatternOpMessage(const uint8_t* payload, size_t payload_siz
 }
 
 static void HandleMidiClockEventMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::MidiClockEventMessage)) {
-        UART_LOGE("daisy_msg", "MIDI_CLOCK_EVENT payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::MidiClockEventMessage)) {
+        UART_LOGE("daisy_msg", "MIDI_CLOCK_EVENT payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
@@ -1116,30 +1148,36 @@ static void HandleMidiClockEventMessage(const uint8_t* payload, size_t payload_s
 }
 
 static void HandleMidiPressureMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::MidiPressureMessage))
+    if (!payload || payload_size != sizeof(WaveX::Protocol::MidiPressureMessage))
         return;
 #if WAVEX_AUDIO_ENGINE_ENABLED
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::MidiPressureMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::MidiPressureMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     if (WaveX::Protocol::IsValidMidiPressure(*msg))
         WaveX::AudioEngine::OnMidiPressure(*msg);
 #endif
 }
 
 static void HandleMidiCcMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::MidiCcMessage)) {
-        UART_LOGE("daisy_msg", "MIDI_CC payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::MidiCcMessage)) {
+        UART_LOGE("daisy_msg", "MIDI_CC payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
-    const auto* msg = reinterpret_cast<const WaveX::Protocol::MidiCcMessage*>(payload);
+    // memcpy: the payload is a byte buffer with no alignment guarantee.
+    WaveX::Protocol::MidiCcMessage msg_copy;
+    std::memcpy(&msg_copy, payload, sizeof(msg_copy));
+    const auto* msg = &msg_copy;
     if (WaveX::Protocol::IsValidMidiCc(*msg))
         WaveX::AudioEngine::OnMidiCc(*msg);
 #endif
 }
 
 static void HandleVoiceOpMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::VoiceOpMessage)) {
-        UART_LOGE("daisy_msg", "VOICE_OP payload too small (%d)", (int)payload_size);
+    if (!payload || payload_size != sizeof(WaveX::Protocol::VoiceOpMessage)) {
+        UART_LOGE("daisy_msg", "VOICE_OP payload size wrong (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED

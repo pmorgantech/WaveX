@@ -57,7 +57,8 @@ daisy::DaisySeed* s_hw = nullptr;
 // overwriting bytes still in flight.
 char s_stage[2][kPacketBytes];
 uint8_t s_stage_idx = 0;
-size_t s_staged_len = 0;  // non-zero: a packet is staged and not yet accepted
+size_t s_staged_len = 0;        // non-zero: a packet is staged and not yet accepted
+size_t s_staged_discarded = 0;  // staged bytes a Write overflow already retired
 
 size_t Buffered() {
     return (s_head - s_tail) % kRingBytes;
@@ -109,6 +110,12 @@ void Write(const char* data, size_t len) {
         const size_t discard = len - free_bytes;
         s_tail = (s_tail + discard) % kRingBytes;
         s_dropped += discard;
+        // Discarded bytes may include the staged packet's own (they are the
+        // oldest): Drain must advance past only what is still left of it.
+        if (s_staged_len)
+            s_staged_discarded = s_staged_discarded + discard < s_staged_len
+                                     ? s_staged_discarded + discard
+                                     : s_staged_len;
     }
 
     const size_t head = s_head;
@@ -184,8 +191,11 @@ void Drain() {
     const auto result = s_hw->usb_handle.TransmitInternal(
         reinterpret_cast<uint8_t*>(s_stage[s_stage_idx]), s_staged_len);
     if (result == daisy::UsbHandle::Result::OK) {
-        s_tail = (s_tail + s_staged_len) % kRingBytes;
+        // Advancing by the whole staged length after an overflow had already
+        // moved s_tail skipped up to a packet of newer, unsent bytes.
+        s_tail = (s_tail + (s_staged_len - s_staged_discarded)) % kRingBytes;
         s_staged_len = 0;
+        s_staged_discarded = 0;
         s_stage_idx ^= 1u;  // next packet uses the other buffer
     }
 }

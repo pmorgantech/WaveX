@@ -314,8 +314,13 @@ void ProcessBrowseRequest(const char* path,
                  total,
                  0,
                  s_current_file_count,
-                 BrowseTagMask(filter) ? BrowseFilter::Voices : filter))
+                 BrowseTagMask(filter) ? BrowseFilter::Voices : filter)) {
+        // No card or a FatFs error: answer with an empty page so the
+        // requester settles now instead of waiting out its timeout.
+        s_current_file_count = 0;
+        ReplyBrowsePage(start_index, max_entries);
         return;
+    }
     if (BrowseTagMask(filter)) {
         s_tag_filter.active = true;
         s_tag_filter.mask = BrowseTagMask(filter);

@@ -27,6 +27,14 @@ uint16_t Sat16(T v) {
     return v > static_cast<T>(0xFFFF) ? 0xFFFFu : static_cast<uint16_t>(v);
 }
 
+// Load fraction -> permille. Float-to-unsigned is undefined for NaN and
+// negatives, so clamp before converting.
+uint32_t LoadPermille(float load) {
+    if (!(load > 0.0f))
+        return 0;
+    return load >= 65.535f ? 0xFFFFu : static_cast<uint32_t>(load * 1000.0f);
+}
+
 }  // namespace
 
 void DiagSubscribe(bool enable, uint8_t interval_hz) {
@@ -100,9 +108,8 @@ void DiagPushTick(uint32_t now_ms) {
     m.ring_discards = discards;
     m.underruns = Sat16(underruns);
 
-    m.engine_cpu_x10 = Sat16(static_cast<uint32_t>(WaveX::AudioEngine::GetAvgCpuLoad() * 1000.0f));
-    m.engine_cpu_max_x10 =
-        Sat16(static_cast<uint32_t>(WaveX::AudioEngine::GetMaxCpuLoad() * 1000.0f));
+    m.engine_cpu_x10 = Sat16(LoadPermille(WaveX::AudioEngine::GetAvgCpuLoad()));
+    m.engine_cpu_max_x10 = Sat16(LoadPermille(WaveX::AudioEngine::GetMaxCpuLoad()));
 
     uint32_t prebuf_filled = 0, prebuf_target = 0, wav_rate = 0;
     uint8_t wav_ch = 0, wav_bits = 0;

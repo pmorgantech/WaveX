@@ -417,11 +417,11 @@ void reset_uart_dma_listener() {
         WAVEX_HOT_PATH_LOG("DAISY: UART recovery - resetting DMA listener");
     UART_LOGI("daisy_uart", "Resetting UART DMA listener");
 
+    // No settle delay: StopReceive() is a register-level teardown that leaves
+    // the stream startable at once (the immediate RX restart in
+    // UartLinkProcess has always restarted this way). The old Delay(10)
+    // blocked the main loop - audio-ring refill and SD streaming - per reset.
     stop_dma_listener();
-
-    // Small delay to ensure hardware is settled
-    daisy::System::Delay(10);
-
     start_dma_listener();
 }
 
@@ -665,9 +665,14 @@ void UartLinkProcess() {
             UART_LOGE("daisy_uart", "UART hardware error: 0x%04X", uart_error);
 
 #endif
-            // Reset the DMA listener to recover from error state
-            reset_uart_dma_listener();
-            last_error_recovery = now;
+            // The error usually stopped RX, and the immediate restart above
+            // has already recovered it; its stale bits must not trigger a
+            // second reset (and drop the frames received since). Reset only
+            // when nothing has recovered the link within this check window.
+            if (now - last_error_recovery >= 1000) {
+                reset_uart_dma_listener();
+                last_error_recovery = now;
+            }
         } else if (!Uart4Dma::IsReceiving()) {
             if (s_hw)
                 WAVEX_HOT_PATH_LOG("DAISY: UART RX DMA stopped unexpectedly - restarting");

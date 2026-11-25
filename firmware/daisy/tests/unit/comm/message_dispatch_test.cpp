@@ -385,8 +385,8 @@ TEST_F(MessageDispatchTest, SamplePlayRequestForwardsThePath) {
 
 // Same contract as the browse path above: a play-request path that fills the
 // payload with no NUL anywhere must be bounded to the payload's bytes, and an
-// overlong one truncated to the handler's 95-char buffer - never strlen()ed
-// past the frame.
+// overlong one rejected - never strlen()ed past the frame, and never truncated
+// into a different (possibly existing) file.
 TEST_F(MessageDispatchTest, SamplePlayPathWithoutTerminatorIsBoundedToPayload) {
     const uint8_t payload[4] = {'A', 'B', 'C', 'D'};  // deliberately no NUL
     ProcessInterMcuMessage(MSG_SAMPLE_PLAY_REQ, 1, payload, sizeof(payload));
@@ -395,15 +395,14 @@ TEST_F(MessageDispatchTest, SamplePlayPathWithoutTerminatorIsBoundedToPayload) {
     EXPECT_EQ(GetDispatchRecord().play_requests[0], "ABCD");
 }
 
-TEST_F(MessageDispatchTest, OverlongSamplePlayPathIsTruncatedTo95Chars) {
+TEST_F(MessageDispatchTest, OverlongSamplePlayPathIsRejected) {
     std::string long_path(120, 'y');
     ProcessInterMcuMessage(MSG_SAMPLE_PLAY_REQ,
                            1,
                            reinterpret_cast<const uint8_t*>(long_path.c_str()),
                            long_path.size());  // no NUL within payload_size
 
-    ASSERT_EQ(GetDispatchRecord().play_requests.size(), 1u);
-    EXPECT_EQ(GetDispatchRecord().play_requests[0], std::string(95, 'y'));
+    EXPECT_TRUE(GetDispatchRecord().play_requests.empty());
 }
 
 // A message type nothing routes must fall through the switch without
