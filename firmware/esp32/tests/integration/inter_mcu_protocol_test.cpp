@@ -43,8 +43,12 @@ class InterMcuProtocolIntegrationTest : public ::testing::Test {
         router_ = std::make_unique<PacketRouter>();
         // Same wiring esp_uart_link.cpp performs at init: routed packets are
         // counted into the StatisticsManager.
-        router_->set_stats_callback(
-            [this](uint8_t msg_type) { stats_.increment_packet_stat(msg_type); });
+        router_->set_stats_callback([this](uint8_t msg_type, bool accepted) {
+            if (accepted)
+                stats_.increment_packet_stat(msg_type);
+            else
+                stats_.increment_invalid_packet();
+        });
     }
 
     // Encode a message exactly as the Daisy's TX path does.
@@ -327,10 +331,12 @@ TEST_F(InterMcuProtocolIntegrationTest, EmptyPayloadFrameParsesButDoesNotDispatc
     // Nothing crossed the boundary...
     EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 0);
     EXPECT_EQ(GetInterMcuCapture().meter_calls, 0);
-    // ...but the packet was still counted as received sync traffic.
+    // ...and the router's rejection is counted as invalid, not as sync traffic.
     wavex_packet_stats_t s;
     stats_.get_packet_stats(&s);
-    EXPECT_EQ(s.sync_packets, 1u);
+    EXPECT_EQ(s.sync_packets, 0u);
+    EXPECT_EQ(s.invalid_packets, 1u);
+    EXPECT_EQ(s.total_packets, 1u);
 }
 
 }  // namespace

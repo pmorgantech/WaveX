@@ -39,6 +39,11 @@ versioning and release process.
 
 ### Fixed
 
+- ESP32 link statistics now count frames that fail to parse and payloads the
+  packet router rejects as invalid, instead of counting rejected payloads as
+  valid traffic. The TX statistics, which nothing updated or read, are
+  removed.
+
 - A Track binding update that changes only the bound Voice (its id or name) or
   the Preset's Voice references now counts as a Pool change, so views watching
   the Pool revision refresh. A Track name that fills the whole wire field no

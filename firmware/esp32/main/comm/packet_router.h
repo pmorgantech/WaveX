@@ -26,12 +26,17 @@ class PacketRouter {
                             uint8_t flags,
                             uint16_t sequence_number);
 
-    void set_stats_callback(std::function<void(uint8_t)> callback) { m_stats_callback = callback; }
+    // Called once per routed message: accepted is false when the payload
+    // failed its size or content check and no handler ran.
+    void set_stats_callback(std::function<void(uint8_t msg_type, bool accepted)> callback) {
+        m_stats_callback = callback;
+    }
 
    private:
     void route_unified_packet(const uint8_t* packet_data, size_t packet_len);
 
-    void route_by_message_type(uint8_t msg_type,
+    // Returns false when a known message type's payload is rejected.
+    bool route_by_message_type(uint8_t msg_type,
                                const uint8_t* payload,
                                size_t payload_len,
                                uint8_t flags,
@@ -43,7 +48,7 @@ class PacketRouter {
     void handle_sync(const WaveX::Protocol::SyncMessage& msg);
     void handle_heartbeat(const WaveX::Protocol::HeartbeatMessage& msg);
     void handle_meter_push(const WaveX::Protocol::MeterPushMessage& msg);
-    void handle_envelope_chunk(const WaveX::Protocol::EnvelopeChunkMessage& msg,
+    bool handle_envelope_chunk(const WaveX::Protocol::EnvelopeChunkMessage& msg,
                                const uint8_t* payload,
                                size_t length);
     void handle_browse_resp(const uint8_t* data, size_t length);
@@ -54,13 +59,13 @@ class PacketRouter {
     void handle_diag_push(const WaveX::Protocol::DiagPushMessage& msg);
     void handle_sample_meta(const WaveX::Protocol::SampleMetadata& msg);
     void handle_track_binding(const WaveX::Protocol::TrackBindingMessage& msg);
-    void handle_sample_meta_page(const uint8_t* payload, size_t length);
+    bool handle_sample_meta_page(const uint8_t* payload, size_t length);
     void handle_sample_stop_resp(const WaveX::Protocol::SampleStopRespMessage& msg);
     void handle_error(const WaveX::Protocol::ErrorMessage& msg);
     void handle_cv_cal_resp(const WaveX::Protocol::CvCalMessage& msg);
     void handle_unknown_message(uint8_t type, const uint8_t* payload, size_t length);
 
-    std::function<void(uint8_t)> m_stats_callback;
+    std::function<void(uint8_t, bool)> m_stats_callback;
 };
 
 }  // namespace Comm

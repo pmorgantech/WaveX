@@ -24,6 +24,7 @@
 
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace WaveX::Comm;
@@ -388,7 +389,8 @@ TEST_F(PacketRouterTest, RouteUnknownMessage) {
 TEST_F(PacketRouterTest, AckFlagSuppressesHandlerButCountsPacket) {
     int stats_calls = 0;
     uint8_t stats_type = 0;
-    router_->set_stats_callback([&](uint8_t type) {
+    router_->set_stats_callback([&](uint8_t type, bool accepted) {
+        EXPECT_TRUE(accepted);
         stats_calls++;
         stats_type = type;
     });
@@ -417,7 +419,7 @@ TEST_F(PacketRouterTest, NackFlagSuppressesHandler) {
 // router has no handler for - that is what keeps the UNKNOWN counter honest.
 TEST_F(PacketRouterTest, StatisticsCallbackFiresForRoutedAndUnknownTypes) {
     std::vector<uint8_t> seen;
-    router_->set_stats_callback([&](uint8_t type) { seen.push_back(type); });
+    router_->set_stats_callback([&](uint8_t type, bool) { seen.push_back(type); });
 
     HeartbeatMessage msg(1000, 5000, 10000);
     router_->route_uart_message(
@@ -428,6 +430,24 @@ TEST_F(PacketRouterTest, StatisticsCallbackFiresForRoutedAndUnknownTypes) {
     ASSERT_EQ(seen.size(), 2u);
     EXPECT_EQ(seen[0], MSG_HEARTBEAT);
     EXPECT_EQ(seen[1], 0xEE);
+}
+
+// A known type whose payload fails its size check is reported as rejected,
+// so the link counts it as invalid rather than as valid traffic.
+TEST_F(PacketRouterTest, StatisticsCallbackReportsRejectedPayloads) {
+    std::vector<std::pair<uint8_t, bool>> seen;
+    router_->set_stats_callback(
+        [&](uint8_t type, bool accepted) { seen.emplace_back(type, accepted); });
+
+    HeartbeatMessage msg(1000, 5000, 10000);
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&msg);
+    router_->route_uart_message(MSG_HEARTBEAT, bytes, sizeof(msg) - 1, 0, 1);
+    router_->route_uart_message(MSG_HEARTBEAT, bytes, sizeof(msg), 0, 2);
+
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_EQ(seen[0], std::make_pair(static_cast<uint8_t>(MSG_HEARTBEAT), false));
+    EXPECT_EQ(seen[1], std::make_pair(static_cast<uint8_t>(MSG_HEARTBEAT), true));
+    EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 1);
 }
 
 TEST_F(PacketRouterTest, RouteNullPacket) {

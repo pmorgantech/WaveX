@@ -139,6 +139,7 @@ inline int spi_slave_free(int) {
     return ESP_OK;
 }
 inline void inter_mcu_increment_packet_stat(uint8_t) {}
+inline void inter_mcu_increment_invalid_packet() {}
 inline void inter_mcu_service_note_releases() {
     // The release service can enqueue on this link; it must run outside its
     // non-recursive transport mutex, just as it does on the UART owner.

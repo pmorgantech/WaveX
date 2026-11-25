@@ -1095,19 +1095,6 @@ int inter_mcu_format_packet_stats(char* buffer, size_t buffer_size) {
     return s_statistics->format_packet_stats(buffer, buffer_size);
 }
 
-void inter_mcu_get_tx_stats(wavex_tx_stats_t* out) {
-    if (!s_statistics) {
-        ESP_LOGE(TAG, "StatisticsManager not initialized");
-        return;
-    }
-    if (!out) {
-        ESP_LOGE(TAG, "Invalid TX stats output pointer");
-        return;
-    }
-
-    s_statistics->get_tx_stats(out);
-}
-
 void inter_mcu_update_backend_heartbeat(uint32_t uptime_ms,
                                         uint32_t rx_total,
                                         uint32_t loop_counter,
@@ -1163,6 +1150,14 @@ void inter_mcu_increment_packet_stat(uint8_t packet_type) {
         return;
     }
     s_statistics->increment_packet_stat(packet_type);
+}
+
+void inter_mcu_increment_invalid_packet(void) {
+    if (!s_statistics) {
+        ESP_LOGE(TAG, "StatisticsManager not initialized");
+        return;
+    }
+    s_statistics->increment_invalid_packet();
 }
 
 esp_err_t inter_mcu_send_browse_req(const char* path,

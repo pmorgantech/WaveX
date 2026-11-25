@@ -167,22 +167,6 @@ TEST_F(StatisticsManagerTest, GetPacketSummary) {
     EXPECT_EQ(summary.invalid_packets, 1);
 }
 
-// Test TX statistics
-TEST_F(StatisticsManagerTest, TxStats) {
-    wavex_tx_stats_t tx_stats;
-
-    // Initial state
-    stats->get_tx_stats(&tx_stats);
-    EXPECT_EQ(tx_stats.total_messages_sent, 0);
-    EXPECT_EQ(tx_stats.ping_messages_sent, 0);
-
-    // Increment ping message
-    stats->increment_tx_message(0x01);  // PING message type
-    stats->get_tx_stats(&tx_stats);
-    EXPECT_EQ(tx_stats.ping_messages_sent, 1);
-    EXPECT_EQ(tx_stats.total_messages_sent, 1);
-}
-
 // Test backend heartbeat
 TEST_F(StatisticsManagerTest, BackendHeartbeat) {
     uint32_t uptime_ms, rx_total, loop_counter, last_rx_ms;
@@ -430,7 +414,6 @@ TEST_F(StatisticsManagerTest, NullOutputPointersAreSafe) {
 
     stats->get_packet_stats(nullptr);
     stats->get_packet_summary(nullptr);
-    stats->get_tx_stats(nullptr);
     stats->get_meter_data(nullptr);
 
     // State must be intact afterwards.
@@ -503,22 +486,10 @@ TEST_F(StatisticsManagerTest, StorageStatusCallbackDeliversMountedFlag) {
     EXPECT_FALSE(s_mounted);
 }
 
-// TX side: unknown message types count toward the total only.
-TEST_F(StatisticsManagerTest, TxUnknownTypeCountsTowardTotalOnly) {
-    stats->increment_tx_message(0x30);  // no dedicated TX bucket
-
-    wavex_tx_stats_t tx;
-    stats->get_tx_stats(&tx);
-    EXPECT_EQ(tx.total_messages_sent, 1u);
-    EXPECT_EQ(tx.ping_messages_sent, 0u);
-    EXPECT_EQ(tx.test_messages_sent, 0u);
-}
-
-// reset_packet_stats() is scoped to packet counters: TX stats and the backend
-// heartbeat must survive it (the diagnostics page resets one, not the other).
-TEST_F(StatisticsManagerTest, ResetPacketStatsLeavesTxAndHeartbeatIntact) {
+// reset_packet_stats() is scoped to packet counters: the backend heartbeat
+// must survive it (the diagnostics page resets one, not the other).
+TEST_F(StatisticsManagerTest, ResetPacketStatsLeavesHeartbeatIntact) {
     stats->increment_packet_stat(0x00);
-    stats->increment_tx_message(0x01);
     stats->update_backend_heartbeat(1000, 1, 1, 10.0f);
 
     stats->reset_packet_stats();
@@ -526,10 +497,6 @@ TEST_F(StatisticsManagerTest, ResetPacketStatsLeavesTxAndHeartbeatIntact) {
     wavex_packet_stats_t s;
     stats->get_packet_stats(&s);
     EXPECT_EQ(s.total_packets, 0u);
-
-    wavex_tx_stats_t tx;
-    stats->get_tx_stats(&tx);
-    EXPECT_EQ(tx.total_messages_sent, 1u);
 
     uint32_t uptime, rx, loop, last_rx;
     float cpu;

@@ -26,21 +26,18 @@
 
 StatisticsManager::StatisticsManager() {
     memset(&m_packet_stats, 0, sizeof(m_packet_stats));
-    memset(&m_tx_stats, 0, sizeof(m_tx_stats));
     memset(&m_backend_hb, 0, sizeof(m_backend_hb));
     memset(&m_meter_data, 0, sizeof(m_meter_data));
 
 #ifdef ESP_PLATFORM
     ESP_LOGD("StatisticsManager", "=== Initializing locks for ESP_PLATFORM ===");
     m_stats_lock = portMUX_INITIALIZER_UNLOCKED;
-    m_tx_stats_lock = portMUX_INITIALIZER_UNLOCKED;
     m_hb_lock = portMUX_INITIALIZER_UNLOCKED;
     m_meter_lock = portMUX_INITIALIZER_UNLOCKED;
     ESP_LOGD("StatisticsManager", "=== Locks initialized successfully ===");
 #else
     ESP_LOGD("StatisticsManager", "=== Initializing locks for non-ESP_PLATFORM ===");
     memset(&m_stats_lock, 0, sizeof(m_stats_lock));
-    memset(&m_tx_stats_lock, 0, sizeof(m_tx_stats_lock));
     memset(&m_hb_lock, 0, sizeof(m_hb_lock));
     memset(&m_meter_lock, 0, sizeof(m_meter_lock));
     ESP_LOGD("StatisticsManager", "=== Locks initialized successfully ===");
@@ -240,37 +237,6 @@ int StatisticsManager::format_packet_stats(char* buffer, size_t buffer_size) con
                                     stats.note_off_packets + stats.sample_ctrl_packets));
 }
 
-void StatisticsManager::increment_tx_message(uint8_t message_type) {
-    taskENTER_CRITICAL(&m_tx_stats_lock);
-    m_tx_stats.total_messages_sent++;
-
-    switch (message_type) {
-        case 0x01:
-            m_tx_stats.ping_messages_sent++;
-            break;
-        case 0x02:
-            m_tx_stats.test_messages_sent++;
-            break;
-        default:
-            break;
-    }
-
-#ifdef ESP_PLATFORM
-    m_tx_stats.last_send_time = (uint32_t)(esp_timer_get_time() / 1000);
-#else
-    m_tx_stats.last_send_time = 0;
-#endif
-    taskEXIT_CRITICAL(&m_tx_stats_lock);
-}
-
-void StatisticsManager::get_tx_stats(wavex_tx_stats_t* out) const {
-    if (!out)
-        return;
-    taskENTER_CRITICAL(&m_tx_stats_lock);
-    *out = m_tx_stats;
-    taskEXIT_CRITICAL(&m_tx_stats_lock);
-}
-
 void StatisticsManager::update_backend_heartbeat(uint32_t uptime_ms,
                                                  uint32_t rx_total,
                                                  uint32_t loop_counter,
@@ -357,10 +323,6 @@ void StatisticsManager::get_backend_heartbeat_detailed(uint32_t* uptime_ms,
     *cpu_max_percent = m_backend_hb.cpu_max_percent;
     *valid = m_backend_hb.valid;
     taskEXIT_CRITICAL(&m_hb_lock);
-}
-
-void StatisticsManager::update_tx_stats(uint8_t message_type) {
-    increment_tx_message(message_type);
 }
 
 void StatisticsManager::update_meter_data(float rms_left,

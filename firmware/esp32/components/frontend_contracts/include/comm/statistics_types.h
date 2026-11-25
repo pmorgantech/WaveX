@@ -29,13 +29,6 @@ typedef struct {
 } wavex_packet_stats_t;
 
 typedef struct {
-    uint32_t total_messages_sent;
-    uint32_t ping_messages_sent;
-    uint32_t test_messages_sent;
-    uint32_t last_send_time;
-} wavex_tx_stats_t;
-
-typedef struct {
     uint32_t total_packets;
     uint32_t meter_packets;
     uint32_t heartbeat_packets;

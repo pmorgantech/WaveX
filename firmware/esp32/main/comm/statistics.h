@@ -41,10 +41,6 @@ class StatisticsManager {
     uint32_t get_total_packet_count() const;
     int format_packet_stats(char* buffer, size_t buffer_size) const;
 
-    // TX statistics
-    void increment_tx_message(uint8_t message_type);
-    void get_tx_stats(wavex_tx_stats_t* out) const;
-
     // Backend heartbeat
     void update_backend_heartbeat(uint32_t uptime_ms,
                                   uint32_t rx_total,
@@ -109,10 +105,6 @@ class StatisticsManager {
     mutable wavex_packet_stats_t m_packet_stats;
     mutable portMUX_TYPE m_stats_lock;
 
-    // TX statistics
-    mutable wavex_tx_stats_t m_tx_stats;
-    mutable portMUX_TYPE m_tx_stats_lock;
-
     // Backend heartbeat
     mutable struct {
         uint32_t uptime_ms;
@@ -152,6 +144,4 @@ class StatisticsManager {
                                        uint32_t frames_played,
                                        void* user_data)>
         m_sample_status_listener;
-
-    void update_tx_stats(uint8_t message_type);
 };

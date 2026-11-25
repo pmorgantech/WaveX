@@ -379,8 +379,12 @@ void spi_link_set_packet_router(WaveX::Comm::PacketRouter* packet_router) {
         xSemaphoreTake(mutex, portMAX_DELAY);
     router = packet_router;
     if (router)
-        router->set_stats_callback(
-            [](uint8_t packet_type) { inter_mcu_increment_packet_stat(packet_type); });
+        router->set_stats_callback([](uint8_t packet_type, bool accepted) {
+            if (accepted)
+                inter_mcu_increment_packet_stat(packet_type);
+            else
+                inter_mcu_increment_invalid_packet();
+        });
     if (mutex)
         xSemaphoreGive(mutex);
 }

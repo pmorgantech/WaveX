@@ -167,6 +167,7 @@ void process_rx_frames(bool flush_stalled = false) {
 
         if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
             s_stats.crc_errors.fetch_add(1, std::memory_order_relaxed);
+            inter_mcu_increment_invalid_packet();
             UART_LOGE(TAG, "Failed to parse UART packet (len=%d)", static_cast<int>(frame_len));
             return;
         }
@@ -462,8 +463,12 @@ void uart_link_set_packet_router(WaveX::Comm::PacketRouter* packet_router) {
     }
     s_packet_router = packet_router;
     if (s_packet_router) {
-        s_packet_router->set_stats_callback(
-            [](uint8_t packet_type) { inter_mcu_increment_packet_stat(packet_type); });
+        s_packet_router->set_stats_callback([](uint8_t packet_type, bool accepted) {
+            if (accepted)
+                inter_mcu_increment_packet_stat(packet_type);
+            else
+                inter_mcu_increment_invalid_packet();
+        });
     }
 }
 
@@ -573,8 +578,12 @@ esp_err_t uart_link_init(void) {
     s_msg_count = 0;
 
     // Register statistics callback (reuse router instance)
-    GetRouter().set_stats_callback(
-        [](uint8_t msg_type) { inter_mcu_increment_packet_stat(msg_type); });
+    GetRouter().set_stats_callback([](uint8_t msg_type, bool accepted) {
+        if (accepted)
+            inter_mcu_increment_packet_stat(msg_type);
+        else
+            inter_mcu_increment_invalid_packet();
+    });
 
     UART_LOGI(TAG,
               "UART link initialized: UART%d @ %d baud on GPIO%d(TX)/GPIO%d(RX)",

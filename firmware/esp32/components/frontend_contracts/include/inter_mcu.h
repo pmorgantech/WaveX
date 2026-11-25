@@ -358,8 +358,6 @@ void inter_mcu_update_sample_mem_status(const wavex_sample_mem_status_t& status)
 // Returns the number of characters written (excluding null terminator)
 int inter_mcu_format_packet_stats(char* buffer, size_t buffer_size);
 
-void inter_mcu_get_tx_stats(wavex_tx_stats_t* out);
-
 void inter_mcu_update_backend_heartbeat(uint32_t uptime_ms,
                                         uint32_t rx_total,
                                         uint32_t loop_counter,
@@ -383,6 +381,8 @@ void inter_mcu_get_meter_data(wavex_meter_data_t* out);
 
 // Called by both link backends as each packet is classified.
 void inter_mcu_increment_packet_stat(uint8_t packet_type);
+// Called for frames that fail to parse or whose payload the router rejects.
+void inter_mcu_increment_invalid_packet(void);
 
 // Sequencer values cross UART -> UI through synchronized complete snapshots.
 esp_err_t inter_mcu_send_seq_transport(const WaveX::Protocol::SeqTransportMessage& message);
