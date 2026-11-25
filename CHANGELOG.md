@@ -39,6 +39,11 @@ versioning and release process.
 
 ### Fixed
 
+- The ESP32 UART link task no longer waits for each outbound frame to leave
+  the wire before sending the next one. It services RX between frames, so a
+  burst of large outbound frames cannot hold inbound traffic until the driver
+  ring overflows.
+
 - The debug console no longer answers `ERR busy` to every UI verb after one
   times out: the next request discards the late reply and frees the slot.
   Arguments longer than the UI slot are refused with `ERR args too long`

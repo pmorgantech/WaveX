@@ -34,12 +34,11 @@ constexpr size_t RX_TEMP_BUFFER = 256;
 constexpr size_t RX_PENDING_CAPACITY = WAVEX_ESP_UART_INTER_BUF_SIZE * 4;
 constexpr size_t MSG_QUEUE_SIZE = 8;
 
-// Driver ring sizes (review Finding 10). RX: at 2 Mbaud (200 KB/s) a 2KB
-// ring holds only ~10ms of inbound while this same task can block ~10ms
-// feeding a max frame into the TX ring - razor-thin under full-duplex load;
-// 8KB gives ~40ms. TX: 2x the max frame (2058B) so uart_write_bytes copies
-// the whole frame into the ring and returns instead of blocking on wire
-// drain.
+// Driver ring sizes (review Finding 10). RX: 4x the link buffer, so inbound
+// survives this same task blocking while it feeds a max frame into the TX
+// ring. TX: 2x the link buffer (about two max frames) so uart_write_bytes
+// copies a whole frame into the ring and returns instead of blocking on wire
+// drain. Wire rates follow WAVEX_ESP_UART_INTER_BAUD.
 constexpr int DRIVER_RX_RING = WAVEX_ESP_UART_INTER_BUF_SIZE * 4;
 constexpr int DRIVER_TX_RING = WAVEX_ESP_UART_INTER_BUF_SIZE * 2;
 
@@ -415,13 +414,12 @@ void uart_task(void* /*param*/) {
                 s_stats.packets_sent.fetch_add(1, std::memory_order_relaxed);
                 UART_LOGI(TAG, "TX: Packet sent successfully (seq=%u)", entry.seq);
             }
-            // 15ms > a max frame's 10.29ms wire time at 2 Mbaud (the old
-            // 10ms could legitimately expire mid-frame - harmless here
-            // since data stays queued, but the timeout was meaningless).
-            esp_err_t txw = uart_wait_tx_done(WAVEX_ESP_UART_INTER_NUM, pdMS_TO_TICKS(15));
-            if (txw != ESP_OK) {
-                UART_LOGW(TAG, "uart_wait_tx_done: %d (frame still draining)", (int)txw);
-            }
+            // No wait for the wire to drain: the TX ring holds the frame and
+            // uart_write_bytes blocks only when the ring is full. Service RX
+            // between frames so a burst of large outbound frames cannot hold
+            // inbound past the driver ring.
+            drain_driver_rx(temp);
+            process_rx_frames();
         }
     }
 
@@ -510,8 +508,8 @@ esp_err_t uart_link_init(void) {
     }
 
     s_uart_driver_installed = true;
-    // The default 120-byte threshold leaves only eight bytes (40 us at
-    // 2 Mbaud) before the 128-byte FIFO overflows. Service half-full instead;
+    // The default 120-byte threshold leaves only eight bytes (tens of
+    // microseconds at the link baud) before the 128-byte FIFO overflows. Service half-full instead;
     // the IDF ISR is kept in IRAM by sdkconfig.defaults during flash writes.
     err = uart_set_rx_full_threshold(WAVEX_ESP_UART_INTER_NUM, 64);
     if (err != ESP_OK) {

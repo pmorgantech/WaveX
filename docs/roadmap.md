@@ -460,8 +460,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   drops every snapshot and re-asks for Track bindings on a new boot epoch, but
   Voice, Preset, Pool and Bank pages hold their own models and watch no
   revision, so an open page shows the old boot's ids until it is re-entered.
-- **UART TX blocks RX** (`esp_uart_link.cpp`): `uart_wait_tx_done` after every
-  frame keeps the link task from draining RX across a burst of large frames.
 - **Frame scanner stalls on a bogus header** (`frame_scanner.hpp`): a start
   byte with a plausible length holds every valid frame behind it until that
   many bytes arrive.
