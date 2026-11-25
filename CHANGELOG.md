@@ -57,8 +57,7 @@ versioning and release process.
 - USB-device MIDI no longer drops input in a burst: the I/O task reads TinyUSB's
   endpoint FIFO itself, so bytes it has not reached yet wait in TinyUSB (which
   NAKs the host) instead of overflowing a 16-chunk ring that silently discarded
-  them, and lost note-offs no longer leave notes stuck. The now-unused
-  `midi/event_ring.hpp` and its test are removed.
+  them, and lost note-offs no longer leave notes stuck.
 
 - Voice -> Map now follows the cursor Voice's kind: the tab was built from the
   plain Key Map page, so a kit Voice showed as a read-only Key Map with Use Pads
