@@ -39,6 +39,12 @@ versioning and release process.
 
 ### Fixed
 
+- A Track binding update that changes only the bound Voice (its id or name) or
+  the Preset's Voice references now counts as a Pool change, so views watching
+  the Pool revision refresh. A Track name that fills the whole wire field no
+  longer reads as changed on every repeat, and the Voice name is now
+  terminated in the cache too.
+
 - A USB MIDI device on the host port that pads its transfers with all-zero
   packets no longer resets the MIDI parser and clock follower on every padding
   packet. That reset lost the clock interval measurement. Only malformed

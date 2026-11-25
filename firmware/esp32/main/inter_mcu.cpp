@@ -609,21 +609,27 @@ void inter_mcu_store_track_binding(const WaveX::Protocol::TrackBindingMessage& m
     // the record's used_by moved, and the backend does not push the record
     // for a bind. A reply that only confirms the cache (the all-Tracks
     // request a page makes on entry) is not.
+    //
+    // The names are fixed-width wire fields, not guaranteed C strings: a name
+    // that exactly fills one carries no terminator. Terminate before comparing
+    // and caching so every UI reader can treat the copy as an ordinary string.
+    WaveX::Protocol::TrackBindingMessage in = msg;
+    in.name[sizeof(in.name) - 1] = '\0';
+    in.voice_name[sizeof(in.voice_name) - 1] = '\0';
     bool changed = true;
     taskENTER_CRITICAL(&s_track_binding_lock);
-    if (s_track_binding_valid[msg.track]) {
-        const WaveX::Protocol::TrackBindingMessage& was = s_track_bindings[msg.track];
-        changed = was.state != msg.state || was.sample_id != msg.sample_id ||
-                  was.pool_slot != msg.pool_slot || was.mode != msg.mode ||
-                  was.preset_slot != msg.preset_slot || was.preset_id != msg.preset_id ||
-                  was.preset_revision != msg.preset_revision ||
-                  strncmp(was.name, msg.name, sizeof(was.name)) != 0;
+    if (s_track_binding_valid[in.track]) {
+        const WaveX::Protocol::TrackBindingMessage& was = s_track_bindings[in.track];
+        changed = was.state != in.state || was.sample_id != in.sample_id ||
+                  was.pool_slot != in.pool_slot || was.mode != in.mode ||
+                  was.preset_slot != in.preset_slot || was.preset_id != in.preset_id ||
+                  was.preset_revision != in.preset_revision || was.voice_id != in.voice_id ||
+                  was.ref_count != in.ref_count ||
+                  memcmp(was.ref_voices, in.ref_voices, sizeof(was.ref_voices)) != 0 ||
+                  strncmp(was.name, in.name, sizeof(was.name)) != 0 ||
+                  strncmp(was.voice_name, in.voice_name, sizeof(was.voice_name)) != 0;
     }
-    s_track_bindings[msg.track] = msg;
-    // The name is a fixed-width wire field, not a guaranteed C string: a name
-    // that exactly fills it carries no terminator. Terminate once here so
-    // every UI reader can treat the cached copy as an ordinary string.
-    s_track_bindings[msg.track].name[sizeof(s_track_bindings[msg.track].name) - 1] = '\0';
+    s_track_bindings[in.track] = in;
     s_track_binding_valid[msg.track] = true;
     s_track_binding_received_ms[msg.track] = static_cast<uint32_t>(esp_timer_get_time() / 1000);
     taskEXIT_CRITICAL(&s_track_binding_lock);
