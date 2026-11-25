@@ -460,8 +460,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   drops every snapshot and re-asks for Track bindings on a new boot epoch, but
   Voice, Preset, Pool and Bank pages hold their own models and watch no
   revision, so an open page shows the old boot's ids until it is re-entered.
-- **USB host padding resets the parser** (`usb_midi_host.cpp`): CIN 0/1
-  packets (zero padding) reset the MIDI parser and clock follower.
 - **Track binding change check is incomplete** (`inter_mcu.cpp`): it ignores
   the Voice id/name and Preset reference fields, so their changes do not bump
   the Pool revision.

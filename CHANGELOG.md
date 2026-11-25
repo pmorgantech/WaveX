@@ -39,6 +39,11 @@ versioning and release process.
 
 ### Fixed
 
+- A USB MIDI device on the host port that pads its transfers with all-zero
+  packets no longer resets the MIDI parser and clock follower on every padding
+  packet. That reset lost the clock interval measurement. Only malformed
+  message packets reset them now.
+
 - The ESP32 UART link no longer holds valid frames behind a corrupt header. A
   start byte with a plausible length used to keep every frame after it buffered
   until that many bytes arrived. Once the line has been idle for longer than a

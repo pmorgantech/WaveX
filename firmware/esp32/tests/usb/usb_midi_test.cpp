@@ -76,6 +76,7 @@ std::vector<uint8_t> notes_on, notes_off;
 WaveX::Comm::NoteDelivery delivery;
 std::vector<WaveX::Midi::Event> expression;
 std::vector<WaveX::Protocol::MidiClockEventMessage> clocks;
+int64_t fake_now_us = 1000;  // esp_timer_get_time; stamps USB transfer completion
 int releases, closes, submits, frees, installs, uninstalls, device_starts, host_starts;
 int fail_alloc, alloc_calls;
 bool reject_on, reject_off, output_ready, tx_queued, tx_success, fail_claim, fail_submit;
@@ -107,6 +108,7 @@ class UsbMidi : public testing::Test {
         notes_off.clear();
         expression.clear();
         clocks.clear();
+        fake_now_us = 1000;
         releases = closes = submits = frees = installs = uninstalls = 0;
         device_starts = host_starts = alloc_calls = 0;
         fail_alloc = -1;
@@ -144,7 +146,7 @@ const char* esp_err_to_name(esp_err_t) {
     return "injected";
 }
 int64_t esp_timer_get_time() {
-    return 1000;
+    return fake_now_us;
 }
 esp_err_t usb_host_install(const usb_host_config_t* c) {
     EXPECT_TRUE(c->root_port_unpowered);
@@ -456,6 +458,17 @@ TEST_F(UsbMidi, InputOnlyDeviceWorksAndPacketsKeepCableAndLengths) {
     EXPECT_EQ(expression[0].channel, 2);
     EXPECT_EQ(expression[0].data1, 11);
     EXPECT_EQ(clocks.size(), 1u);
+}
+TEST_F(UsbMidi, ZeroPaddingPacketsDoNotResetTheClockFollower) {
+    ASSERT_EQ(host.Init(), ESP_OK);
+    Attach();
+    CompleteTransfer(allocated[0], USB_TRANSFER_STATUS_COMPLETED, {0x0f, 0xf8, 0, 0, 0, 0, 0, 0});
+    host.Service();
+    fake_now_us = 21000;
+    CompleteTransfer(allocated[0], USB_TRANSFER_STATUS_COMPLETED, {0, 0, 0, 0, 0x0f, 0xf8, 0, 0});
+    host.Service();
+    ASSERT_EQ(clocks.size(), 2u);
+    EXPECT_EQ(clocks[1].esp_delta_us, 20000u);
 }
 TEST_F(UsbMidi, DisconnectWaitsForDmaAndReleasesHeldNotesBeforeReconnect) {
     ASSERT_EQ(host.Init(), ESP_OK);

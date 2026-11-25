@@ -115,8 +115,13 @@ void Host::Receive() {
             continue;  // first cable only; never combine independent parsers
         const auto size = UsbMidiPacketSize(packet);
         if (!size) {
-            parser_.Reset();
-            clock_.Reset();
+            // CIN 0/1 are reserved (devices pad transfers with all-zero
+            // packets) and carry no MIDI; only a malformed message packet
+            // may have broken a stream the parsers are tracking.
+            if ((packet[0] & 15) > 1) {
+                parser_.Reset();
+                clock_.Reset();
+            }
             continue;
         }
         for (unsigned i = 1; i <= size; ++i) {
