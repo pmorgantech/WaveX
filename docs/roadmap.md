@@ -460,9 +460,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   drops every snapshot and re-asks for Track bindings on a new boot epoch, but
   Voice, Preset, Pool and Bank pages hold their own models and watch no
   revision, so an open page shows the old boot's ids until it is re-entered.
-- **Console wedge after a UI-verb timeout** (`ui_console.cpp`): the abandoned
-  slot moves to `Done` and nothing returns it to `Idle`, so every later UI
-  verb answers `ERR busy` until reboot.
 - **UART TX blocks RX** (`esp_uart_link.cpp`): `uart_wait_tx_done` after every
   frame keeps the link task from draining RX across a burst of large frames.
 - **Frame scanner stalls on a bogus header** (`frame_scanner.hpp`): a start

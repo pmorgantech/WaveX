@@ -39,6 +39,11 @@ versioning and release process.
 
 ### Fixed
 
+- The debug console no longer answers `ERR busy` to every UI verb after one
+  times out: the next request discards the late reply and frees the slot.
+  Arguments longer than the UI slot are refused with `ERR args too long`
+  instead of being cut silently.
+
 - A Daisy reboot now retires every backend snapshot the ESP32 holds (Track
   bindings, Voice/Preset/Pool pages, mix, sequencer, record and the rest) and
   re-asks for the Track bindings, instead of refreshing only sample metadata

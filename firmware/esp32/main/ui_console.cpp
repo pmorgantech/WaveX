@@ -328,8 +328,16 @@ void reply_err(int32_t seq, const char* reason) {
 // dedicated, so blocking it here costs nothing; the bound keeps a wedged UI
 // from silencing the console forever.
 void run_on_ui_task(const Command& c) {
+    // A request that timed out finishes later as Done with nobody waiting;
+    // discard that stale reply so the slot frees. Only Pending is busy.
+    ReqState done = ReqState::Done;
+    s_req_state.compare_exchange_strong(done, ReqState::Idle, std::memory_order_acq_rel);
     if (s_req_state.load(std::memory_order_acquire) != ReqState::Idle) {
         reply_err(c.seq, "busy");
+        return;
+    }
+    if (strlen(c.args) >= sizeof(s_req.args)) {
+        reply_err(c.seq, "args too long");
         return;
     }
     // Fill the slot before publishing it: this task is the only writer, and
@@ -349,8 +357,8 @@ void run_on_ui_task(const Command& c) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
     // Give up on the reply but leave the slot to the UI task: it will still
-    // write s_reply and flip to Done, at which point the next request may
-    // proceed. Reporting a timeout is the honest answer here.
+    // write s_reply and flip to Done, and the next request discards it.
+    // Reporting a timeout is the honest answer here.
     reply_err(c.seq, "timeout");
 }
 
