@@ -18,11 +18,12 @@ class Host {
     void Receive();
     void Close();
     void Fault();
+    void CloseFailed(const char* step, esp_err_t error);
     usb_host_client_handle_t client_ = nullptr;
     usb_device_handle_t device_ = nullptr;
     usb_transfer_t *rx_ = nullptr, *tx_ = nullptr;
     UsbMidiInterface interface_{};
-    bool claimed_ = false, closing_ = false, flushed_ = false;
+    bool claimed_ = false, closing_ = false, flushed_ = false, close_failed_ = false;
     bool rx_pending_ = false, tx_pending_ = false, rx_ready_ = false;
     uint8_t address_ = 0;
     uint32_t received_at_ = 0;

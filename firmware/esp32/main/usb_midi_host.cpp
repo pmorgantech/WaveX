@@ -58,8 +58,26 @@ void Host::Transfer(usb_transfer_t* transfer) {
             transfer->status == USB_TRANSFER_STATUS_COMPLETED && transfer->actual_num_bytes == 4);
     }
     // Do not forward MIDI, resubmit or release buffers from a callback.
-    if (!self.closing_ && transfer->status != USB_TRANSFER_STATUS_COMPLETED)
+    // Unplugging ends transfers with NO_DEVICE, and our own flush ends them
+    // with CANCELED. Treat both as a disconnect: latching Error there would
+    // tell the user to reconnect an adapter they just removed.
+    const auto status = transfer->status;
+    if (status == USB_TRANSFER_STATUS_NO_DEVICE || status == USB_TRANSFER_STATUS_CANCELED) {
+        if (!self.closing_) {
+            self.closing_ = true;
+            SetUsbConnection(UsbConnection::Waiting);
+        }
+    } else if (!self.closing_ && status != USB_TRANSFER_STATUS_COMPLETED) {
         self.Fault();
+    }
+}
+void Host::CloseFailed(const char* step, esp_err_t error) {
+    // Close() retries every service pass; report the first failure only.
+    if (close_failed_)
+        return;
+    close_failed_ = true;
+    SetUsbConnection(UsbConnection::Error);
+    ESP_LOGW(tag, "USB MIDI %s failed (%s); retrying", step, esp_err_to_name(error));
 }
 void Host::Open(uint8_t address) {
     if (usb_host_device_open(client_, address, &device_) != ESP_OK) {
@@ -161,14 +179,20 @@ void Host::Close() {
     if (rx_pending_ || tx_pending_)
         return;
     if (claimed_) {
-        if (usb_host_interface_release(client_, device_, interface_.number) != ESP_OK)
+        const auto result = usb_host_interface_release(client_, device_, interface_.number);
+        if (result != ESP_OK) {
+            CloseFailed("interface release", result);
             return;
+        }
         claimed_ = false;
     }
-    if (usb_host_device_close(client_, device_) != ESP_OK)
+    const auto result = usb_host_device_close(client_, device_);
+    if (result != ESP_OK) {
+        CloseFailed("device close", result);
         return;
+    }
     device_ = nullptr;
-    closing_ = flushed_ = false;
+    closing_ = flushed_ = close_failed_ = false;
     interface_ = {};
     parser_.Reset();
     clock_.Reset();

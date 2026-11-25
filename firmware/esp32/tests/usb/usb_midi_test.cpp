@@ -80,6 +80,7 @@ int64_t fake_now_us = 1000;  // esp_timer_get_time; stamps USB transfer completi
 int releases, closes, submits, frees, installs, uninstalls, device_starts, host_starts;
 int fail_alloc, alloc_calls;
 bool reject_on, reject_off, output_ready, tx_queued, tx_success, fail_claim, fail_submit;
+bool fail_close;
 esp_err_t nvs_result, commit_result;
 int stored, staged;
 int display_stored = -1, display_staged = -1;
@@ -114,6 +115,7 @@ class UsbMidi : public testing::Test {
         fail_alloc = -1;
         reject_on = reject_off = output_ready = tx_queued = tx_success = fail_claim = fail_submit =
             false;
+        fail_close = false;
         nvs_result = commit_result = ESP_OK;
         stored = staged = -1;
         ASSERT_EQ(StartUsbPort(), ESP_OK);
@@ -222,7 +224,7 @@ esp_err_t usb_host_device_open(usb_host_client_handle_t, uint8_t, usb_device_han
 esp_err_t usb_host_device_close(usb_host_client_handle_t, usb_device_handle_t) {
     EXPECT_TRUE(pending.empty());
     ++closes;
-    return ESP_OK;
+    return fail_close ? ESP_FAIL : ESP_OK;
 }
 esp_err_t usb_host_get_active_config_descriptor(usb_device_handle_t,
                                                 const usb_config_desc_t** out) {
@@ -469,6 +471,34 @@ TEST_F(UsbMidi, ZeroPaddingPacketsDoNotResetTheClockFollower) {
     host.Service();
     ASSERT_EQ(clocks.size(), 2u);
     EXPECT_EQ(clocks[1].esp_delta_us, 20000u);
+}
+TEST_F(UsbMidi, UnpluggedTransferIsADisconnectNotAFault) {
+    ASSERT_EQ(host.Init(), ESP_OK);
+    Attach();
+    CompleteTransfer(allocated[0], USB_TRANSFER_STATUS_NO_DEVICE);
+    host.Service();
+    EXPECT_EQ(ReadUsbPort().connection, UsbConnection::Waiting);
+    EXPECT_FALSE(output_ready);
+    EXPECT_EQ(closes, 1);
+    Attach();
+    EXPECT_EQ(ReadUsbPort().connection, UsbConnection::Connected);
+}
+TEST_F(UsbMidi, FailedDeviceCloseReportsErrorAndKeepsRetrying) {
+    ASSERT_EQ(host.Init(), ESP_OK);
+    Attach();
+    fail_close = true;
+    Disconnect();
+    CompleteTransfer(allocated[0], USB_TRANSFER_STATUS_CANCELED);
+    host.Service();
+    EXPECT_EQ(closes, 1);
+    EXPECT_EQ(ReadUsbPort().connection, UsbConnection::Error);
+    host.Service();
+    EXPECT_EQ(closes, 2);
+    fail_close = false;
+    host.Service();
+    EXPECT_EQ(closes, 3);
+    Attach();
+    EXPECT_EQ(ReadUsbPort().connection, UsbConnection::Connected);
 }
 TEST_F(UsbMidi, DisconnectWaitsForDmaAndReleasesHeldNotesBeforeReconnect) {
     ASSERT_EQ(host.Init(), ESP_OK);

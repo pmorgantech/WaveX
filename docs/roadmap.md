@@ -460,9 +460,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   drops every snapshot and re-asks for Track bindings on a new boot epoch, but
   Voice, Preset, Pool and Bank pages hold their own models and watch no
   revision, so an open page shows the old boot's ids until it is re-entered.
-- **USB host unplug/error handling** (`usb_midi_host.cpp`): a NO_DEVICE
-  transfer completion before DEV_GONE leaves the status at Error, and a failed
-  `Close()` retries silently every millisecond.
 - **Suggestion — log floods on a down link:** failed sends log every event
   (`inter_mcu.cpp`, `midi_task.cpp`) while dropped MIDI clock is not counted.
   Rate-limit and count. Revisit with HV-014 jitter triage.

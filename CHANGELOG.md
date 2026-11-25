@@ -39,6 +39,12 @@ versioning and release process.
 
 ### Fixed
 
+- Unplugging a USB MIDI device from the ESP32 host port now shows Waiting
+  instead of an adapter error. Transfers that end with NO_DEVICE or CANCELED
+  count as a disconnect. If the interface release or device close fails
+  during teardown, the port is now logged once and set to Error, where
+  before it retried silently.
+
 - The ESP32 comm task no longer calls into the UI's Mixer solo model when a
   Project load completes. It bumps a project-load revision, and the UI task
   clears the solo when it sees that revision change.
