@@ -94,6 +94,9 @@ class UIPresetEditPage : public UIPage {
     uint8_t slot_ = 0, row_ = 0, field_ = 0, refused_ = 0;
     uint32_t refused_at_ = 0;
     bool alive_ = false, gone_ = false;
+    // inter_mcu_sample_session().epoch when the model was last read. A new Daisy
+    // boot advances it, and the page rereads as it does on a reconnect.
+    uint32_t backend_epoch_ = 0;
     char message_[200]{};
     char context_[96]{};
 };

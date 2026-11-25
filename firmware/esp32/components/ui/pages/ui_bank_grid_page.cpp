@@ -189,6 +189,7 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
         "Tap Presets to select, then Add selected. Shift: whole set, Voices, new Bank, "
         "Save copy.");
     alive_ = inter_mcu_backend_link_alive();
+    backend_epoch_ = inter_mcu_sample_session().epoch;
     if (alive_) {
         inter_mcu_request_track_binding(0xFF);
         inter_mcu_request_sample_mem_status();
@@ -325,8 +326,10 @@ void UIBankGridPage::absorb(const BankStatusMessage& received) {
 
 void UIBankGridPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != alive_) {
+    const uint32_t epoch = inter_mcu_sample_session().epoch;
+    if (alive != alive_ || epoch != backend_epoch_) {
         alive_ = alive;
+        backend_epoch_ = epoch;
         valid_ = false;
         confirm_ = Confirm::None;
         clear_have_ = 0;

@@ -157,6 +157,7 @@ void UIPresetsPage::onEnter(lv_obj_t* parent) {
     detail_request_ = 0;
     voice_names_.Reset();
     alive_ = inter_mcu_backend_link_alive();
+    backend_epoch_ = inter_mcu_sample_session().epoch;
     if (from_track_) {
         TrackBindingMessage binding;
         const uint8_t track = getCurrentTrack() < 16 ? getCurrentTrack() : 0;
@@ -346,8 +347,10 @@ void UIPresetsPage::syncCursor() {
 
 void UIPresetsPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != alive_) {
+    const uint32_t epoch = inter_mcu_sample_session().epoch;
+    if (alive != alive_ || epoch != backend_epoch_) {
         alive_ = alive;
+        backend_epoch_ = epoch;
         page_generation_.fill(0);
         detail_request_ = 0;
         if (mode_ != Mode::Browse)

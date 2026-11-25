@@ -570,3 +570,22 @@ TEST_F(PresetsPageTest, APresetStillInThePoolStaysTheCursorAcrossARefresh) {
     EXPECT_TRUE(wavex_ui::getCurrentPreset().valid());
     EXPECT_EQ(wavex_ui::getCurrentPreset().id, 502u);
 }
+
+// A Daisy that reboots within the link timeout never drops the link, and its
+// generation can restart at the same number. The new boot epoch alone must throw
+// away the pages read from the old boot.
+TEST_F(PresetsPageTest, ANewBackendBootDropsPagesReadFromThePreviousBoot) {
+    EXPECT_TRUE(Has("presetready=1")) << State();
+    Command("FOCUS 18");  // page 2; page 1 stays cached
+    Advance(5);
+    EXPECT_TRUE(Has("presetpage=2")) << State();
+    Preset(0, 601, "Fresh drums", PRESET_TYPE_DRUM, {0}, 0);
+    const auto saved = test_sample_session;
+    ++test_sample_session.epoch;
+    Advance(5);
+    Command("FOCUS 1");
+    EXPECT_FALSE(Has("presetname=Drums")) << State();
+    Advance(5);
+    EXPECT_TRUE(Has("presetname=Fresh_drums")) << State();
+    test_sample_session = saved;
+}

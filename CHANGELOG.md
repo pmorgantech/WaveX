@@ -48,6 +48,13 @@ versioning and release process.
 
 ### Fixed
 
+- Open Voice, Preset, Pool and Bank pages now reread when the Daisy reboots
+  and the link never drops. The Daisy can restart its Pool generation and Bank
+  revision at the same numbers, so before this fix the open page kept pages,
+  selections and edits read from the previous boot until it was re-entered.
+  Each page now watches the backend session epoch and resets as it does on a
+  reconnect.
+
 - Unplugging a USB MIDI device from the ESP32 host port now shows Waiting
   instead of an adapter error. Transfers that end with NO_DEVICE or CANCELED
   count as a disconnect. If the interface release or device close fails

@@ -700,3 +700,21 @@ TEST_F(PoolPageTest, PreviewReconnectDoesNotResumeOrCommit) {
     EXPECT_EQ(preview_ops.size(), count);
     test_sample_session = saved;
 }
+
+// A Daisy that reboots within the link timeout never drops the link, and its Pool
+// generation can restart at the same number. The new boot epoch alone must throw
+// away the pages read from the old boot.
+TEST_F(PoolPageTest, ANewBackendBootDropsPagesReadFromThePreviousBoot) {
+    Command("FOCUS 18");  // page 2; page 1 stays cached
+    Advance(5);
+    EXPECT_TRUE(Has("poolname=Strings")) << State();
+    Sound(0, 301, "New boot kick", POOL_MODE_KIT, 0);
+    const auto saved = test_sample_session;
+    ++test_sample_session.epoch;
+    Advance(5);
+    Command("FOCUS 1");
+    EXPECT_FALSE(Has("poolname=Kick_909")) << State();
+    Advance(5);
+    EXPECT_TRUE(Has("poolname=New_boot_kick")) << State();
+    test_sample_session = saved;
+}

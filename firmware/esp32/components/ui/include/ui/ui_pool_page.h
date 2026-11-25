@@ -141,6 +141,9 @@ class UIPoolPage : public UIPage {
     uint8_t pending_op_ = 0;
     bool pending_preset_ = false;  // the pending command is a PresetOp
     bool alive_ = false;
+    // inter_mcu_sample_session().epoch when the model was last read. A new Daisy
+    // boot advances it, and the page rereads as it does on a reconnect.
+    uint32_t backend_epoch_ = 0;
     bool cursor_pending_ = false;   // a Browse focus waits to move the cursor Voice
     bool removing_cursor_ = false;  // the pending Remove is of the cursor Voice
     uint8_t focus_ = 0, page_ = 0, source_ = 0, track_ = 0;

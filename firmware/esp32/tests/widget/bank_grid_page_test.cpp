@@ -738,3 +738,15 @@ TEST_F(BankGridPageTest, ClearAllAsksAgainWhenTheDaisyFindsNewUnsavedChanges) {
     Advance(5);
     EXPECT_EQ(page->getSoftkeys()[2].label, "Save as Bank...");
 }
+
+// A selection made against the old boot's Bank is not carried into a new boot,
+// even when the link never dropped and the Bank revision is unchanged.
+TEST_F(BankGridPageTest, ANewBackendBootDropsTheSelection) {
+    Select(1);
+    EXPECT_NE(State().find("bankselected=1"), std::string::npos) << State();
+    const auto saved = test_sample_session;
+    ++test_sample_session.epoch;
+    Advance(5);
+    EXPECT_NE(State().find("bankselected=0"), std::string::npos) << State();
+    test_sample_session = saved;
+}

@@ -190,6 +190,7 @@ void UIPresetEditPage::onEnter(lv_obj_t* parent) {
     voice_names_.Reset();
     model_.Reset(slot_);
     alive_ = inter_mcu_backend_link_alive();
+    backend_epoch_ = inter_mcu_sample_session().epoch;
     gone_ = false;
     refused_ = 0;
     setMessage("");
@@ -254,8 +255,10 @@ void UIPresetEditPage::read() {
 
 void UIPresetEditPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != alive_) {
+    const uint32_t epoch = inter_mcu_sample_session().epoch;
+    if (alive != alive_ || epoch != backend_epoch_) {
         alive_ = alive;
+        backend_epoch_ = epoch;
         model_.Reset(slot_);
         pending_at_ = 0;
         if (alive_)

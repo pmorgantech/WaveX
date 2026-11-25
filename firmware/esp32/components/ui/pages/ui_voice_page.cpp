@@ -373,6 +373,7 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     mod_pending_at_ = 0;
     mod_timed_out_ = false;
     alive_ = inter_mcu_backend_link_alive();
+    backend_epoch_ = inter_mcu_sample_session().epoch;
     timed_out_ = false;
     pending_at_ = 0;
     readOscillator();
@@ -1217,8 +1218,10 @@ void UIVoicePage::readOscillator() {
 void UIVoicePage::serviceOscillator() {
     bool changed = false;
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != alive_) {
+    const uint32_t epoch = inter_mcu_sample_session().epoch;
+    if (alive != alive_ || epoch != backend_epoch_) {
         alive_ = alive;
+        backend_epoch_ = epoch;
         lfo_.Reset(cursor_.slot, cursor_.id);
         if (alive_ && lfoStage())
             readLfo();

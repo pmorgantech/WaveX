@@ -148,6 +148,9 @@ class UIVoicePage : public UIPage {
     lv_obj_t* oscillator_status_ = nullptr;
     uint32_t read_at_ = 0, pending_at_ = 0;
     bool alive_ = false, timed_out_ = false;
+    // inter_mcu_sample_session().epoch when the model was last read. A new Daisy
+    // boot advances it, and the page rereads as it does on a reconnect.
+    uint32_t backend_epoch_ = 0;
     void readOscillator();
     void serviceOscillator();
     void applyOscillator(uint8_t operation, uint8_t playback = 0xFF);

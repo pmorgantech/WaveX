@@ -456,10 +456,6 @@ hardware procedures remain in HV-034; unrelated maintenance stays below.
 Review of `firmware/esp32/main/` and `components/frontend_contracts` (UI out
 of scope). Not urgent individually; remove each entry as its fix lands.
 
-- **Open pages keep a previous boot's Voices/Presets** (UI): the backend now
-  drops every snapshot and re-asks for Track bindings on a new boot epoch, but
-  Voice, Preset, Pool and Bank pages hold their own models and watch no
-  revision, so an open page shows the old boot's ids until it is re-entered.
 - **Suggestion — log floods on a down link:** failed sends log every event
   (`inter_mcu.cpp`, `midi_task.cpp`) while dropped MIDI clock is not counted.
   Rate-limit and count. Revisit with HV-014 jitter triage.

@@ -268,6 +268,7 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
         "Tap a sound to focus it. Assign puts it on a Track, Import fills an empty slot; Shift: "
         "new, remove, export.");
     alive_ = inter_mcu_backend_link_alive();
+    backend_epoch_ = inter_mcu_sample_session().epoch;
     if (alive_) {
         inter_mcu_request_track_binding(0xFF);
         inter_mcu_request_sample_mem_status();
@@ -367,8 +368,10 @@ void UIPoolPage::absorb(const PoolPageMessage& received) {
 
 void UIPoolPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != alive_) {
+    const uint32_t epoch = inter_mcu_sample_session().epoch;
+    if (alive != alive_ || epoch != backend_epoch_) {
         alive_ = alive;
+        backend_epoch_ = epoch;
         page_generation_.fill(0);
         if (mode_ != Mode::Browse && mode_ != Mode::Pick)
             mode_ = Mode::Browse;

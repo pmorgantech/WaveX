@@ -129,6 +129,9 @@ class UIBankGridPage : public UIPage {
     uint32_t pending_id_ = 0, pending_at_ = 0, result_id_ = 0;
     uint8_t pending_op_ = 0;
     bool alive_ = false, valid_ = false;
+    // inter_mcu_sample_session().epoch when the model was last read. A new Daisy
+    // boot advances it, and the page rereads as it does on a reconnect.
+    uint32_t backend_epoch_ = 0;
     uint8_t focus_ = 0, page_ = 0;
     Confirm confirm_ = Confirm::None;
     Sheet sheet_mode_ = Sheet::None;

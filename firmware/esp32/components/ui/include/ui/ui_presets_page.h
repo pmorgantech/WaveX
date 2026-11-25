@@ -130,6 +130,9 @@ class UIPresetsPage : public UIPage {
     // pending Save as Bank sends (all zero is the whole set).
     uint32_t marks_[4]{}, export_selection_[4]{};
     bool alive_ = false;
+    // inter_mcu_sample_session().epoch when the model was last read. A new Daisy
+    // boot advances it, and the page rereads as it does on a reconnect.
+    uint32_t backend_epoch_ = 0;
     bool from_track_ = false;
     bool focus_pending_ = false;   // from_track_: still to land on the Track's Preset
     int16_t deferred_voice_ = -1;  // New from Voice: the picked Voice, sent once the view is fresh
