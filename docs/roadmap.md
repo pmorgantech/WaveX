@@ -451,6 +451,50 @@ Implementation and host/build results are recorded in the changelog; neither
 closes the Phase 2 hardware, capacity or recovery gates. Audit follow-up
 hardware procedures remain in HV-034; unrelated maintenance stays below.
 
+### ESP32 backend review — 2026-11-25
+
+Review of `firmware/esp32/main/` and `components/frontend_contracts` (UI out
+of scope). Not urgent individually; remove each entry as its fix lands.
+
+- **Backend caches outlive a Daisy reboot** (`inter_mcu.cpp`): a new boot epoch
+  re-requests only sample metadata; Track bindings and the other snapshots stay
+  valid, so pages show and send the previous boot's Voice/Preset ids.
+- **Console wedge after a UI-verb timeout** (`ui_console.cpp`): the abandoned
+  slot moves to `Done` and nothing returns it to `Idle`, so every later UI
+  verb answers `ERR busy` until reboot.
+- **UART TX blocks RX** (`esp_uart_link.cpp`): `uart_wait_tx_done` after every
+  frame keeps the link task from draining RX across a burst of large frames.
+- **Frame scanner stalls on a bogus header** (`frame_scanner.hpp`): a start
+  byte with a plausible length holds every valid frame behind it until that
+  many bytes arrive.
+- **USB host padding resets the parser** (`usb_midi_host.cpp`): CIN 0/1
+  packets (zero padding) reset the MIDI parser and clock follower.
+- **Track binding change check is incomplete** (`inter_mcu.cpp`): it ignores
+  the Voice id/name and Preset reference fields, so their changes do not bump
+  the Pool revision.
+- **Link diagnostics never count** (`packet_router.cpp`, `statistics.cpp`):
+  router-rejected frames are counted as valid and the TX statistics are never
+  updated.
+- **Inconsistent payload validation** (`packet_router.cpp`): about 20 message
+  types are accepted with `>= sizeof`; fixed structs should need exact size.
+- **Dead suspend gate** (`inter_mcu.cpp`): `inter_mcu_set_suspended` has no
+  caller and only some senders check it.
+- **Comm layer reaches into the UI** (`inter_mcu.cpp`): the link task resets
+  `wavex_ui::mixerSolo` directly.
+- **USB host unplug/error handling** (`usb_midi_host.cpp`): a NO_DEVICE
+  transfer completion before DEV_GONE leaves the status at Error, and a failed
+  `Close()` retries silently every millisecond.
+- **Suggestion — log floods on a down link:** failed sends log every event
+  (`inter_mcu.cpp`, `midi_task.cpp`) while dropped MIDI clock is not counted.
+  Rate-limit and count. Revisit with HV-014 jitter triage.
+- **Suggestion — dead code and misleading names:** unused `PacketRouter` entry
+  points, `set_meter_callback`, UI/panel stop paths, unused encoder/USB
+  `hardware_config.h` knobs; `pcnt_task` starts the whole panel worker and
+  `usb_midi_task` is device mode only. Clean up alongside related changes.
+- **Suggestion — panel loop load:** the priority-5 panel task scans all eight
+  pots every 2 ms and commits pot NVS inline. Measure its CPU share before
+  slowing the pot schedule.
+
 ### Melodic follow-ups
 
 The [as-built melodic contract](features/melodic-sequencing.md) resolves gate,

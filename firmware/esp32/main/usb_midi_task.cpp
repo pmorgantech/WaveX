@@ -8,8 +8,10 @@
  * is high-speed-capable, so both FS and HS configuration descriptors are
  * provided and TinyUSB picks by negotiated speed.
  *
- * RX callbacks wake the I/O task through a permanent semaphore. A bounded
- * service pass drains input and serializes queued clock/transport messages.
+ * RX callbacks only stamp the arrival time and wake the I/O task through a
+ * permanent semaphore. The task reads TinyUSB's endpoint FIFO itself, so a
+ * slow pass leaves bytes in TinyUSB (which NAKs the host) instead of dropping
+ * them, then serializes queued clock/transport messages.
  * Physical latency and jitter remain a hardware validation gate (HV-014).
  */
 
@@ -22,7 +24,6 @@
 #include "usb_midi_port_internal.h"
 
 #include "midi/clock_input.hpp"
-#include "midi/event_ring.hpp"
 
 #if WAVEX_ESP_USB_MIDI_ENABLED && (WAVEX_USB_MIDI_INPUT_ENABLED || WAVEX_USB_MIDI_OUTPUT_ENABLED)
 
@@ -48,15 +49,8 @@ static bool s_driver_installed = false;
 static StaticSemaphore_t s_rx_signal_storage;
 static SemaphoreHandle_t s_rx_signal = nullptr;
 
-struct RxChunk {
-    uint32_t at_us = 0, generation = 0, sequence = 0;
-    uint8_t size = 0;
-    uint8_t bytes[64]{};
-};
-// TinyUSB callback is the sole producer, USB worker is the sole consumer.
-static WaveX::Midi::EventRing<RxChunk, 16> s_rx_chunks;
+static std::atomic<uint32_t> s_rx_at_us{0};
 static std::atomic<uint32_t> s_usb_generation{0};
-static uint32_t s_rx_sequence = 0;  // TinyUSB producer only
 static void usb_device_event(tinyusb_event_t*, void*) {
     s_usb_generation.fetch_add(1);
 }
@@ -144,7 +138,7 @@ static void usb_midi_task(void* arg) {
     WaveX::Midi::StreamParser parser;
     WaveX::Midi::Event ev;
     WaveX::Midi::ClockInput clock(1);
-    uint32_t generation = s_usb_generation.load(), sequence = 0;
+    uint32_t generation = s_usb_generation.load();
     bool connected_before = false;
     ESP_LOGI(TAG, "USB MIDI I/O running");
     while (s_usb_midi_running) {
@@ -161,24 +155,35 @@ static void usb_midi_task(void* arg) {
         wavex_midi::SetUsbConnection(connected ? wavex_midi::UsbConnection::Connected
                                                : wavex_midi::UsbConnection::Waiting);
         wavex_midi::Ready(wavex_midi::Port::Usb, connected && WAVEX_USB_MIDI_OUTPUT_ENABLED);
-        RxChunk chunk;
-        for (unsigned pass = 0; pass < 4 && s_rx_chunks.Pop(chunk); ++pass) {
-            if (chunk.sequence != sequence + 1) {
-                parser.Reset();
-                clock.Reset();
-            }
-            sequence = chunk.sequence;
-            if (!connected || chunk.generation != generation)
-                continue;
+        // Bounded per pass so output and lifecycle checks still run; a full
+        // pass skips the wait below and comes straight back for the rest.
+        bool more = false;
+        uint8_t bytes[64];
+        for (unsigned pass = 0; connected && pass < 8; ++pass) {
+            const uint32_t at_us = s_rx_at_us.load(std::memory_order_relaxed);
+            const uint32_t count = tud_midi_stream_read(bytes, sizeof(bytes));
+            if (!count)
+                break;
+            more = true;
+            // Bytes read across a reconnect may belong to the old session;
+            // drop them and let the next pass retire and reset.
+            if (s_usb_generation.load() != generation)
+                break;
 #if WAVEX_USB_MIDI_INPUT_ENABLED
-            for (uint8_t i = 0; i < chunk.size; ++i) {
+            // All bytes share the latest transfer's stamp; when the worker
+            // lags, earlier transfers read here inherit it (the follower
+            // tolerates zero-spaced clocks).
+            for (uint32_t i = 0; i < count; ++i) {
                 WaveX::Protocol::MidiClockEventMessage message;
-                if (clock.Feed(chunk.bytes[i], chunk.at_us, message))
+                if (clock.Feed(bytes[i], at_us, message))
                     inter_mcu_send_midi_clock(message);
-                if (parser.Feed(chunk.bytes[i], ev))
+                if (parser.Feed(bytes[i], ev))
                     midi_forward_event(ev, WaveX::Comm::NoteSource::UsbDevice);
             }
+#else
+            (void)at_us;
 #endif
+            more = pass == 7;
         }
 #if WAVEX_USB_MIDI_OUTPUT_ENABLED
         WaveX::Midi::ClockPacket packet;
@@ -189,7 +194,8 @@ static void usb_midi_task(void* arg) {
             wavex_midi::Complete(wavex_midi::Port::Usb, tud_midi_packet_write(usb.data()));
         }
 #endif
-        xSemaphoreTake(s_rx_signal, pdMS_TO_TICKS(1));
+        if (!more)
+            xSemaphoreTake(s_rx_signal, pdMS_TO_TICKS(1));
     }
     inter_mcu_retire_notes(WaveX::Comm::NoteSource::UsbDevice);
     wavex_midi::Ready(wavex_midi::Port::Usb, false);
@@ -199,20 +205,9 @@ static void usb_midi_task(void* arg) {
 
 extern "C" void tud_midi_rx_cb(uint8_t itf) {
     (void)itf;
-    // Timestamp at reception, before worker/link batching. All bytes within a
-    // USB transfer share this timestamp; zero-spaced clocks are not fabricated
-    // into artificial intervals by the follower.
-    RxChunk chunk;
-    chunk.at_us = static_cast<uint32_t>(esp_timer_get_time());
-    chunk.generation = s_usb_generation.load();
-    for (unsigned pass = 0; pass < 8; ++pass) {
-        const auto count = tud_midi_stream_read(chunk.bytes, sizeof(chunk.bytes));
-        if (!count)
-            break;
-        chunk.size = static_cast<uint8_t>(count);
-        chunk.sequence = ++s_rx_sequence;
-        s_rx_chunks.Push(chunk);
-    }
+    // Timestamp at reception, before worker/link batching. The data stays in
+    // TinyUSB's FIFO until the worker reads it, so nothing is dropped here.
+    s_rx_at_us.store(static_cast<uint32_t>(esp_timer_get_time()), std::memory_order_relaxed);
     xSemaphoreGive(s_rx_signal);
 }
 
@@ -227,7 +222,6 @@ extern "C" esp_err_t usb_midi_task_start(void) {
         s_rx_signal = xSemaphoreCreateBinaryStatic(&s_rx_signal_storage);
     if (!s_rx_signal)
         return ESP_ERR_NO_MEM;
-    s_rx_chunks.Init();
     tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
     tusb_cfg.event_cb = usb_device_event;
     tusb_cfg.descriptor.string = s_str_desc;
