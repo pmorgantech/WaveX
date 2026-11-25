@@ -39,6 +39,12 @@ versioning and release process.
 
 ### Fixed
 
+- The ESP32 UART link no longer holds valid frames behind a corrupt header. A
+  start byte with a plausible length used to keep every frame after it buffered
+  until that many bytes arrived. Once the line has been idle for longer than a
+  max frame's wire time, the scanner now drops that header (counted as a sync
+  error) and delivers the frames behind it.
+
 - The ESP32 UART link task no longer waits for each outbound frame to leave
   the wire before sending the next one. It services RX between frames, so a
   burst of large outbound frames cannot hold inbound traffic until the driver

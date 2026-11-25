@@ -150,6 +150,38 @@ TEST_F(FrameScannerTest, BogusLengthFieldResyncsInsteadOfStalling) {
     EXPECT_GE(stats_.sync_errors, 1u);
 }
 
+// A start byte whose plausible length swallows the frame behind it holds
+// that frame until the claimed length arrives; once the line is idle the
+// link flushes, and the hidden frame must still dispatch.
+TEST_F(FrameScannerTest, FlushStalledReleasesFramesBehindBogusHeader) {
+    std::vector<uint8_t> stalled = {UART_START_BYTE, 0x00, 0x08};  // len=2048: valid, incomplete
+    auto good = MakeFrame(0x23, 9, {5, 6});
+    stalled.insert(stalled.end(), good.begin(), good.end());
+    Append(stalled);
+    ScanAll();
+    EXPECT_TRUE(frames_.empty());
+    EXPECT_GT(scanner_.Buffered(), 0u);
+
+    scanner_.FlushStalled(
+        [&](const uint8_t* frame, size_t frame_len) {
+            Captured c{};
+            uint8_t flags = 0;
+            uint8_t payload[UART_MAX_PAYLOAD];
+            size_t payload_len = sizeof(payload);
+            ASSERT_TRUE(
+                ParseUartPacket(frame, frame_len, c.msg_type, payload, payload_len, c.seq, flags));
+            frames_.push_back(std::move(c));
+        },
+        stats_);
+    ASSERT_EQ(frames_.size(), 1u);
+    EXPECT_EQ(frames_[0].msg_type, 0x23);
+    EXPECT_EQ(scanner_.Buffered(), 0u);
+    EXPECT_EQ(stats_.sync_errors, 1u);
+
+    scanner_.FlushStalled([&](const uint8_t*, size_t) { FAIL(); }, stats_);
+    EXPECT_EQ(stats_.sync_errors, 1u);
+}
+
 TEST_F(FrameScannerTest, OverflowDropsOldestAndRecovers) {
     // Fill with garbage that keeps a partial pseudo-frame pinned (start byte
     // + huge-but-valid length so the scanner waits for more), then keep

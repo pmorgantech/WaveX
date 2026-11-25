@@ -72,7 +72,8 @@ class FrameScanner {
     //  - No start byte anywhere: discard the scanned window except the
     //    trailing UART_FRAME_OVERHEAD-1 bytes, which FindFrameStart cannot
     //    scan and may yet begin a frame (the H2 wedge guard).
-    //  - Incomplete frame at the tail: keep it buffered for the next Append.
+    //  - Incomplete frame at the tail: keep it buffered for the next Append
+    //    (FlushStalled retires it if the line then goes idle).
     template <typename Fn>
     void Scan(Fn&& on_frame, ScanStats& stats) {
         size_t offset = 0;
@@ -109,6 +110,23 @@ class FrameScanner {
             offset += frame_len;
         }
         Consume(offset);
+    }
+
+    // Call only after the line has been idle for longer than a max frame
+    // takes on the wire: nothing still buffered can complete, so a start byte
+    // at its head (one whose plausible length field holds back every frame
+    // behind it) was not a frame boundary. Dispatches any complete frame
+    // hidden behind it and leaves the buffer empty. One sync error per stall.
+    template <typename Fn>
+    void FlushStalled(Fn&& on_frame, ScanStats& stats) {
+        if (len_ == 0) {
+            return;
+        }
+        stats.sync_errors++;
+        while (len_ > 0) {
+            Consume(1);
+            Scan(on_frame, stats);
+        }
     }
 
     size_t Buffered() const { return len_; }

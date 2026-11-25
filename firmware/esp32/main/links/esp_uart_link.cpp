@@ -154,67 +154,70 @@ void append_rx_data(const uint8_t* data, size_t len) {
     }
 }
 
-void process_rx_frames() {
+// flush_stalled: the line has been idle past a max frame's wire time, so a
+// buffered partial frame can never complete (see FrameScanner::FlushStalled).
+void process_rx_frames(bool flush_stalled = false) {
     WaveX::UartProtocol::ScanStats scan{};
-    s_scanner.Scan(
-        [&](const uint8_t* frame, size_t frame_len) {
-            uint8_t msg_type;
-            uint8_t flags;
-            uint16_t seq;
-            uint8_t payload[UART_MAX_PAYLOAD];
-            size_t payload_len = sizeof(payload);  // in: capacity, out: bytes copied
+    const auto on_frame = [&](const uint8_t* frame, size_t frame_len) {
+        uint8_t msg_type;
+        uint8_t flags;
+        uint16_t seq;
+        uint8_t payload[UART_MAX_PAYLOAD];
+        size_t payload_len = sizeof(payload);  // in: capacity, out: bytes copied
 
-            if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
-                s_stats.crc_errors.fetch_add(1, std::memory_order_relaxed);
-                UART_LOGE(TAG, "Failed to parse UART packet (len=%d)", static_cast<int>(frame_len));
-                return;
-            }
-            s_stats.packets_received.fetch_add(1, std::memory_order_relaxed);
-            UART_LOGI(TAG,
-                      "RX %s (0x%02X) len=%d seq=%u flags=0x%02X",
-                      WaveX::Protocol::MessageTypeName(msg_type),
-                      msg_type,
-                      static_cast<int>(payload_len),
+        if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
+            s_stats.crc_errors.fetch_add(1, std::memory_order_relaxed);
+            UART_LOGE(TAG, "Failed to parse UART packet (len=%d)", static_cast<int>(frame_len));
+            return;
+        }
+        s_stats.packets_received.fetch_add(1, std::memory_order_relaxed);
+        UART_LOGI(TAG,
+                  "RX %s (0x%02X) len=%d seq=%u flags=0x%02X",
+                  WaveX::Protocol::MessageTypeName(msg_type),
+                  msg_type,
+                  static_cast<int>(payload_len),
+                  seq,
+                  flags);
+
+        // Sequence gate (mirrors daisy_uart_link.cpp): evaluate every
+        // frame so the tracker stays in step with the peer's counter;
+        // drop duplicates and severe out-of-order, resync-and-continue
+        // on the peer-reboot signature instead of wedging.
+        const auto seq_result = s_rx_seq.Evaluate(seq);
+        if (seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate ||
+            seq_result == WaveX::Protocol::SequenceTracker::Result::OutOfOrder) {
+            s_stats.seq_drops.fetch_add(1, std::memory_order_relaxed);
+            UART_LOGW(TAG,
+                      "RX seq=%u dropped (%s), expected=%u",
                       seq,
-                      flags);
-
-            // Sequence gate (mirrors daisy_uart_link.cpp): evaluate every
-            // frame so the tracker stays in step with the peer's counter;
-            // drop duplicates and severe out-of-order, resync-and-continue
-            // on the peer-reboot signature instead of wedging.
-            const auto seq_result = s_rx_seq.Evaluate(seq);
-            if (seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate ||
-                seq_result == WaveX::Protocol::SequenceTracker::Result::OutOfOrder) {
-                s_stats.seq_drops.fetch_add(1, std::memory_order_relaxed);
-                UART_LOGW(TAG,
-                          "RX seq=%u dropped (%s), expected=%u",
-                          seq,
-                          seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate
-                              ? "duplicate"
-                              : "out-of-order",
-                          s_rx_seq.ExpectedSeq());
-                return;
-            }
-            if (seq_result == WaveX::Protocol::SequenceTracker::Result::ResyncAccept) {
-                s_stats.seq_resyncs.fetch_add(1, std::memory_order_relaxed);
-                UART_LOGW(TAG, "peer reboot detected - seq resynced to %u", seq);
-            }
+                      seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate
+                          ? "duplicate"
+                          : "out-of-order",
+                      s_rx_seq.ExpectedSeq());
+            return;
+        }
+        if (seq_result == WaveX::Protocol::SequenceTracker::Result::ResyncAccept) {
+            s_stats.seq_resyncs.fetch_add(1, std::memory_order_relaxed);
+            UART_LOGW(TAG, "peer reboot detected - seq resynced to %u", seq);
+        }
 
 #if WAVEX_DEBUG_HARNESS_ENABLED
-            // After the sequence gate, so the tracker stays in step: the frame
-            // arrived, it just never reaches the application.
-            if (s_drop_left.load(std::memory_order_relaxed) &&
-                msg_type == s_drop_type.load(std::memory_order_relaxed)) {
-                s_drop_left.fetch_sub(1, std::memory_order_relaxed);
-            ESP_LOGW(
-                    TAG, "debug: dropped received %s", WaveX::Protocol::MessageTypeName(msg_type));
-                return;
-            }
+        // After the sequence gate, so the tracker stays in step: the frame
+        // arrived, it just never reaches the application.
+        if (s_drop_left.load(std::memory_order_relaxed) &&
+            msg_type == s_drop_type.load(std::memory_order_relaxed)) {
+            s_drop_left.fetch_sub(1, std::memory_order_relaxed);
+        ESP_LOGW(TAG, "debug: dropped received %s", WaveX::Protocol::MessageTypeName(msg_type));
+            return;
+        }
 #endif
-            GetRouter().route_uart_message(
-                msg_type, payload_len ? payload : nullptr, payload_len, flags, seq);
-        },
-        scan);
+        GetRouter().route_uart_message(
+            msg_type, payload_len ? payload : nullptr, payload_len, flags, seq);
+    };
+    if (flush_stalled)
+        s_scanner.FlushStalled(on_frame, scan);
+    else
+        s_scanner.Scan(on_frame, scan);
 
     s_stats.crc_errors.fetch_add(scan.crc_errors, std::memory_order_relaxed);
     s_stats.frame_sync_errors.fetch_add(scan.sync_errors, std::memory_order_relaxed);
@@ -267,6 +270,12 @@ void uart_task(void* /*param*/) {
     uint8_t temp[RX_TEMP_BUFFER];
     uint32_t last_event_time = xTaskGetTickCount();
     uint32_t event_count = 0;
+    // A partial frame that has not grown for this long never will: a max
+    // frame is on the wire for well under it at the link baud.
+    constexpr TickType_t kRxStallTicks = pdMS_TO_TICKS(
+        (UART_MAX_PAYLOAD + UART_FRAME_OVERHEAD) * 10u * 1000u / WAVEX_ESP_UART_INTER_BAUD + 10u);
+    size_t stall_len = 0;
+    TickType_t stall_at = xTaskGetTickCount();
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED
     uint32_t health_at = xTaskGetTickCount();
     uint32_t rx_overflows = 0, framing_errors = 0, parity_errors = 0;
@@ -420,6 +429,20 @@ void uart_task(void* /*param*/) {
             // inbound past the driver ring.
             drain_driver_rx(temp);
             process_rx_frames();
+        }
+
+        // A start byte with a plausible length holds every frame behind it
+        // until that many bytes arrive; if the line goes quiet first, retire it.
+        const size_t buffered = s_scanner.Buffered();
+        const TickType_t stall_now = xTaskGetTickCount();
+        if (buffered != stall_len) {
+            stall_len = buffered;
+            stall_at = stall_now;
+        } else if (buffered && stall_now - stall_at >= kRxStallTicks) {
+            UART_LOGW(TAG, "RX partial frame stalled (%u bytes) - resyncing", (unsigned)buffered);
+            process_rx_frames(true);
+            stall_len = s_scanner.Buffered();
+            stall_at = stall_now;
         }
     }
 
