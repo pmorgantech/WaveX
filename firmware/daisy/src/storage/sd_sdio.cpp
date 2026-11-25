@@ -442,7 +442,14 @@ bool DowngradeSpeed() {
     WaveX::Log::PrintLine("SD: downgrading %s -> %s after read errors",
                           kSpeeds[s_speed_index].name,
                           kSpeeds[target].name);
-    return TrySpeed(target);
+    // The remount invalidates every open FIL and anything keyed on the old
+    // mount, whether or not the slower clock works.
+    ++s_media_generation;
+    if (TrySpeed(target))
+        return true;
+    s_mounted = false;
+    WaveX::Log::PrintLine("SD: downgrade to %s failed; volume unmounted", kSpeeds[target].name);
+    return false;
 }
 
 int CurrentSpeedIndex() {

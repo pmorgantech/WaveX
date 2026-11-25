@@ -668,3 +668,28 @@ TEST(VoiceGroup, DeferredDspFlushesForRenderAndInitClearsPendingState) {
     deferred.Trigger(Layer());
     EXPECT_EQ(deferred.GetVoiceInstance(0).sample, pcm);
 }
+
+// A hard stop (Track rebind, sample retirement) must zero the envelopes: a
+// later note that reuses the voice is a fresh attack from silence, not an
+// instant jump to the level the cut-off note had reached.
+TEST(VoiceGroup, HardStopZeroesEveryEnvelope) {
+    VoiceManager voices;
+    voices.Init(48000);
+    auto loud = Layer(0);
+    const auto id = voices.TriggerGroup(&loud, 1);
+    ASSERT_NE(id, 0u);
+    float l[64]{}, r[64]{};
+    voices.Render(l, r, 64);
+    bool sounding = false;
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+        sounding = sounding || voices.GetVoiceInstance(i).envelope.Level() > 0.5f;
+    ASSERT_TRUE(sounding);
+    voices.StopTrack(0);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        const auto& v = voices.GetVoiceInstance(i);
+        EXPECT_TRUE(v.IsFree());
+        EXPECT_EQ(v.envelope.Level(), 0.0f);
+        EXPECT_EQ(v.env2.Level(), 0.0f);
+        EXPECT_EQ(v.env3.Level(), 0.0f);
+    }
+}

@@ -466,6 +466,104 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   boot). Still needed: a bench reading with pots turning, LEDs animating and
   a calibration save, then decide.
 
+### Daisy backend audit — 2026-11-25
+
+Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
+(see CHANGELOG). Not urgent individually; remove each entry as its fix lands.
+
+- **Verify on hardware:** bench the 2026-11-25 fixes. Check that the
+  UART RX stall flush fires only on a real partial frame under link load,
+  that a CRC-driven SD downgrade is now skipped while another card job runs,
+  and that the Track-rebind hard stop starts its next attack from silence.
+  Take DWT callback before/after numbers for the `HardStop` envelope resets
+  and the live-note admission change.
+
+**Medium**
+
+- **Envelope float stall:** a very long attack/decay/release gives a
+  per-sample rate small enough that `level_ ± rate` rounds back to
+  `level_`, so the stage never ends and the voice is held forever. Clamp
+  the rate to a minimum step, or end the stage on a sample count.
+- **Mixer edits during scene recall:** mixer changes that arrive while a scene
+  recall is applying are dropped rather than queued behind it.
+- **Filter at Nyquist:** a cutoff at or above Nyquist bypasses the filter
+  instead of clamping, so a sweep jumps audibly at the top.
+- **CC republishes the voice map:** every routed CC rebuilds and republishes
+  the sequencer voice map. A CC stream turns that into main-loop churn.
+- **10 ms main-loop stalls:** `StopTracksAndWait` and the UART reset path
+  (a `Delay(10)` and a double reset) block the main loop.
+- **Storage arbitration:** every caller of the card checks its own list of
+  busy predicates (`StorageJobBusy`, `CardService::Busy`,
+  `UsbStorageBusy`, …). Replace the lists with one arbiter that hands out a
+  lease.
+- **Save durability:** the `.wxp.old` rotation, the `sounds.wxb` write
+  order, the recording sidecar order and the temp-file sweep can each leave a
+  half-written state after a power cut.
+- **Sequencer:** step-0 ratchets, the `micro_offset` range, the tempo
+  follower's lock phase, a clock-out drop and resync, and a race on the first
+  clock-out tick.
+- **Retired PCM GC:** collection runs only when idle, so it can starve under
+  steady use, and its removal notices to the frontend can be dropped.
+- **Message handlers:** handlers `reinterpret_cast` the payload and check its
+  size with `<` rather than `==`, which admits longer, mismatched frames.
+- **SFZ import:**
+  - `group=` is treated as a choke group.
+  - `trigger`, round-robin and keyswitch opcodes are ignored.
+  - The missing-sample search blocks.
+  - Velocity layers collapse into one.
+
+**Low**
+
+- **Callback and DSP:**
+  - `std::sort` may be placed in QSPI.
+  - `parameter_locks` calls libm.
+  - Mod gain is unbounded.
+  - `cpu_max` is kept since boot rather than over a window.
+  - Looping one-shots.
+  - A release offset can fall before the start.
+  - The resampler can produce a negative phase or a NaN ratio.
+  - A sustain edit steps instead of slewing.
+  - A notch in the ladder filter.
+  - The LFO timer.
+- **Memory and storage:**
+  - The `sd_sdio` tick wraps.
+  - `sdram_layout` asserts have poor messages and can underflow.
+  - `valid_handle` is O(runs).
+  - Small slab pages are never returned.
+  - The CDC state is in DMA memory.
+  - CV calibration blocks.
+  - `METADATA_TIMEOUT`.
+- **Dead code:** `ParamSlewEngine`, `StopAll` and a stale one-shot comment.
+- **Diagnostics and replies:**
+  - `log_ring` skips its tail.
+  - Diag converts float to uint without a clamp.
+  - A failed browse sends no reply.
+  - The play path is truncated.
+- **SFZ:**
+  - `key=-1`.
+  - `<master>`, `#include` and block comments are not handled.
+  - `pitch_keycenter=sample`.
+  - The region count wraps.
+  - A fragmentation check.
+  - CR line endings.
+  - Path parsing.
+  - `RefreshOwnership` cost.
+  - Dead LFN code.
+- **Sequencer:**
+  - `LIVE_ERASE`.
+  - Swing at quantize=2.
+  - A failed lock-record save.
+  - The song can cut notes.
+  - A `memcpy` every callback.
+  - The commit boundary is taken from Track 0.
+- **Engine control:**
+  - `OnSampleProcessOp` kills the audition on a rejected request.
+  - `Acquire` results are ignored.
+  - Candidate PCM leaks on STALE.
+  - The preset session lacks a null check.
+  - `DebugStreamState` can divide by zero.
+- **Structure:** split `audio_engine.cpp`, a file of more than 4,000 lines.
+
 ### Melodic follow-ups
 
 The [as-built melodic contract](features/melodic-sequencing.md) resolves gate,

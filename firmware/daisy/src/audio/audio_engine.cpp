@@ -1075,13 +1075,21 @@ void PushAllSampleMeta(uint16_t sample_id) {
 // Frees the audio memory and forgets the record. Callers MUST have passed
 // the voice-stop barrier first: this releases SDRAM that a playing voice
 // would otherwise still be reading through its non-owning VoiceInstance::sample.
-static void remove_loaded_sample(uint16_t sample_id) {
+static bool remove_loaded_sample(uint16_t sample_id) {
     LoadedSampleInfo* info = find_loaded_sample(sample_id);
     if (!info) {
-        return;
+        return false;
     }
-    s_sample_mem_mgr.release(&info->handle);
-    s_pool->Remove(sample_id);
+    // Remove() refuses a record that is still leased or Voice-owned; freeing
+    // first would leave that record pointing at released SDRAM that the next
+    // load reuses. Copy the handle: a successful Remove() clears the record.
+    wxsamp_t handle = info->handle;
+    if (!s_pool->Remove(sample_id)) {
+        WAVEX_HOT_PATH_LOG("SAMPLE: %u still referenced, memory kept", (unsigned)sample_id);
+        return false;
+    }
+    s_sample_mem_mgr.release(&handle);
+    return true;
 }
 
 void SelectSample(uint16_t sample_id, uint8_t slot) {
@@ -1399,13 +1407,17 @@ bool UnloadSample(uint16_t sample_id) {
     // Tell the frontend the record is gone: the same message with the
     // resident flag clear, so its cache drops the entry instead of listing a
     // sample that no longer exists.
-    if (LoadedSampleInfo* gone = find_loaded_sample(sample_id)) {
-        WaveX::Protocol::SampleMetadata bye = gone->meta;
-        bye.flags = 0;
-        bye.backend_session = Comm::BackendSession();
-        WaveX::Comm::LinkSend(WaveX::Protocol::MSG_SAMPLE_META, &bye, sizeof(bye));
+    // The record is gone once removal succeeds, so copy its metadata first.
+    const LoadedSampleInfo* gone = find_loaded_sample(sample_id);
+    WaveX::Protocol::SampleMetadata bye = gone ? gone->meta : WaveX::Protocol::SampleMetadata{};
+    if (!gone || !remove_loaded_sample(sample_id)) {
+        PublishSequencerVoiceMap();
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u still leased or Voice-owned", (unsigned)sample_id);
+        return false;
     }
-    remove_loaded_sample(sample_id);
+    bye.flags = 0;
+    bye.backend_session = Comm::BackendSession();
+    WaveX::Comm::LinkSend(WaveX::Protocol::MSG_SAMPLE_META, &bye, sizeof(bye));
     PublishSequencerVoiceMap();
     // Any Track that was bound to it is empty now; the frontend cannot know
     // which, so refresh them all.
@@ -2058,7 +2070,12 @@ static bool refill_sd_buffer() {
                 // CRC: a timeout or a genuinely absent card is not fixed by
                 // going slower, and downgrading on those would quietly cost
                 // throughput for no reason.
-                if ((HAL_SD_GetError(&hsd1) & SDMMC_ERROR_DATA_CRC_FAIL) != 0u) {
+                // The downgrade remounts the volume, which invalidates every
+                // open FIL and discards FatFs's unsynced sector window. Only
+                // this audition's read handle (reopened below) may be open,
+                // so skip it while any other card job could hold a file.
+                if ((HAL_SD_GetError(&hsd1) & SDMMC_ERROR_DATA_CRC_FAIL) != 0u &&
+                    !StorageJobBusy() && !WaveX::Storage::CardService::Busy()) {
                     WaveX::Storage::SdSdio::DowngradeSpeed();
                 }
                 // Retry the failed read itself. bytes_remaining is relative

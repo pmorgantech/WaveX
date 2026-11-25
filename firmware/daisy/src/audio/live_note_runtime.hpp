@@ -101,7 +101,11 @@ class LiveNoteRuntime {
         for (uint8_t input = 0; input < kInputBudget && queue_.Peek(event); ++input) {
             const auto cost =
                 static_cast<uint8_t>((event.preview ? 4 : 0) + __builtin_popcount(event.tracks));
-            if (event.velocity && routed + cost > input_budget)
+            // Always admit the first press: one that costs more than the whole
+            // budget (preview plus every Track under mono) would otherwise sit
+            // at the head of the queue forever and stall all input behind it.
+            // selected[] still fits: a lone event routes at most kNumTracks.
+            if (event.velocity && routed && routed + cost > input_budget)
                 break;
             queue_.Pop(event);
             // Recording and playback share the same surviving destinations.

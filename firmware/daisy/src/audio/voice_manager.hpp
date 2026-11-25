@@ -745,7 +745,7 @@ class VoiceManager {
         if (id)
             for (auto& voice: voices_)
                 if (voice.group_id == id)
-                    voice.state = VoiceState::Idle;
+                    HardStop(voice);
     }
 
     // Stale IDs are harmless after stealing, sample retirement or slot reuse.
@@ -922,6 +922,17 @@ class VoiceManager {
         rng_ ^= rng_ >> 17;
         rng_ ^= rng_ << 5;
         return rng_;
+    }
+
+    // Cut with no release tail. The envelopes are zeroed too: Retrigger()
+    // ramps from the current level so a stolen, still-sounding voice does
+    // not click, but a voice that was silenced must start its next attack
+    // from 0 rather than at the level the cut-off note had reached.
+    static void HardStop(VoiceInstance& v) {
+        v.state = VoiceState::Idle;
+        v.envelope.Reset();
+        v.env2.Reset();
+        v.env3.Reset();
     }
 
     static void ChokeVoice(VoiceInstance& v, float seconds) {
@@ -1374,9 +1385,8 @@ class VoiceManager {
     // backing memory is released/rewritten, so no voice keeps reading
     // freed SDRAM. Callback-safe: just clears state.
     void StopAll() {
-        for (auto& v: voices_) {
-            v.state = VoiceState::Idle;
-        }
+        for (auto& v: voices_)
+            HardStop(v);
         for (auto& binding: track_bindings_)
             if (++binding == 0)
                 binding = 1;
@@ -1407,7 +1417,7 @@ class VoiceManager {
     void StopTrack(uint8_t track) {
         for (auto& v: voices_) {
             if (v.track == track)
-                v.state = VoiceState::Idle;
+                HardStop(v);
         }
         if (track < track_bindings_.size() && ++track_bindings_[track] == 0)
             track_bindings_[track] = 1;

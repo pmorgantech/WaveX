@@ -332,7 +332,8 @@ static constexpr uint8_t kMaxFallbackSubdirs = 12;  // per directory level
 // The directory the last fallback hit came from, tried first on the next
 // probe: a multi-sample voice's files are almost always all in one
 // place, so this is what keeps a 32-sample voice from walking the tree
-// 32 times. Cleared per Begin(); empty means "nothing cached yet".
+// 32 times. Used only while it lies under the current .sfz's directory;
+// empty means "nothing cached yet".
 static char s_fallback_dir[Sfz::kMaxPath] = {};
 
 // Recursion needs one subdirectory-name buffer per depth level, sized like
@@ -585,6 +586,16 @@ bool SearchForSample(const char* dir,
     return false;
 }
 
+// True when `dir` is `root` or lies below it.
+bool WithinDirectory(const char* dir, const char* root) {
+    size_t n = std::strlen(root);
+    while (n > 0 && root[n - 1] == '/')
+        --n;  // "0:/" and "0:" name the same root
+    if (std::strncmp(dir, root, n) != 0)
+        return false;
+    return dir[n] == '\0' || dir[n] == '/';
+}
+
 // Tries the cached hit directory first (a single, non-recursive directory
 // scan), then a fresh depth-limited search from the .sfz's own directory,
 // caching where that one landed for the next sample.
@@ -593,13 +604,16 @@ bool FindSampleFallback(const char* missing_path, char* out, size_t capacity) {
     if (!base || *base == '\0') {
         return false;
     }
-    if (s_fallback_dir[0] != '\0' && SearchForSample(s_fallback_dir, base, 0, out, capacity)) {
-        return true;
-    }
-
     char sfz_dir[Sfz::kMaxPath];
     if (!SfzDirectory(s_request.path, sfz_dir, sizeof(sfz_dir))) {
         return false;
+    }
+    // The cache survives across imports, so only trust it inside this .sfz's
+    // own search tree: a hit cached by another instrument would otherwise
+    // silently substitute that instrument's same-named sample.
+    if (s_fallback_dir[0] != '\0' && WithinDirectory(s_fallback_dir, sfz_dir) &&
+        SearchForSample(s_fallback_dir, base, 0, out, capacity)) {
+        return true;
     }
     if (!SearchForSample(sfz_dir, base, kFallbackSearchDepth, out, capacity)) {
         return false;

@@ -126,7 +126,13 @@ class SequencerScheduler {
     // In-place editor commits retain the already-fired step's retriggers.
     // A Pattern replacement/launch keeps the default fresh scheduling state.
     void SetPattern(const Pattern* pattern, bool preserve_retriggers = false) {
+        const uint8_t old_length = geometry_length_;
+        const uint16_t old_interval = geometry_interval_;
         pattern_ = pattern;
+        if (playing_ && pattern_ && pattern_->length != 0 &&
+            (PatternLength() != old_length || StepIntervalTicks(pattern_->scale) != old_interval))
+            RebaseGeometry(old_length, old_interval);
+        AdoptGeometry();
         if (playing_ && pattern_) {
             for (uint8_t t = 0; t < kMaxTracks; ++t) {
                 ClampAndRescheduleTrack(t, preserve_retriggers);
@@ -167,6 +173,7 @@ class SequencerScheduler {
         playing_ = true;
         playhead_step_ = 0;
         playhead_loop_ = 0;
+        AdoptGeometry();
         for (uint8_t t = 0; t < kMaxTracks; ++t) {
             track_state_[t] = TrackState{};
             if (pattern_)
@@ -310,6 +317,7 @@ class SequencerScheduler {
                 pattern_origin_tick_ = queued_tick_;
                 playhead_step_ = 0;
                 playhead_loop_ = 0;
+                AdoptGeometry();
                 for (uint8_t t = 0; t < kMaxTracks; ++t)
                     RescheduleTrack(t, 0, 0);
                 switched_pattern_ = true;
@@ -585,6 +593,45 @@ class SequencerScheduler {
         return boundary + static_cast<double>(step.micro_offset);
     }
 
+    void AdoptGeometry() {
+        geometry_length_ = PatternLength();
+        geometry_interval_ = pattern_ ? StepIntervalTicks(pattern_->scale) : 0;
+    }
+
+    // A length or scale edit while playing. Step boundaries are computed as
+    // origin + loop * length + step * interval, so keeping (step, loop) under a
+    // new geometry would move every boundary: a shorter pattern replayed a
+    // burst of "elapsed" steps, a longer one went silent for whole loops. Keep
+    // the playhead's step at the musical time it fired, keep the loop count
+    // (Song repeats read it) and move the origin instead. Tracks keep their
+    // step offset from the playhead (micro-timing can put one a step ahead or
+    // behind). A playhead past the new end wraps to step % length, the step
+    // the live-lock recorder already reports for that position.
+    void RebaseGeometry(uint8_t old_length, uint16_t old_interval) {
+        const uint8_t length = PatternLength();
+        const uint16_t interval = StepIntervalTicks(pattern_->scale);
+        if (old_length == 0 || old_interval == 0)
+            return;
+        const int64_t old_playhead =
+            static_cast<int64_t>(playhead_loop_) * old_length + playhead_step_;
+        const double fired_tick =
+            pattern_origin_tick_ + static_cast<double>(old_playhead) * old_interval;
+        if (playhead_step_ >= length)
+            playhead_step_ = static_cast<uint8_t>(playhead_step_ % length);
+        const int64_t playhead = static_cast<int64_t>(playhead_loop_) * length + playhead_step_;
+        pattern_origin_tick_ = fired_tick - static_cast<double>(playhead) * interval;
+        for (uint8_t t = 0; t < kMaxTracks; ++t) {
+            TrackState& ts = track_state_[t];
+            const int64_t offset =
+                static_cast<int64_t>(ts.loop_count) * old_length + ts.step_index - old_playhead;
+            int64_t next = playhead + offset;
+            if (next < 0)
+                next = 0;
+            ts.step_index = static_cast<uint8_t>(next % length);
+            ts.loop_count = static_cast<uint32_t>(next / length);
+        }
+    }
+
     void RescheduleTrack(uint8_t track_index, uint8_t step_index, uint32_t loop_count) {
         TrackState& ts = track_state_[track_index];
         ts.step_index = step_index;
@@ -676,6 +723,9 @@ class SequencerScheduler {
     uint64_t rng_state_ = 0x9E3779B97F4A7C15ULL;
     uint8_t playhead_step_ = 0;
     uint32_t playhead_loop_ = 0;
+    // Geometry the current track schedules were computed with.
+    uint8_t geometry_length_ = 0;
+    uint16_t geometry_interval_ = 0;
     TrackState track_state_[kMaxTracks];
 };
 

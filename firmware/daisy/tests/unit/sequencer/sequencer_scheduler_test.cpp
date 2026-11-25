@@ -1035,6 +1035,99 @@ TEST(SequencerSchedulerTest, TrackRefreshMatchesWholePatternRefreshAcrossBoundar
     EXPECT_GT(boundaries, 80u);
 }
 
+// ---- Length/scale edits while playing ----
+
+namespace {
+struct GeometryEditRun {
+    uint64_t edit_frame = 0;
+    std::vector<uint64_t> frames;
+    std::vector<uint8_t> steps;
+    uint32_t loop_after_edit = 0;
+};
+
+// Plays a pad on every step, edits length/scale right after the playhead
+// fires `edit_step` of loop 3, then records the next 24 step hits.
+GeometryEditRun RunGeometryEdit(uint8_t from, uint8_t to, uint8_t edit_step, StepScale to_scale) {
+    Pattern p;
+    p.length = from;
+    p.scale = StepScale::Sixteenth;
+    for (auto& step: p.tracks[0].steps) {
+        step.on = true;
+        step.SetPad(0, 100);
+    }
+    SequencerScheduler sched;
+    sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
+    sched.SetTempo(120.0f);
+    sched.SetPattern(&p);
+    sched.Start();
+    TriggerEvent buf[64];
+    GeometryEditRun run;
+    bool edited = false;
+    for (int block = 0; block < 40000 && run.frames.size() < 24; ++block) {
+        const size_t n = sched.Process(buf, 64);
+        for (size_t i = 0; i < n; ++i) {
+            if (buf[i].track != 0)
+                continue;
+            if (edited) {
+                run.frames.push_back(buf[i].frame);
+                run.steps.push_back(buf[i].step);
+            } else {
+                run.edit_frame = buf[i].frame;
+            }
+        }
+        if (!edited && sched.ProcessedStepBoundary() && sched.PlayheadLoop() == 3 &&
+            sched.PlayheadStep() == edit_step) {
+            p.length = to;
+            p.scale = to_scale;
+            sched.SetPattern(&p, true);
+            edited = true;
+            run.loop_after_edit = sched.PlayheadLoop();
+        }
+    }
+    return run;
+}
+
+void ExpectEvenGrid(const GeometryEditRun& run, uint64_t step_frames) {
+    ASSERT_EQ(run.frames.size(), 24u);
+    uint64_t previous = run.edit_frame;
+    for (const auto frame: run.frames) {
+        EXPECT_NEAR(static_cast<double>(frame - previous), static_cast<double>(step_frames), 1.0);
+        previous = frame;
+    }
+}
+}  // namespace
+
+// 120 BPM at 48 kHz: a sixteenth is 6000 frames, an eighth 12000.
+TEST(SequencerSchedulerTest, ShorterLengthWhilePlayingKeepsTheStepGrid) {
+    const auto run = RunGeometryEdit(16, 4, 10, StepScale::Sixteenth);
+    ExpectEvenGrid(run, 6000);
+    EXPECT_EQ(run.loop_after_edit, 3u);
+    EXPECT_EQ(run.steps[0], 3u);  // step 10 is past the new end: it wraps to 10 % 4
+    for (size_t i = 1; i < run.steps.size(); ++i)
+        EXPECT_EQ(run.steps[i], (run.steps[i - 1] + 1) % 4);
+}
+
+TEST(SequencerSchedulerTest, ShorterLengthInsideTheNewEndContinuesInOrder) {
+    const auto run = RunGeometryEdit(16, 8, 5, StepScale::Sixteenth);
+    ExpectEvenGrid(run, 6000);
+    EXPECT_EQ(run.steps[0], 6u);
+    EXPECT_EQ(run.steps[2], 0u);
+}
+
+TEST(SequencerSchedulerTest, LongerLengthWhilePlayingDoesNotGoSilent) {
+    const auto run = RunGeometryEdit(4, 16, 2, StepScale::Sixteenth);
+    ExpectEvenGrid(run, 6000);
+    EXPECT_EQ(run.steps[0], 3u);
+    EXPECT_EQ(run.steps[1], 4u);  // continues into the new steps
+}
+
+TEST(SequencerSchedulerTest, ScaleChangeWhilePlayingKeepsTheNewGrid) {
+    const auto run = RunGeometryEdit(16, 16, 7, StepScale::Eighth);
+    ExpectEvenGrid(run, 12000);
+    EXPECT_EQ(run.steps[0], 8u);
+}
+
 // ---- Kit steps (Voice/Preset roadmap Stage 4) ----
 
 namespace {

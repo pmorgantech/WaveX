@@ -45,6 +45,14 @@ class Envelope {
     // discontinuously jumping to 0 first.
     void Retrigger() { stage_ = Stage::Attack; }
 
+    // Silences the envelope outright. For a voice that was hard-stopped:
+    // its next note is a fresh attack from 0, not a fade-in from whatever
+    // level the cut-off note had reached (an instant full-level click).
+    void Reset() {
+        stage_ = Stage::Idle;
+        level_ = 0.0f;
+    }
+
     // Starts the release phase. No-op if already idle.
     void Release() {
         if (stage_ != Stage::Idle)

@@ -56,6 +56,36 @@ versioning and release process.
 
 ### Fixed
 
+- Changing a pattern's length or step scale while it plays no longer breaks
+  the step grid. The scheduler now rebases its origin and every Track's next
+  step onto the new geometry. Shortening a pattern past the playhead used to
+  leave a long silent gap; lengthening it used to make Tracks go quiet.
+
+- The Daisy UART link now drops a partial inter-MCU frame that has stalled
+  for longer than one maximum frame takes to arrive. A lost byte used to wedge
+  the receive scanner. The old "frame buffer stuck" check could never fire.
+
+- An SD speed downgrade after a CRC error during audition is skipped while
+  another card job may hold an open file. The downgrade now bumps the media
+  generation, and if the slower clock also fails it marks the card unmounted
+  instead of reporting it as mounted.
+
+- An SFZ import no longer substitutes a same-named sample from another
+  instrument's folder. The missing-sample cache is used only inside the
+  current `.sfz`'s own directory tree.
+
+- A live press that costs more than the whole per-block budget (an audition
+  plus every Track under mono) is admitted on its own. It used to block the
+  queue head and stall all keyboard input behind it.
+
+- A hard-stopped voice (Track rebind, sample retirement, a stopped group)
+  zeroes its envelopes. The next note on that voice starts its attack
+  from silence instead of clicking in at the old note's level.
+
+- Removing a sample that is still leased or owned by a Voice no longer frees
+  its memory. The pool removal is checked first. Unload reports the refusal
+  instead of announcing a sample that is still resident as gone.
+
 - Open Voice, Preset, Pool and Bank pages now reread when the Daisy reboots
   and the link never drops. The Daisy can restart its Pool generation and Bank
   revision at the same numbers, so before this fix the open page kept pages,

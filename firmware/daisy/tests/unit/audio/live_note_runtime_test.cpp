@@ -416,3 +416,28 @@ TEST_F(LiveNotes, NullMapRefreshAndRuntimeResetInvalidateCachedMonoPolicy) {
             !voices.GetVoiceInstance(i).envelope.IsReleasing())
             EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 70);
 }
+
+// A press that costs more than the whole mono budget (audition plus all
+// sixteen Tracks) must still be admitted, alone, rather than sitting at the
+// head of the queue and blocking every later event.
+TEST_F(LiveNotes, OverBudgetMonoPressIsAdmittedAloneAndDoesNotStallTheQueue) {
+    map.tracks[0].override_policy = true;
+    map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
+    static unsigned auditions;
+    auditions = 0;
+    const LiveNoteRuntime::Preview preview = [](const LiveNoteEvent&, VoiceManager&) {
+        ++auditions;
+        return false;
+    };
+    unsigned observed = 0;
+    const LiveNoteRuntime::Observe observe = [](void* context, LiveNoteEvent&) {
+        ++*static_cast<unsigned*>(context);
+    };
+    ASSERT_TRUE(notes.Press(0, 60, 100, 0xffff, 1));
+    ASSERT_TRUE(notes.Press(0, 62, 100, 1));
+    notes.Drain(&map, voices, observe, &observed, true, preview);
+    EXPECT_EQ(auditions, 1u);
+    EXPECT_EQ(observed, 1u);  // the second press waits for the next block
+    notes.Drain(&map, voices, observe, &observed, true, preview);
+    EXPECT_EQ(observed, 2u);
+}

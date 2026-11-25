@@ -108,6 +108,10 @@ static uint32_t s_rx_mask_max_cycles = 0, s_rx_mask_max_bytes = 0;
 // frame regardless of sequence number (code review C4/M4).
 static WaveX::Protocol::SequenceTracker s_rx_seq;
 static uint16_t s_last_rx_seq = 0;  // last frame seen, for UARTSTATS
+// Quiet time after which a buffered partial frame cannot complete: a max
+// frame's wire time plus margin (the transmit-timeout bound).
+static constexpr uint32_t kRxStallMs =
+    UartTxTimeoutMs(UART_MAX_PAYLOAD + UART_FRAME_OVERHEAD, WAVEX_DAISY_UART_INTER_BAUD);
 
 void append_rx_data_isr(const uint8_t* data, size_t len) {
     if (!data || len == 0) {
@@ -168,70 +172,73 @@ void pull_pending_into_frame_buffer() {
     }
 }
 
-void process_rx_frames() {
+// flush_stalled: the line has been idle past a max frame's wire time, so a
+// buffered partial frame can never complete (see FrameScanner::FlushStalled).
+void process_rx_frames(bool flush_stalled = false) {
     pull_pending_into_frame_buffer();
 
     WaveX::UartProtocol::ScanStats scan{};
-    s_scanner.Scan(
-        [&](const uint8_t* frame, size_t frame_len) {
-            uint8_t msg_type;
-            uint8_t flags;
-            uint16_t seq;
-            uint8_t payload[UART_MAX_PAYLOAD];
-            size_t payload_len = sizeof(payload);  // in: capacity, out: bytes copied
+    const auto on_frame = [&](const uint8_t* frame, size_t frame_len) {
+        uint8_t msg_type;
+        uint8_t flags;
+        uint16_t seq;
+        uint8_t payload[UART_MAX_PAYLOAD];
+        size_t payload_len = sizeof(payload);  // in: capacity, out: bytes copied
 
-            if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
-                s_stats.crc_errors++;
-                UART_LOGE("daisy_uart",
-                          "Failed to parse UART packet len=%d",
-                          static_cast<int>(frame_len));
-                return;
-            }
-            s_stats.packets_received++;
-            UART_LOGI("daisy_uart",
-                      "RX msg=0x%02X len=%d seq=%u flags=0x%02X",
-                      msg_type,
-                      static_cast<int>(payload_len),
+        if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
+            s_stats.crc_errors++;
+            UART_LOGE(
+                "daisy_uart", "Failed to parse UART packet len=%d", static_cast<int>(frame_len));
+            return;
+        }
+        s_stats.packets_received++;
+        UART_LOGI("daisy_uart",
+                  "RX msg=0x%02X len=%d seq=%u flags=0x%02X",
+                  msg_type,
+                  static_cast<int>(payload_len),
+                  seq,
+                  flags);
+        UART_LOG_DUMP_PACKET("daisy_uart", frame, frame_len);
+
+        // Sequence gate: every frame from the peer shares one sequence
+        // counter, so evaluate all of them (ACK/NACK included) to keep
+        // the tracker in step; only Accept/ResyncAccept dispatch.
+        // Duplicates and severe out-of-order are dropped; a peer reboot
+        // (low, fresh-looking seq after real progress) resyncs and
+        // continues instead of wedging.
+        s_last_rx_seq = seq;
+        const auto seq_result = s_rx_seq.Evaluate(seq);
+        if (seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate ||
+            seq_result == WaveX::Protocol::SequenceTracker::Result::OutOfOrder) {
+            s_stats.seq_drops++;
+            UART_LOGW("daisy_uart",
+                      "RX seq=%u dropped (%s), expected=%u",
                       seq,
-                      flags);
-            UART_LOG_DUMP_PACKET("daisy_uart", frame, frame_len);
+                      seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate
+                          ? "duplicate"
+                          : "out-of-order",
+                      s_rx_seq.ExpectedSeq());
+            return;
+        }
+        if (seq_result == WaveX::Protocol::SequenceTracker::Result::ResyncAccept) {
+            s_stats.seq_resyncs++;
+            UART_LOGW("daisy_uart", "peer reboot detected - seq resynced to %u", seq);
+            if (s_hw)
+                WAVEX_HOT_PATH_LOG("DAISY: peer reboot detected - seq resynced to %u", seq);
+        }
 
-            // Sequence gate: every frame from the peer shares one sequence
-            // counter, so evaluate all of them (ACK/NACK included) to keep
-            // the tracker in step; only Accept/ResyncAccept dispatch.
-            // Duplicates and severe out-of-order are dropped; a peer reboot
-            // (low, fresh-looking seq after real progress) resyncs and
-            // continues instead of wedging.
-            s_last_rx_seq = seq;
-            const auto seq_result = s_rx_seq.Evaluate(seq);
-            if (seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate ||
-                seq_result == WaveX::Protocol::SequenceTracker::Result::OutOfOrder) {
-                s_stats.seq_drops++;
-                UART_LOGW("daisy_uart",
-                          "RX seq=%u dropped (%s), expected=%u",
-                          seq,
-                          seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate
-                              ? "duplicate"
-                              : "out-of-order",
-                          s_rx_seq.ExpectedSeq());
-                return;
-            }
-            if (seq_result == WaveX::Protocol::SequenceTracker::Result::ResyncAccept) {
-                s_stats.seq_resyncs++;
-                UART_LOGW("daisy_uart", "peer reboot detected - seq resynced to %u", seq);
-                if (s_hw)
-                    WAVEX_HOT_PATH_LOG("DAISY: peer reboot detected - seq resynced to %u", seq);
-            }
-
-            if (flags & UART_FLAG_ACK) {
-                UART_LOGI("daisy_uart", "ACK received for msg=0x%02X seq=%u", msg_type, seq);
-            } else if (flags & UART_FLAG_NACK) {
-                UART_LOGE("daisy_uart", "NACK received for msg=0x%02X seq=%u", msg_type, seq);
-            } else {
-                ProcessInterMcuMessage(msg_type, seq, payload, payload_len);
-            }
-        },
-        scan);
+        if (flags & UART_FLAG_ACK) {
+            UART_LOGI("daisy_uart", "ACK received for msg=0x%02X seq=%u", msg_type, seq);
+        } else if (flags & UART_FLAG_NACK) {
+            UART_LOGE("daisy_uart", "NACK received for msg=0x%02X seq=%u", msg_type, seq);
+        } else {
+            ProcessInterMcuMessage(msg_type, seq, payload, payload_len);
+        }
+    };
+    if (flush_stalled)
+        s_scanner.FlushStalled(on_frame, scan);
+    else
+        s_scanner.Scan(on_frame, scan);
 
     // append_rx_data_isr() (UART DMA ISR context) increments
     // frame_sync_errors directly; a non-atomic += here racing that ISR can
@@ -562,7 +569,6 @@ void UartLinkPumpTx() {
 void UartLinkProcess() {
     static uint32_t last_log = 0;
     static uint32_t last_error_recovery = 0;
-    static uint32_t consecutive_parse_failures = 0;
     uint32_t now = daisy::System::GetNow();
 
 #if WAVEX_DAISY_UART_PERF_DEBUG
@@ -698,26 +704,23 @@ void UartLinkProcess() {
         crc_count_at_window_start = s_stats.crc_errors;
     }
 
-    // Detect frame buffer stuck in error state
-    // If frame_len is zero repeatedly but DMA still has pending bytes,
-    // the parser is unable to extract valid frames
-    if (s_scanner.Buffered() == 0 && s_rx_pending.HasPending()) {
-        consecutive_parse_failures++;
-        if (consecutive_parse_failures > 50 && (now - last_error_recovery > 2000)) {
-            if (s_hw)
-                WAVEX_HOT_PATH_LOG(
-                    "DAISY: Frame buffer stuck in error state (%lu failures) - resetting DMA",
-                    (unsigned long)consecutive_parse_failures);
-            UART_LOGE("daisy_uart",
-                      "Frame buffer stuck: %u consecutive failures",
-                      consecutive_parse_failures);
-
-            reset_uart_dma_listener();
-            consecutive_parse_failures = 0;
-            last_error_recovery = now;
-        }
-    } else {
-        consecutive_parse_failures = 0;
+    // A start byte with a plausible length field holds every frame behind it
+    // until that many bytes arrive (garbage after a peer reset can look like
+    // a 2 KB header). Once the line has been quiet for longer than a max
+    // frame takes on the wire, nothing buffered can still complete: retire
+    // it and dispatch any real frames hidden behind it, as the ESP32 does.
+    static size_t stall_len = 0;
+    static uint32_t stall_since_ms = 0;
+    const size_t buffered = s_scanner.Buffered();
+    if (buffered != stall_len) {
+        stall_len = buffered;
+        stall_since_ms = now;
+    } else if (buffered && now - stall_since_ms > kRxStallMs) {
+        UART_LOGW(
+            "daisy_uart", "RX partial frame stalled (%u bytes) - resyncing", (unsigned)buffered);
+        process_rx_frames(true);
+        stall_len = s_scanner.Buffered();
+        stall_since_ms = now;
     }
 
 #if WAVEX_MCU_LINK_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
