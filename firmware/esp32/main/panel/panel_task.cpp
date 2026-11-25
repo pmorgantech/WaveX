@@ -9,6 +9,7 @@
 #include "panel_spi.h"
 #include "pcnt_task.h"
 
+#include <algorithm>
 #include <atomic>
 namespace wavex_panel {
 namespace {
@@ -28,9 +29,14 @@ void run(void*) {
     Status local;
     bool attempted = false;
     uint32_t checked_at = nowMs() - 20, attempted_at = 0;
+    int64_t window_start = esp_timer_get_time(), window_busy = 0;
     for (;;) {
+        const int64_t pass_start = esp_timer_get_time();
         pcnt_poll();
-        ServicePots(nowMs());
+        const int64_t pots_start = esp_timer_get_time();
+        ServicePots(static_cast<uint32_t>(pots_start / 1000));
+        local.max_pots_us =
+            std::max(local.max_pots_us, static_cast<uint32_t>(esp_timer_get_time() - pots_start));
         const uint32_t now = nowMs();
         if (static_cast<uint32_t>(now - checked_at) >= 20) {
             checked_at = now;
@@ -71,6 +77,16 @@ void run(void*) {
             portENTER_CRITICAL(&mux);
             status = local;
             portEXIT_CRITICAL(&mux);
+        }
+        const int64_t pass_end = esp_timer_get_time();
+        local.max_pass_us =
+            std::max(local.max_pass_us, static_cast<uint32_t>(pass_end - pass_start));
+        window_busy += pass_end - pass_start;
+        if (pass_end - window_start >= 1000000) {
+            local.load_permille =
+                static_cast<uint32_t>(window_busy * 1000 / (pass_end - window_start));
+            window_start = pass_end;
+            window_busy = 0;
         }
         vTaskDelay(pdMS_TO_TICKS(2));
     }

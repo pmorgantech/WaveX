@@ -11,6 +11,14 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Added
+
+- The console `PANEL` verb reports the panel worker's load: `load` is the
+  busy share of the last second in permille, `maxpass` and `maxpots` are the
+  longest loop pass and pot service since boot in microseconds. Wall time is
+  measured, so preemption counts against the worker and the figure is an
+  upper bound.
+
 ### Changed
 
 - ESP32 dead code removed: the unused unified-packet path in `PacketRouter`

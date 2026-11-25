@@ -461,7 +461,10 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   Rate-limit and count. Revisit with HV-014 jitter triage.
 - **Suggestion — panel loop load:** the priority-5 panel task scans all eight
   pots every 2 ms and commits pot NVS inline. Measure its CPU share before
-  slowing the pot schedule.
+  slowing the pot schedule. The console `PANEL` verb now reports `load`
+  (permille of the last 1 s), `maxpass` and `maxpots` (worst µs since
+  boot). Still needed: a bench reading with pots turning, LEDs animating and
+  a calibration save, then decide.
 
 ### Melodic follow-ups
 

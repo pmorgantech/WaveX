@@ -293,8 +293,9 @@ Driven entirely from navigator/page state — no page sets an LED directly:
   per-pot calibration. Select a pot, Start, turn twice to capture ranges, Verify,
   then turn clockwise through a full revolution and Save. Cancel leaves the
   previous calibration intact. Disable persists the disabled state.
-- **Console**: `PANEL` reports ADC readiness/scans/errors, calibration status and
-  `pot0`…`pot3` tuples (raw A, raw B, angle, valid, enabled). `POT <n> <delta>`
+- **Console**: `PANEL` reports ADC readiness/scans/errors, calibration status,
+  worker load (`load` permille of the last second, `maxpass`/`maxpots` worst µs
+  since boot) and `pot0`…`pot3` tuples (raw A, raw B, angle, valid, enabled). `POT <n> <delta>`
   injects through the same binding dispatcher; it does not require physical
   calibration. `KEY`, `STATE` and `LEDS` retain their existing panel diagnostics.
 - **Host tests** cover the decoder/service, binding scaling and strip redraws;

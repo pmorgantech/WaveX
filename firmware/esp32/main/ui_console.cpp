@@ -869,6 +869,12 @@ void serve_request() {
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "errors", state.errors);
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "calstage", static_cast<int>(state.stage));
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "calresult", state.last_result);
+        // Panel worker load: permille of the last 1 s window, worst pass and
+        // worst pot service in microseconds since boot (wall time, an upper bound).
+        const auto worker = wavex_panel::ReadStatus();
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "load", worker.load_permille);
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "maxpass", worker.max_pass_us);
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "maxpots", worker.max_pots_us);
         for (size_t i = 0; i < 4; ++i) {
             char key[12], value[64];
             std::snprintf(key, sizeof(key), "pot%u", static_cast<unsigned>(i));
