@@ -73,8 +73,7 @@ static StatisticsManager* s_statistics = nullptr;
 
 // Communication state. Read from every public entry point below (called from
 // whichever task owns the caller - UI task, comm callbacks) and written from
-// init()/deinit()/suspend(); atomic per docs/esp32p4_coding_guide.md SS9.
-static std::atomic<bool> s_suspended{false};
+// init()/deinit(); atomic per docs/esp32p4_coding_guide.md SS9.
 static std::atomic<bool> s_initialized{false};
 
 // Cached sample memory diagnostics
@@ -156,7 +155,7 @@ esp_err_t inter_mcu_start() {
 static WaveX::Comm::ListenerSlot<wavex_cv_cal_cb_t> s_cv_cal_listener;
 
 esp_err_t inter_mcu_send_cv_cal_set(const WaveX::Protocol::CvCalMessage& cal) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_FAIL;
     }
     int result = send_link_message(WaveX::Protocol::MSG_CV_CAL_SET, &cal, sizeof(cal));
@@ -164,7 +163,7 @@ esp_err_t inter_mcu_send_cv_cal_set(const WaveX::Protocol::CvCalMessage& cal) {
 }
 
 esp_err_t inter_mcu_send_cv_cal_get(uint8_t group) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_FAIL;
     }
     WaveX::Protocol::CvCalGetMessage msg(group);
@@ -173,7 +172,7 @@ esp_err_t inter_mcu_send_cv_cal_get(uint8_t group) {
 }
 
 esp_err_t inter_mcu_send_cv_test(const WaveX::Protocol::CvTestMessage& test) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_FAIL;
     }
     int result = send_link_message(WaveX::Protocol::MSG_CV_TEST, &test, sizeof(test));
@@ -189,7 +188,7 @@ void inter_mcu_invoke_cv_cal_callback(const WaveX::Protocol::CvCalMessage& cal) 
 }
 
 esp_err_t inter_mcu_send_control_change(uint8_t parameter, uint8_t channel, uint16_t value) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -210,7 +209,7 @@ static WaveX::Comm::TaskMutex s_note_mutex;
 static WaveX::Comm::NoteDelivery s_notes;
 
 static bool send_note_packet(uint8_t type, const WaveX::Protocol::NoteMessage& message) {
-    return s_initialized && !s_suspended && send_link_message(type, &message, sizeof(message)) >= 0;
+    return s_initialized && send_link_message(type, &message, sizeof(message)) >= 0;
 }
 
 void inter_mcu_service_note_releases() {
@@ -297,7 +296,7 @@ esp_err_t inter_mcu_audition_note(uint8_t note,
 }
 
 esp_err_t inter_mcu_send_track_op(uint8_t op, uint8_t track, uint16_t value) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -309,7 +308,7 @@ esp_err_t inter_mcu_send_track_op(uint8_t op, uint8_t track, uint16_t value) {
 }
 
 esp_err_t inter_mcu_send_sample_ctrl(uint8_t slot, wavex_sample_ctrl_cmd_t cmd, float rate) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -329,7 +328,7 @@ esp_err_t inter_mcu_send_envelope_req(uint16_t sample_id,
                                       uint64_t backend_session) {
     if (!WaveX::Protocol::SameBackendSession(backend_session, inter_mcu_sample_session().boot))
         return ESP_ERR_INVALID_STATE;
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -491,7 +490,7 @@ size_t inter_mcu_sample_meta_snapshot(WaveX::Protocol::SampleMetadata* out, size
 }
 
 esp_err_t inter_mcu_request_sample_meta_page(uint16_t first, uint8_t count) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::SampleMetaPageReqMessage msg(first, count);
@@ -581,7 +580,7 @@ size_t inter_mcu_get_sample_meta_page(WaveX::Protocol::SampleMetadata* out,
 }
 
 esp_err_t inter_mcu_request_sample_meta(uint16_t sample_id) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::SampleMetaReqMessage msg(sample_id);
@@ -590,7 +589,7 @@ esp_err_t inter_mcu_request_sample_meta(uint16_t sample_id) {
 }
 
 esp_err_t inter_mcu_request_track_binding(uint8_t track) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     if (track != 0xFF && track >= kTrackBindingCount) {
@@ -658,7 +657,7 @@ bool inter_mcu_get_track_binding(uint8_t track,
 }
 
 esp_err_t inter_mcu_send_sample_select(uint16_t sample_id, uint8_t slot) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::SampleSelectMessage msg(sample_id, slot);
@@ -667,7 +666,7 @@ esp_err_t inter_mcu_send_sample_select(uint16_t sample_id, uint8_t slot) {
 }
 
 esp_err_t inter_mcu_send_sample_unload(uint16_t sample_id) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     if (sample_id == 0) {
@@ -695,7 +694,7 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t sample_id,
         !inter_mcu_get_sample_meta(sample_id, &confirmed) ||
         confirmed.backend_session != backend_session)
         return ESP_ERR_INVALID_STATE;
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::SampleEditMessage msg(sample_id,
@@ -715,7 +714,7 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t sample_id,
 }
 
 esp_err_t inter_mcu_send_diag_subscribe(bool enable, uint8_t interval_hz) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::DiagSubscribeMessage msg(enable ? 1 : 0, interval_hz);
@@ -759,22 +758,8 @@ bool inter_mcu_get_diag_push(WaveX::Protocol::DiagPushMessage* out, uint32_t max
     return (now_ms - rx_ms) <= max_age_ms;
 }
 
-bool inter_mcu_is_busy() {
-    if (!s_initialized) {
-        return false;
-    }
-
-    // The public API has no synchronous busy/admission query.
-    return false;
-}
-
-void inter_mcu_set_suspended(bool suspended) {
-    s_suspended = suspended;
-    ESP_LOGI(TAG, "Inter-MCU communication %s", suspended ? "suspended" : "resumed");
-}
-
 esp_err_t inter_mcu_request_sample_mem_status() {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -1239,7 +1224,7 @@ void inter_mcu_invoke_sample_load_callback(const WaveX::Protocol::SampleLoadRepl
         s_sample_load_listener.invoke(reply);
 }
 esp_err_t inter_mcu_send_sample_load(const WaveX::Protocol::SampleLoadRequest& request) {
-    if (!s_initialized || s_suspended || !inter_mcu_sample_session().boot)
+    if (!s_initialized || !inter_mcu_sample_session().boot)
         return ESP_ERR_INVALID_STATE;
     if (!WaveX::Protocol::IsValidSampleLoadRequest(request))
         return ESP_ERR_INVALID_ARG;
@@ -1302,7 +1287,7 @@ esp_err_t inter_mcu_send_voice_op(uint32_t request_id,
                                   WaveX::Protocol::VoiceOpCode op,
                                   const char* path,
                                   uint8_t flags) {
-    if (!s_initialized || s_suspended || !path || path[0] == '\0') {
+    if (!s_initialized || !path || path[0] == '\0') {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::VoiceOpMessage msg(request_id, slot, static_cast<uint8_t>(op), path);
@@ -1321,7 +1306,7 @@ esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
                                   int16_t depth,
                                   uint8_t curve,
                                   uint8_t flags) {
-    if (!s_initialized || s_suspended) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::VoiceOpMessage msg(
@@ -2583,7 +2568,7 @@ bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage* out, uint
 }
 
 esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageRequest& request) {
-    if (!s_initialized || s_suspended)
+    if (!s_initialized)
         return ESP_ERR_INVALID_STATE;
     if (!WaveX::Protocol::IsValidBrowsePageRequest(request))
         return ESP_ERR_INVALID_ARG;

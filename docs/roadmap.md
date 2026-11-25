@@ -460,8 +460,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
   drops every snapshot and re-asks for Track bindings on a new boot epoch, but
   Voice, Preset, Pool and Bank pages hold their own models and watch no
   revision, so an open page shows the old boot's ids until it is re-entered.
-- **Dead suspend gate** (`inter_mcu.cpp`): `inter_mcu_set_suspended` has no
-  caller and only some senders check it.
 - **Comm layer reaches into the UI** (`inter_mcu.cpp`): the link task resets
   `wavex_ui::mixerSolo` directly.
 - **USB host unplug/error handling** (`usb_midi_host.cpp`): a NO_DEVICE

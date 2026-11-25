@@ -550,10 +550,6 @@ esp_err_t inter_mcu_send_sample_stop_req() {
     return cap.send_result;
 }
 
-bool inter_mcu_is_busy() {
-    return GetInterMcuCapture().busy;
-}
-
 // FreeRTOS tick conversion macros are defined in esp32_mocks.h
 
 esp_err_t inter_mcu_send_envelope_req(uint16_t sample_id,

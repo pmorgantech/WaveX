@@ -298,10 +298,6 @@ esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
                                   uint8_t curve,
                                   uint8_t flags);
 
-// Control RX task behavior
-extern "C" void inter_mcu_set_suspended(bool suspended);
-extern "C" bool inter_mcu_is_busy(void);
-
 // Backend heartbeat diagnostics (from Daisy)
 typedef struct {
     uint32_t uptime_ms;

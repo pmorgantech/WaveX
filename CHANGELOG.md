@@ -39,6 +39,10 @@ versioning and release process.
 
 ### Fixed
 
+- Removed the ESP32 inter-MCU suspend gate and `inter_mcu_is_busy`.
+  Nothing set the gate, only some senders checked it, and the busy query
+  always returned false.
+
 - The ESP32 packet router now requires fixed-size UART messages to be exactly
   their struct size. About 30 types used to accept longer payloads and
   silently truncate them. The padded SPI envelope still allows zero padding

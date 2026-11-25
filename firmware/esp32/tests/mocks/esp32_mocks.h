@@ -213,8 +213,6 @@ struct InterMcuCapture {
     int sample_data_calls = 0;
     std::vector<uint8_t> sample_data;
 
-    bool busy = false;  // returned by inter_mcu_is_busy()
-
     // --- WaveXApplication lifecycle mocks ---
     esp_err_t inter_mcu_init_result = ESP_OK;
     esp_err_t inter_mcu_start_result = ESP_OK;
