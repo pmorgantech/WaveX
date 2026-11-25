@@ -40,7 +40,8 @@ class PacketRouter {
                                const uint8_t* payload,
                                size_t payload_len,
                                uint8_t flags,
-                               uint16_t sequence_number);
+                               uint16_t sequence_number,
+                               bool padded);
 
     void route_browse_response(const uint8_t* packet_data, size_t packet_len);
 

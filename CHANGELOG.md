@@ -39,6 +39,11 @@ versioning and release process.
 
 ### Fixed
 
+- The ESP32 packet router now requires fixed-size UART messages to be exactly
+  their struct size. About 30 types used to accept longer payloads and
+  silently truncate them. The padded SPI envelope still allows zero padding
+  after the struct.
+
 - ESP32 link statistics now count frames that fail to parse and payloads the
   packet router rejects as invalid, instead of counting rejected payloads as
   valid traffic. The TX statistics, which nothing updated or read, are

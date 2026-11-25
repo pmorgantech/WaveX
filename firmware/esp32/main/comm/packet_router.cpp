@@ -17,12 +17,33 @@ namespace Comm {
 using namespace WaveX::Protocol;
 
 namespace {
-// Copies a fixed-size wire struct out of a payload region, rejecting
-// null/short payloads (review H3): a CRC-valid frame with an empty payload
-// used to reach memcpy(&msg, nullptr, sizeof) here - undefined behavior -
-// and a truncated one filled the tail of `msg` with stale stack bytes.
+// Copies a fixed-size wire struct out of a payload region. A raw UART payload
+// must be exactly sizeof(T): the Daisy sends every fixed message at its struct
+// size, so any other length is a framing or version mismatch. The padded SPI
+// envelope may only add zero bytes after the struct. Null/short payloads are
+// rejected before memcpy (review H3).
 template <typename T>
-bool CopyMessage(const uint8_t* payload, size_t payload_len, T& out, const char* name) {
+bool CopyMessage(
+    const uint8_t* payload, size_t payload_len, bool padded, T& out, const char* name) {
+    bool ok = payload && (padded ? payload_len >= sizeof(T) : payload_len == sizeof(T));
+    for (size_t i = sizeof(T); ok && i < payload_len; ++i)
+        ok = payload[i] == 0;
+    if (!ok) {
+        ESP_LOGW("packet_router",
+                 "%s payload is %u bytes, expected %u - dropped",
+                 name,
+                 (unsigned)payload_len,
+                 (unsigned)sizeof(T));
+        return false;
+    }
+    memcpy(&out, payload, sizeof(T));
+    return true;
+}
+
+// Copies the fixed header of a variable-length message; the caller checks
+// the length of what follows.
+template <typename T>
+bool CopyHeader(const uint8_t* payload, size_t payload_len, T& out, const char* name) {
     if (!payload || payload_len < sizeof(T)) {
         ESP_LOGW("packet_router",
                  "%s payload too small (%u < %u) - dropped",
@@ -58,7 +79,7 @@ void PacketRouter::route_uart_message(uint8_t msg_type,
              static_cast<int>(payload_len));
 
     const bool accepted =
-        route_by_message_type(msg_type, payload, payload_len, flags, sequence_number);
+        route_by_message_type(msg_type, payload, payload_len, flags, sequence_number, false);
 
     if (m_stats_callback) {
         m_stats_callback(msg_type, accepted);
@@ -90,24 +111,10 @@ void PacketRouter::route_unified_packet(const uint8_t* packet_data, size_t packe
         (int)payload_size,
         (int)packet_len);
 
-    // The fixed-size envelope exposes padding as payload. This new fixed
-    // message admits only zero padding; raw UART payloads stay exact-sized.
-    const size_t exact_size = msg_type == MSG_USB_STORAGE_STATUS  ? sizeof(UsbStorageStatusMessage)
-                              : msg_type == MSG_SEQ_CLOCK_OUT     ? sizeof(SeqClockOutMessage)
-                              : msg_type == MSG_REC_STATUS        ? sizeof(RecordStatusMessage)
-                              : msg_type == MSG_SAMPLE_LOAD_REPLY ? sizeof(SampleLoadReply)
-                                                                  : 0;
-    if (exact_size && payload_size > exact_size) {
-        for (size_t i = exact_size; i < payload_size; ++i)
-            if (payload[i] != 0) {
-                if (m_stats_callback)
-                    m_stats_callback(msg_type, false);
-                return;
-            }
-        payload_size = exact_size;
-    }
+    // The fixed-size envelope exposes padding as payload; CopyMessage admits
+    // only zero bytes after each fixed struct. Raw UART payloads stay exact.
     const bool accepted =
-        route_by_message_type(msg_type, payload, payload_size, flags, sequence_number);
+        route_by_message_type(msg_type, payload, payload_size, flags, sequence_number, true);
 
     if (m_stats_callback) {
         m_stats_callback(msg_type, accepted);
@@ -118,7 +125,8 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
                                          const uint8_t* payload,
                                          size_t payload_len,
                                          uint8_t flags,
-                                         uint16_t sequence_number) {
+                                         uint16_t sequence_number,
+                                         bool padded) {
     if (flags & PKT_FLAG_ACK) {
         ESP_LOGI(
             "packet_router", "Received ACK for msg_type=0x%02X, seq=%u", msg_type, sequence_number);
@@ -138,8 +146,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
     switch (msg_type) {
         case MSG_SEQ_CLOCK_OUT: {
             SeqClockOutMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SEQ_CLOCK_OUT")))
+            if (!(CopyMessage(payload, payload_len, padded, message, "SEQ_CLOCK_OUT")))
                 return false;
             wavex_midi::SendClock(message);
             break;
@@ -147,8 +154,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
 
         case WaveX::Protocol::MSG_SAMPLE_PLAYHEAD: {
             WaveX::Protocol::SamplePlayheadMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SAMPLE_PLAYHEAD") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SAMPLE_PLAYHEAD") &&
                   WaveX::Protocol::IsValidSamplePlayhead(message)))
                 return false;
             inter_mcu_store_sample_playhead(message);
@@ -156,8 +162,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_SCENE_STATUS: {
             WaveX::Protocol::SceneStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SCENE_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SCENE_STATUS") &&
                   WaveX::Protocol::IsValidSceneStatus(message)))
                 return false;
             inter_mcu_store_scene_status(message);
@@ -165,8 +170,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_SEQ_SONG_STATUS: {
             WaveX::Protocol::SeqSongStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SEQ_SONG_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SEQ_SONG_STATUS") &&
                   WaveX::Protocol::IsValidSeqSongStatus(message)))
                 return false;
             inter_mcu_store_seq_song_status(message);
@@ -174,8 +178,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_SEQ_SLOT_STATUS: {
             WaveX::Protocol::SeqSlotStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SEQ_SLOT_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SEQ_SLOT_STATUS") &&
                   WaveX::Protocol::IsValidSeqSlotStatus(message)))
                 return false;
             inter_mcu_store_seq_slot_status(message);
@@ -183,133 +186,118 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_BANK_IMPORT_RESULT: {
             WaveX::Protocol::BankImportResultMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "BANK_IMPORT_RESULT") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "BANK_IMPORT_RESULT") &&
                   WaveX::Protocol::IsValidBankImportResult(message)))
                 return false;
             inter_mcu_store_bank_import_result(message);
         } break;
         case WaveX::Protocol::MSG_POOL_PAGE: {
             WaveX::Protocol::PoolPageMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "POOL_PAGE") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "POOL_PAGE") &&
                   WaveX::Protocol::IsValidPoolPage(message)))
                 return false;
             inter_mcu_store_pool_page(message);
         } break;
         case WaveX::Protocol::MSG_POOL_STATUS: {
             WaveX::Protocol::PoolStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "POOL_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "POOL_STATUS") &&
                   WaveX::Protocol::IsValidPoolStatus(message)))
                 return false;
             inter_mcu_store_pool_status(message);
         } break;
         case WaveX::Protocol::MSG_PRESET_PAGE: {
             WaveX::Protocol::PresetPageMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "PRESET_PAGE") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "PRESET_PAGE") &&
                   WaveX::Protocol::IsValidPresetPage(message)))
                 return false;
             inter_mcu_store_preset_page(message);
         } break;
         case WaveX::Protocol::MSG_PRESET_STATUS: {
             WaveX::Protocol::PresetStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "PRESET_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "PRESET_STATUS") &&
                   WaveX::Protocol::IsValidPresetStatus(message)))
                 return false;
             inter_mcu_store_preset_status(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_PREVIEW_STATUS: {
             WaveX::Protocol::VoicePreviewStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "VOICE_PREVIEW_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "VOICE_PREVIEW_STATUS") &&
                   WaveX::Protocol::IsValidVoicePreviewStatus(message)))
                 return false;
             inter_mcu_store_voice_preview(message);
         } break;
         case WaveX::Protocol::MSG_PRESET_EDIT_SYNC: {
             WaveX::Protocol::PresetEditSyncMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "PRESET_EDIT_SYNC") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "PRESET_EDIT_SYNC") &&
                   WaveX::Protocol::IsValidPresetEditSync(message)))
                 return false;
             inter_mcu_store_preset_edit_sync(message);
         } break;
         case WaveX::Protocol::MSG_BANK_STATUS: {
             WaveX::Protocol::BankStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "BANK_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "BANK_STATUS") &&
                   WaveX::Protocol::IsValidBankStatus(message)))
                 return false;
             inter_mcu_store_bank_status(message);
         } break;
         case WaveX::Protocol::MSG_SAMPLE_SEAM_STATUS: {
             WaveX::Protocol::SampleSeamStatus message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SAMPLE_SEAM_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SAMPLE_SEAM_STATUS") &&
                   WaveX::Protocol::IsValidSampleSeamStatus(message)))
                 return false;
             inter_mcu_store_sample_seam_status(message);
         } break;
         case WaveX::Protocol::MSG_REC_STATUS: {
             WaveX::Protocol::RecordStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "REC_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "REC_STATUS") &&
                   WaveX::Protocol::IsValidRecordStatus(message)))
                 return false;
             inter_mcu_store_record_status(message);
         } break;
         case WaveX::Protocol::MSG_USB_STORAGE_STATUS: {
             WaveX::Protocol::UsbStorageStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "USB_STORAGE_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "USB_STORAGE_STATUS") &&
                   WaveX::Protocol::IsValidUsbStorageStatus(message)))
                 return false;
             inter_mcu_store_usb_storage(message);
         } break;
         case WaveX::Protocol::MSG_SAMPLE_FILE_STATUS: {
             WaveX::Protocol::SampleFileStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SAMPLE_FILE_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SAMPLE_FILE_STATUS") &&
                   WaveX::Protocol::IsValidSampleFileStatus(message)))
                 return false;
             inter_mcu_store_sample_file_status(message);
         } break;
         case WaveX::Protocol::MSG_SAMPLE_PROCESS_STATUS: {
             WaveX::Protocol::SampleProcessStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SAMPLE_PROCESS_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SAMPLE_PROCESS_STATUS") &&
                   WaveX::Protocol::IsValidSampleProcessStatus(message)))
                 return false;
             inter_mcu_store_sample_process_status(message);
         } break;
         case WaveX::Protocol::MSG_PROJECT_STATUS: {
             WaveX::Protocol::ProjectStatusMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "PROJECT_STATUS") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "PROJECT_STATUS") &&
                   WaveX::Protocol::IsValidProjectStatus(message)))
                 return false;
             inter_mcu_store_project_status(message);
         } break;
         case WaveX::Protocol::MSG_CARD_STATE: {
             WaveX::Protocol::CardStateMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "CARD_STATE") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "CARD_STATE") &&
                   WaveX::Protocol::IsValidCardState(message)))
                 return false;
             inter_mcu_store_card_state(message);
         } break;
         case WaveX::Protocol::MSG_SEQ_FILE_STATUS: {
             WaveX::Protocol::SeqFileStatusMessage message;
-            if (!CopyMessage(payload, payload_len, message, "SEQ_FILE_STATUS"))
+            if (!CopyMessage(payload, payload_len, padded, message, "SEQ_FILE_STATUS"))
                 return false;
             inter_mcu_store_seq_file_status(message);
         } break;
         case WaveX::Protocol::MSG_SEQ_NOTES: {
             WaveX::Protocol::SeqNotesMessage message;
-            if (!(CopyMessage(payload, payload_len, message, "SEQ_NOTES") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SEQ_NOTES") &&
                   WaveX::Protocol::IsValidSeqNotes(message)))
                 return false;
             inter_mcu_store_seq_notes(message);
@@ -317,8 +305,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_SEQ_SLOT_PAGE: {
             WaveX::Protocol::SeqSlotPageMessage message;
-            if (!(payload_len == sizeof(message) &&
-                  CopyMessage(payload, payload_len, message, "SEQ_SLOT_PAGE") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SEQ_SLOT_PAGE") &&
                   WaveX::Protocol::IsValidSeqSlotPage(message)))
                 return false;
             inter_mcu_store_seq_slot_page(message);
@@ -326,133 +313,133 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_SEQ_PATTERN_SYNC: {
             WaveX::Protocol::SeqPatternSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "SEQ_PATTERN_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "SEQ_PATTERN_SYNC"))
                 return false;
             inter_mcu_store_seq_page(message);
         } break;
         case WaveX::Protocol::MSG_MIX_METERS: {
             WaveX::Protocol::MixMetersMessage message;
-            if (!CopyMessage(payload, payload_len, message, "MIX_METERS"))
+            if (!CopyMessage(payload, payload_len, padded, message, "MIX_METERS"))
                 return false;
             inter_mcu_store_mix_meters(message);
         } break;
         case WaveX::Protocol::MSG_MIX_STATE: {
             WaveX::Protocol::MixStateMessage message;
-            if (!CopyMessage(payload, payload_len, message, "MIX_STATE"))
+            if (!CopyMessage(payload, payload_len, padded, message, "MIX_STATE"))
                 return false;
             inter_mcu_store_mix_state(message);
         } break;
         case WaveX::Protocol::MSG_TRACK_STATE: {
             WaveX::Protocol::TrackStateMessage message;
-            if (!CopyMessage(payload, payload_len, message, "TRACK_STATE"))
+            if (!CopyMessage(payload, payload_len, padded, message, "TRACK_STATE"))
                 return false;
             inter_mcu_store_track_state(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_OSC_SYNC: {
             WaveX::Protocol::VoiceOscSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_OSC_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_OSC_SYNC"))
                 return false;
             inter_mcu_store_oscillator(message);
         } break;
         case WaveX::Protocol::MSG_ALLOC_SYNC: {
             WaveX::Protocol::AllocationSyncMessage message;
-            if (!(CopyMessage(payload, payload_len, message, "ALLOC_SYNC") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "ALLOC_SYNC") &&
                   WaveX::Protocol::IsValidAllocationSync(message)))
                 return false;
             inter_mcu_store_allocation(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_EDIT_SYNC: {
             WaveX::Protocol::VoiceEditSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_EDIT_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_EDIT_SYNC"))
                 return false;
             inter_mcu_store_voice_edit(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_MOD_SYNC: {
             WaveX::Protocol::VoiceModSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_MOD_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_MOD_SYNC"))
                 return false;
             inter_mcu_store_modulator(message);
         } break;
         case WaveX::Protocol::MSG_SEQ_LOCK_NOTICE: {
             WaveX::Protocol::SeqLockNoticeMessage message;
-            if (!(CopyMessage(payload, payload_len, message, "SEQ_LOCK_NOTICE") &&
+            if (!(CopyMessage(payload, payload_len, padded, message, "SEQ_LOCK_NOTICE") &&
                   WaveX::Protocol::IsValidSeqLockNotice(message)))
                 return false;
             inter_mcu_store_lock_notice(message);
         } break;
         case WaveX::Protocol::MSG_GLOBAL_LFO_SYNC: {
             WaveX::Protocol::GlobalLfoSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "GLOBAL_LFO_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "GLOBAL_LFO_SYNC"))
                 return false;
             inter_mcu_store_global_lfo(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_ARP_SYNC: {
             WaveX::Protocol::VoiceArpSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_ARP_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_ARP_SYNC"))
                 return false;
             inter_mcu_store_voice_arp(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_LFO_SYNC: {
             WaveX::Protocol::VoiceLfoSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_LFO_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_LFO_SYNC"))
                 return false;
             inter_mcu_store_voice_lfo(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_KEY_MAP_SYNC: {
             WaveX::Protocol::VoiceKeyMapSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_KEY_MAP_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_KEY_MAP_SYNC"))
                 return false;
             inter_mcu_store_key_map(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_PAD_SOUND_SYNC: {
             WaveX::Protocol::VoicePadSoundSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_PAD_SOUND_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_PAD_SOUND_SYNC"))
                 return false;
             inter_mcu_store_pad_sound(message);
         } break;
         case WaveX::Protocol::MSG_VOICE_ZONE_SYNC: {
             WaveX::Protocol::VoiceZoneSyncMessage message;
-            if (!CopyMessage(payload, payload_len, message, "VOICE_ZONE_SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, message, "VOICE_ZONE_SYNC"))
                 return false;
             inter_mcu_store_voice_map(message);
         } break;
         case WaveX::Protocol::MSG_SEQ_PLAYHEAD: {
             WaveX::Protocol::SeqPlayheadMessage message;
-            if (!CopyMessage(payload, payload_len, message, "SEQ_PLAYHEAD"))
+            if (!CopyMessage(payload, payload_len, padded, message, "SEQ_PLAYHEAD"))
                 return false;
             inter_mcu_store_seq_playhead(message);
         } break;
         case WaveX::Protocol::MSG_SYNC: {
             WaveX::Protocol::SyncMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "SYNC"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "SYNC"))
                 return false;
             handle_sync(msg);
         } break;
 
         case WaveX::Protocol::MSG_HEARTBEAT: {
             WaveX::Protocol::HeartbeatMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "HEARTBEAT"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "HEARTBEAT"))
                 return false;
             handle_heartbeat(msg);
         } break;
 
         case WaveX::Protocol::MSG_METER_PUSH: {
             WaveX::Protocol::MeterPushMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "METER_PUSH"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "METER_PUSH"))
                 return false;
             handle_meter_push(msg);
         } break;
 
         case WaveX::Protocol::MSG_STATUS_RESPONSE: {
             WaveX::Protocol::SampleMemStatusMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "STATUS_RESPONSE"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "STATUS_RESPONSE"))
                 return false;
             handle_status_response(msg);
         } break;
 
         case WaveX::Protocol::MSG_ENVELOPE_CHUNK: {
             WaveX::Protocol::EnvelopeChunkMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "ENVELOPE_CHUNK"))
+            if (!CopyHeader(payload, payload_len, msg, "ENVELOPE_CHUNK"))
                 return false;
             return handle_envelope_chunk(msg, payload, payload_len);
         }
@@ -477,8 +464,7 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
 
         case WaveX::Protocol::MSG_SAMPLE_LOAD_REPLY: {
             WaveX::Protocol::SampleLoadReply reply;
-            if (!(payload_len == sizeof(reply) &&
-                  CopyMessage(payload, payload_len, reply, "SAMPLE_LOAD_REPLY") &&
+            if (!(CopyMessage(payload, payload_len, padded, reply, "SAMPLE_LOAD_REPLY") &&
                   WaveX::Protocol::IsValidSampleLoadReply(reply)))
                 return false;
             inter_mcu_invoke_sample_load_callback(reply);
@@ -486,35 +472,35 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
         }
         case WaveX::Protocol::MSG_SAMPLE_STATUS: {
             WaveX::Protocol::SampleStatusMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "SAMPLE_STATUS"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "SAMPLE_STATUS"))
                 return false;
             handle_sample_status(msg);
         } break;
 
         case WaveX::Protocol::MSG_VOICE_STATUS: {
             WaveX::Protocol::VoiceStatusMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "VOICE_STATUS"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "VOICE_STATUS"))
                 return false;
             handle_voice_status(msg);
         } break;
 
         case WaveX::Protocol::MSG_STORAGE_STATUS: {
             WaveX::Protocol::StorageStatusMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "STORAGE_STATUS"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "STORAGE_STATUS"))
                 return false;
             handle_storage_status(msg);
         } break;
 
         case WaveX::Protocol::MSG_SAMPLE_META: {
             WaveX::Protocol::SampleMetadata msg;
-            if (!CopyMessage(payload, payload_len, msg, "SAMPLE_META"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "SAMPLE_META"))
                 return false;
             handle_sample_meta(msg);
         } break;
 
         case WaveX::Protocol::MSG_TRACK_BINDING: {
             WaveX::Protocol::TrackBindingMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "TRACK_BINDING"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "TRACK_BINDING"))
                 return false;
             handle_track_binding(msg);
         } break;
@@ -524,28 +510,28 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
 
         case WaveX::Protocol::MSG_DIAG_PUSH: {
             WaveX::Protocol::DiagPushMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "DIAG_PUSH"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "DIAG_PUSH"))
                 return false;
             handle_diag_push(msg);
         } break;
 
         case WaveX::Protocol::MSG_SAMPLE_STOP_RESP: {
             WaveX::Protocol::SampleStopRespMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "SAMPLE_STOP_RESP"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "SAMPLE_STOP_RESP"))
                 return false;
             handle_sample_stop_resp(msg);
         } break;
 
         case WaveX::Protocol::MSG_CV_CAL_RESP: {
             WaveX::Protocol::CvCalMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "CV_CAL_RESP"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "CV_CAL_RESP"))
                 return false;
             handle_cv_cal_resp(msg);
         } break;
 
         case WaveX::Protocol::MSG_ERROR: {
             WaveX::Protocol::ErrorMessage msg;
-            if (!CopyMessage(payload, payload_len, msg, "ERROR"))
+            if (!CopyMessage(payload, payload_len, padded, msg, "ERROR"))
                 return false;
             handle_error(msg);
         } break;
@@ -703,7 +689,7 @@ WEAK_HANDLER void PacketRouter::handle_track_binding(
 // read, since a truncated frame would otherwise hand the cache garbage.
 WEAK_HANDLER bool PacketRouter::handle_sample_meta_page(const uint8_t* payload, size_t length) {
     WaveX::Protocol::SampleMetaPageHeader header;
-    if (!CopyMessage(payload, length, header, "SAMPLE_META_PAGE")) {
+    if (!CopyHeader(payload, length, header, "SAMPLE_META_PAGE")) {
         return false;
     }
     const size_t need = sizeof(header) + header.n * sizeof(WaveX::Protocol::SampleMetadata);

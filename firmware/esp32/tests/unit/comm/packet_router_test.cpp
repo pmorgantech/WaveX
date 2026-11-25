@@ -450,6 +450,22 @@ TEST_F(PacketRouterTest, StatisticsCallbackReportsRejectedPayloads) {
     EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 1);
 }
 
+// Raw UART payloads of fixed messages must be exactly the struct size: a
+// longer one is a framing or version mismatch, not something to truncate.
+TEST_F(PacketRouterTest, OversizedUartPayloadIsRejected) {
+    std::vector<bool> accepted;
+    router_->set_stats_callback([&](uint8_t, bool ok) { accepted.push_back(ok); });
+
+    HeartbeatMessage msg(1000, 5000, 10000);
+    std::vector<uint8_t> bytes(sizeof(msg) + 1, 0);
+    memcpy(bytes.data(), &msg, sizeof(msg));
+    router_->route_uart_message(MSG_HEARTBEAT, bytes.data(), bytes.size(), 0, 1);
+
+    ASSERT_EQ(accepted.size(), 1u);
+    EXPECT_FALSE(accepted[0]);
+    EXPECT_EQ(GetInterMcuCapture().heartbeat_calls, 0);
+}
+
 TEST_F(PacketRouterTest, RouteNullPacket) {
     router_->route_packet(nullptr, 0);
     EXPECT_EQ(TotalDispatches(), 0);
