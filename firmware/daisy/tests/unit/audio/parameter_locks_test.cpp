@@ -10,6 +10,10 @@ using namespace WaveX::AudioEngine;
 using namespace WaveX::Sequencer;
 using namespace WaveX::Protocol;
 
+// The cutoff and pitch locks use the callback's exp2 table, which firmware
+// fills at startup (VoiceManager::Init); some tests here never build one.
+const bool kExpTableReady = (InitModulationExpTable(), true);
+
 TEST(ParameterLocks, MapsControlsAndLeavesBaseAndOtherNotesAlone) {
     VoiceTriggerParams base;
     base.filter_cutoff_hz = 12000;
@@ -26,6 +30,11 @@ TEST(ParameterLocks, MapsControlsAndLeavesBaseAndOtherNotesAlone) {
     EXPECT_FLOAT_EQ(locked.locked_pitch_scale, 4);
     EXPECT_FLOAT_EQ(base.filter_cutoff_hz, 12000);
     EXPECT_FLOAT_EQ(base.pan, .2f);
+    auto top = base;
+    const ParamLock open[] = {{PARAM_FILTER_CUTOFF, 65535}, {PARAM_PITCH, 32768}};
+    ApplyParamLocks(top, open, 2);
+    EXPECT_NEAR(top.filter_cutoff_hz, 20000, 0.5f);
+    EXPECT_NEAR(top.locked_pitch_scale, 1.0f, 1e-4f);
     EXPECT_EQ(base.param_lock_mask, 0);
     auto next = base;
     ApplyParamLocks(next, nullptr, 255);

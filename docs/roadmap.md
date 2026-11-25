@@ -475,19 +475,19 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   UART RX stall flush fires only on a real partial frame under link load,
   that a CRC-driven SD downgrade is now skipped while another card job runs,
   and that the Track-rebind hard stop starts its next attack from silence.
-  Take DWT callback before/after numbers for the `HardStop` envelope resets
-  and the live-note admission change.
+  Take DWT callback before/after numbers for the `HardStop` envelope resets,
+  the live-note admission change, and the amp envelope's move to a double
+  level (one double add and compare per voice per sample).
 
 **Medium**
 
-- **Envelope float stall:** a very long attack/decay/release gives a
-  per-sample rate small enough that `level_ ± rate` rounds back to
-  `level_`, so the stage never ends and the voice is held forever. Clamp
-  the rate to a minimum step, or end the stage on a sample count.
 - **Mixer edits during scene recall:** mixer changes that arrive while a scene
   recall is applying are dropped rather than queued behind it.
 - **Filter at Nyquist:** a cutoff at or above Nyquist bypasses the filter
-  instead of clamping, so a sweep jumps audibly at the top.
+  instead of clamping, so a sweep jumps audibly at the top. The exact bypass
+  is deliberate and pinned by tests (the flat-parameter path relies on it),
+  so this needs a decision: clamp only modulated cutoffs, or crossfade into
+  the bypass.
 - **CC republishes the voice map:** every routed CC rebuilds and republishes
   the sequencer voice map. A CC stream turns that into main-loop churn.
 - **10 ms main-loop stalls:** `StopTracksAndWait` and the UART reset path
@@ -515,14 +515,7 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 **Low**
 
 - **Callback and DSP:**
-  - `std::sort` may be placed in QSPI.
-  - `parameter_locks` calls libm.
-  - Mod gain is unbounded.
   - `cpu_max` is kept since boot rather than over a window.
-  - Looping one-shots.
-  - A release offset can fall before the start.
-  - The resampler can produce a negative phase or a NaN ratio.
-  - A sustain edit steps instead of slewing.
   - A notch in the ladder filter.
   - The LFO timer.
 - **Memory and storage:**
@@ -533,7 +526,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   - The CDC state is in DMA memory.
   - CV calibration blocks.
   - `METADATA_TIMEOUT`.
-- **Dead code:** `ParamSlewEngine`, `StopAll` and a stale one-shot comment.
 - **Diagnostics and replies:**
   - `log_ring` skips its tail.
   - Diag converts float to uint without a clamp.

@@ -6,7 +6,8 @@
 // and a linear envelope is adequate for Phase 1; an exponential/curved
 // shape is future polish, not a functional requirement here.
 //
-// HAL-free: plain float arithmetic, host-testable.
+// HAL-free: plain arithmetic (the level is double; see RatePerSample),
+// host-testable.
 
 #include <cstdint>
 
@@ -17,6 +18,7 @@ class Envelope {
    public:
     void Init(uint32_t sample_rate) {
         sample_rate_ = sample_rate > 0 ? sample_rate : 48000;
+        rate_scale_ = 48000.0 / sample_rate_;
         params_valid_ = false;
     }
 
@@ -27,12 +29,12 @@ class Envelope {
         // Live edits publish the complete voice settings, including unchanged
         // ADSR times. Reuse rates only for identical effective settings.
         if (params_valid_ && attack_s == attack_s_ && decay_s == decay_s_ &&
-            sustain_level == sustain_level_ && release_s == release_s_)
+            sustain_level == static_cast<float>(sustain_level_) && release_s == release_s_)
             return;
         sustain_level_ = sustain_level;
-        attack_rate_ = RatePerSample(attack_s, 1.0f);
-        decay_rate_ = RatePerSample(decay_s, 1.0f - sustain_level_);
-        release_rate_ = RatePerSample(release_s, 1.0f);
+        attack_rate_ = RatePerSample(attack_s, 1.0);
+        decay_rate_ = RatePerSample(decay_s, 1.0 - sustain_level_);
+        release_rate_ = RatePerSample(release_s, 1.0);
         attack_s_ = attack_s;
         decay_s_ = decay_s;
         release_s_ = release_s;
@@ -50,7 +52,7 @@ class Envelope {
     // level the cut-off note had reached (an instant full-level click).
     void Reset() {
         stage_ = Stage::Idle;
-        level_ = 0.0f;
+        level_ = 0.0;
     }
 
     // Starts the release phase. No-op if already idle.
@@ -64,7 +66,7 @@ class Envelope {
     // very short release forced onto it before Release(), so open/closed-hat
     // cutoffs are near-instant but still click-free.
     void SetReleaseTime(float release_s) {
-        release_rate_ = RatePerSample(release_s, 1.0f);
+        release_rate_ = RatePerSample(release_s, 1.0);
         // A reused choked voice must restore its original release even when
         // its next SetParams receives the same settings as the previous note.
         params_valid_ = false;
@@ -77,30 +79,36 @@ class Envelope {
                 return 0.0f;
             case Stage::Attack:
                 level_ += attack_rate_;
-                if (level_ >= 1.0f) {
-                    level_ = 1.0f;
+                if (level_ >= 1.0) {
+                    level_ = 1.0;
                     stage_ = Stage::Decay;
                 }
                 break;
-            case Stage::Decay:
+            case Stage::Decay: {
+                const double before = level_;
                 level_ -= decay_rate_;
                 if (level_ <= sustain_level_) {
-                    level_ = sustain_level_;
+                    // A sustain raised above the falling level is reached
+                    // by the sustain slew, not by snapping up to it.
+                    if (before >= sustain_level_)
+                        level_ = sustain_level_;
                     stage_ = Stage::Sustain;
                 }
                 break;
+            }
             case Stage::Sustain:
-                level_ = sustain_level_;
+                if (level_ != sustain_level_)
+                    level_ = Toward(level_, sustain_level_, kSustainSlewPerSample * rate_scale_);
                 break;
             case Stage::Release:
                 level_ -= release_rate_;
-                if (level_ <= 0.0f) {
-                    level_ = 0.0f;
+                if (level_ <= 0.0) {
+                    level_ = 0.0;
                     stage_ = Stage::Idle;
                 }
                 break;
         }
-        return level_;
+        return static_cast<float>(level_);
     }
 
     // Advances by `n` samples at once and returns the resulting level - the
@@ -114,39 +122,38 @@ class Envelope {
     // envelope for no observable benefit. Process() itself is unchanged and
     // still the right choice for anything that's actually heard.
     float AdvanceBlock(uint32_t n) {
-        float remaining = static_cast<float>(n);
-        while (remaining > 0.0f) {
+        double remaining = static_cast<double>(n);
+        while (remaining > 0.0) {
             switch (stage_) {
                 case Stage::Idle:
                     return 0.0f;
                 case Stage::Sustain:
-                    level_ = sustain_level_;
-                    return level_;
+                    level_ = Toward(
+                        level_, sustain_level_, kSustainSlewPerSample * rate_scale_ * remaining);
+                    return static_cast<float>(level_);
                 case Stage::Attack: {
-                    const float rate = attack_rate_ > 0.0f ? attack_rate_ : 1.0f;
-                    const float to_go = (1.0f - level_) / rate;
+                    const double rate = attack_rate_ > 0.0 ? attack_rate_ : 1.0;
+                    const double to_go = (1.0 - level_) / rate;
                     if (remaining < to_go) {
                         level_ += rate * remaining;
-                        return level_;
+                        return static_cast<float>(level_);
                     }
-                    level_ = 1.0f;
+                    level_ = 1.0;
                     stage_ = Stage::Decay;
                     remaining -= to_go;
                     break;
                 }
                 case Stage::Decay: {
-                    if (decay_rate_ <= 0.0f) {
-                        // Zero span (sustain_level_ == 1.0): Process() would
-                        // fall through to Sustain on its very next call
-                        // without spending a sample.
-                        level_ = sustain_level_;
+                    if (decay_rate_ <= 0.0 || level_ <= sustain_level_) {
+                        // Zero span (sustain 1.0), or a sustain raised above
+                        // the level: the sustain stage takes over at once.
                         stage_ = Stage::Sustain;
                         break;
                     }
-                    const float to_go = (level_ - sustain_level_) / decay_rate_;
+                    const double to_go = (level_ - sustain_level_) / decay_rate_;
                     if (remaining < to_go) {
                         level_ -= decay_rate_ * remaining;
-                        return level_;
+                        return static_cast<float>(level_);
                     }
                     level_ = sustain_level_;
                     stage_ = Stage::Sustain;
@@ -154,41 +161,56 @@ class Envelope {
                     break;
                 }
                 case Stage::Release: {
-                    const float rate = release_rate_ > 0.0f ? release_rate_ : 1.0f;
-                    const float to_go = level_ / rate;
+                    const double rate = release_rate_ > 0.0 ? release_rate_ : 1.0;
+                    const double to_go = level_ / rate;
                     if (remaining < to_go) {
                         level_ -= rate * remaining;
-                        return level_;
+                        return static_cast<float>(level_);
                     }
-                    level_ = 0.0f;
+                    level_ = 0.0;
                     stage_ = Stage::Idle;
                     return 0.0f;
                 }
             }
         }
-        return level_;
+        return static_cast<float>(level_);
     }
 
     bool IsIdle() const { return stage_ == Stage::Idle; }
     bool IsReleasing() const { return stage_ == Stage::Release; }
-    float Level() const { return level_; }
+    float Level() const { return static_cast<float>(level_); }
 
    private:
     enum class Stage : uint8_t { Idle, Attack, Decay, Sustain, Release };
 
-    float RatePerSample(float time_s, float span) const {
+    // Double precision: a float level cannot take a step below half an ulp
+    // (~3e-8 near 1.0), so a long decay or attack (minutes, which the wire
+    // allows) stalled - a 600 s decay to any sustain above 0.14 never left
+    // 1.0. The H750 FPU does double adds in hardware.
+    double RatePerSample(float time_s, double span) const {
         if (time_s <= 0.0f)
             return span;  // instantaneous: reach the target in one Process() call
-        return span / (time_s * static_cast<float>(sample_rate_));
+        return span / (static_cast<double>(time_s) * sample_rate_);
     }
 
+    static double Toward(double level, double target, double step) {
+        if (level < target)
+            return level + step < target ? level + step : target;
+        return level - step > target ? level - step : target;
+    }
+
+    // A live sustain edit on a held note glides over 5 ms of full scale
+    // instead of stepping the level (zipper noise on a sustain sweep).
+    static constexpr double kSustainSlewPerSample = 1.0 / (0.005 * 48000.0);
+
     Stage stage_ = Stage::Idle;
-    float level_ = 0.0f;
+    double level_ = 0.0;
     uint32_t sample_rate_ = 48000;
-    float attack_rate_ = 1.0f;
-    float decay_rate_ = 1.0f;
-    float sustain_level_ = 1.0f;
-    float release_rate_ = 1.0f;
+    double rate_scale_ = 1.0;  // 48 kHz / sample_rate_, for the sustain slew
+    double attack_rate_ = 1.0;
+    double decay_rate_ = 1.0;
+    double sustain_level_ = 1.0;
+    double release_rate_ = 1.0;
     float attack_s_ = 0.0f, decay_s_ = 0.0f, release_s_ = 0.0f;
     bool params_valid_ = false;
 };

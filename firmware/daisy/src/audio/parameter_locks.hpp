@@ -1,11 +1,14 @@
 #pragma once
 
+#include "audio/modulation_exp.hpp"
 #include "audio/voice_manager.hpp"
 #include "sequencer/parameter_locks.hpp"
 #include "sequencer/pattern.hpp"
 
 namespace WaveX {
 namespace AudioEngine {
+inline constexpr float kLog2Of1000 = 9.965784284662087f;
+
 inline void ApplySourcePositionLock(VoiceSampleParams& p, const Sequencer::ParamLock& lock) {
     const uint32_t end =
         p.end_frame && p.end_frame < p.sample_frames ? p.end_frame : p.sample_frames;
@@ -38,7 +41,9 @@ inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* l
         p.param_lock_mask |= VoiceLockBit(lock.param_id);
         switch (lock.param_id) {
             case PARAM_FILTER_CUTOFF:
-                p.filter_cutoff_hz = 20.0f * std::pow(1000.0f, norm);
+                // 20 Hz * 1000^norm, through the callback's exp2 table
+                // rather than libm (this runs on the sequencer drain).
+                p.filter_cutoff_hz = 20.0f * ModulationExp2(norm * kLog2Of1000);
                 break;
             case PARAM_FILTER_RESONANCE:
                 p.filter_resonance = norm;
@@ -59,7 +64,7 @@ inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* l
                 p.pan = norm;
                 break;
             case PARAM_PITCH:
-                p.locked_pitch_scale = std::exp2((norm * 2.0f - 1.0f) * 2.0f);
+                p.locked_pitch_scale = ModulationExp2((norm * 2.0f - 1.0f) * 2.0f);
                 break;
             case PARAM_GAIN:
                 p.gain_mul *= static_cast<float>(lock.value) / 32768.0f;

@@ -194,6 +194,7 @@ struct ModDestinations {
 //     mutes rather than inverting the waveform.
 static constexpr float kModCutoffOctaves = 4.0f;
 static constexpr float kModPitchSemitones = 2.0f;
+static constexpr float kModMaxGainMul = 2.0f;
 
 /// Applies a slot's curve. Sign-preserving, so a bipolar source keeps its
 /// shape either side of zero rather than folding.
@@ -297,10 +298,12 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
     // multiplicative or the same depth means something different at 200 Hz
     // than at 2 kHz.
     out.cutoff_mul = scale(0, cutoff * kModCutoffOctaves);
+    // Silence, never a phase-inverted signal; and at most +6 dB, however
+    // many routes stack onto gain (an unbounded sum clipped the bus).
     out.gain_mul = 1.0f + gain;
-    if (out.gain_mul < 0.0f) {
-        out.gain_mul = 0.0f;  // silence, never a phase-inverted signal
-    }
+    out.gain_mul = out.gain_mul < 0.0f
+                       ? 0.0f
+                       : (out.gain_mul > kModMaxGainMul ? kModMaxGainMul : out.gain_mul);
     out.pitch_mul = scale(1, (pitch * kModPitchSemitones) / 12.0f);
     // Reuse the common pitch range; inactive or cancelling routes retain
     // identity without evaluating another exponential.

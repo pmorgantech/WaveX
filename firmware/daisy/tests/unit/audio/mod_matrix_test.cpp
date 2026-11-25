@@ -117,6 +117,17 @@ TEST_F(ModMatrix, GainFloorsAtSilenceRatherThanInverting) {
     EXPECT_FLOAT_EQ(EvaluateModMatrix(deep, 2, sources).gain_mul, 0.0f);
 }
 
+TEST_F(ModMatrix, StackedGainRoutesAreCappedAtSixDecibels) {
+    ModSlot slots[] = {Slot(SRC_MACRO_1, DEST_GAIN, kFullDepth),
+                       Slot(SRC_MACRO_2, DEST_GAIN, kFullDepth),
+                       Slot(SRC_VELOCITY, DEST_GAIN, kFullDepth)};
+    ModSources sources;
+    sources.macro[0] = 1.0f;
+    sources.macro[1] = 1.0f;
+    sources.velocity = 1.0f;
+    EXPECT_FLOAT_EQ(EvaluateModMatrix(slots, 3, sources).gain_mul, 2.0f);
+}
+
 TEST_F(ModMatrix, PanOffsetIsClampedToTheVoiceRange) {
     ModSlot slots[] = {Slot(SRC_MACRO_1, DEST_PAN, kFullDepth),
                        Slot(SRC_MACRO_2, DEST_PAN, kFullDepth)};

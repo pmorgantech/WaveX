@@ -144,6 +144,40 @@ TEST(EnvelopeTest, SameSettingsRestoreReleaseAfterChokeAndRefreshAfterSampleRate
     EXPECT_NEAR(envelope.AdvanceBlock(48), .995f, 1e-6f);
 }
 
+TEST(EnvelopeTest, VeryLongDecayStillMovesPerSample) {
+    // 600 s decay to 0.5: a per-sample step of ~1.7e-8 is below half a float
+    // ulp at 1.0, which stalled the old float level at full scale forever.
+    WaveX::AudioEngine::Envelope e;
+    e.Init(48000);
+    e.SetParams(0.0f, 600.0f, 0.5f, 0.1f);
+    e.Retrigger();
+    e.Process();  // instant attack -> 1.0, decay begins
+    for (int i = 0; i < 48000; ++i)
+        e.Process();
+    EXPECT_LT(e.Level(), 1.0f);
+    EXPECT_NEAR(e.Level(), 1.0f - 0.5f / 600.0f, 1e-5f);
+}
+
+TEST(EnvelopeTest, SustainEditOnAHeldNoteGlidesInsteadOfStepping) {
+    for (bool block_rate: {false, true}) {
+        WaveX::AudioEngine::Envelope e;
+        e.Init(48000);
+        e.SetParams(0.0f, 0.0f, 0.8f, 0.1f);
+        e.Retrigger();
+        block_rate ? e.AdvanceBlock(8) : ProcessNTimes(e, 8);
+        ASSERT_NEAR(e.Level(), 0.8f, 1e-6f);
+        e.SetParams(0.0f, 0.0f, 0.2f, 0.1f);
+        const float after_one = block_rate ? e.AdvanceBlock(1) : e.Process();
+        EXPECT_GT(after_one, 0.79f) << "one sample must not jump to the new sustain";
+        const float settled = block_rate ? e.AdvanceBlock(480) : ProcessNTimes(e, 480);
+        EXPECT_NEAR(settled, 0.2f, 1e-6f);
+        // Raising the sustain glides up as well.
+        e.SetParams(0.0f, 0.0f, 0.9f, 0.1f);
+        EXPECT_LT(block_rate ? e.AdvanceBlock(1) : e.Process(), 0.21f);
+        EXPECT_NEAR(block_rate ? e.AdvanceBlock(480) : ProcessNTimes(e, 480), 0.9f, 1e-6f);
+    }
+}
+
 TEST(EnvelopeTest, AdvanceBlockMatchesProcessDuringAttack) {
     WaveX::AudioEngine::Envelope reference;
     reference.Init(48000);

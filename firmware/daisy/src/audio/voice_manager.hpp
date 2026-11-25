@@ -749,7 +749,8 @@ class VoiceManager {
     }
 
     // Stale IDs are harmless after stealing, sample retirement or slot reuse.
-    // As with keyboard note-off, a one-shot layer ignores a normal gate release.
+    // An arp gate is a sequenced gate: like EndSequenceLane it releases
+    // one-shot layers too (unlike keyboard note-off, see ReleaseGroup).
     void ReleaseGroupAt(uint64_t id, uint16_t offset) {
         if (id)
             for (auto& v: voices_)
@@ -955,6 +956,9 @@ class VoiceManager {
                 v.sequence_release_offset = std::min(v.sequence_release_offset, offset);
     }
     void EndSequence(uint16_t tracks = 0xffff, uint16_t offset = 0) {
+        // Voice tracks run 0..kAuditionOwner; the shift below must stay
+        // inside an unsigned int for every one of them.
+        static_assert(Allocation::kAuditionOwner < 32, "track bit shift");
         for (auto& v: voices_)
             if (v.state == VoiceState::Playing && v.sequence_lane != 0xff &&
                 (tracks & (1u << v.track)))
@@ -1074,6 +1078,11 @@ class VoiceManager {
             const size_t start_offset =
                 v.start_offset_frames < block_size ? v.start_offset_frames : block_size;
             v.start_offset_frames = 0;
+            // A release due before the note's own first sample would be
+            // skipped by the loop below and slip a whole block; it fires on
+            // the first rendered sample instead.
+            if (v.sequence_release_offset < start_offset)
+                v.sequence_release_offset = static_cast<uint16_t>(start_offset);
             RAW_DSP_BEGIN(pitch_cycles);
 
             // Modulation-matrix destinations, applied once per voice per
@@ -1260,6 +1269,11 @@ class VoiceManager {
             const size_t start_offset =
                 v.start_offset_frames < block_size ? v.start_offset_frames : block_size;
             v.start_offset_frames = 0;
+            // A release due before the note's own first sample would be
+            // skipped by the loop below and slip a whole block; it fires on
+            // the first rendered sample instead.
+            if (v.sequence_release_offset < start_offset)
+                v.sequence_release_offset = static_cast<uint16_t>(start_offset);
 
             // Modulation-matrix destinations, applied once per voice per
             // block (param-locks-and-modulation.md §3) - never per sample.
@@ -1379,11 +1393,10 @@ class VoiceManager {
 
 #endif
 
-    // Hard-stops every voice immediately (no release tail). For sample-
-    // memory invalidation: audio_engine calls this (from the audio
-    // callback, via a flag set by the main loop) before a loaded sample's
-    // backing memory is released/rewritten, so no voice keeps reading
-    // freed SDRAM. Callback-safe: just clears state.
+    // Hard-stops every voice immediately (no release tail) and invalidates
+    // every Track binding. No firmware caller today (sample retirement goes
+    // through the per-Track/per-group stops); kept for tests and teardown.
+    // Callback-safe: just clears state.
     void StopAll() {
         for (auto& v: voices_)
             HardStop(v);

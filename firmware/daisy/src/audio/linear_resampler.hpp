@@ -67,7 +67,7 @@ inline void SplitPosition(float position, int32_t& index, int32_t& fract) {
 // size their destination with this before committing to a pass; it matches
 // exactly what Resample*() will produce for the same arguments.
 inline uint32_t LinearResampleOutputFrames(uint32_t src_frames, float ratio) {
-    if (ratio <= 0.0f || src_frames < 2) {
+    if (!(ratio > 0.0f) || !std::isfinite(ratio) || src_frames < 2) {
         return 0;
     }
     // Upper bound the position walk, mirroring the caller-side allocation.
@@ -191,7 +191,8 @@ inline uint32_t ResampleStreamInterleaved(StreamResamplerState& st,
                                           uint32_t channels,
                                           float ratio) {
     if (src == nullptr || dst == nullptr || channels == 0 || channels > kMaxResamplerChannels ||
-        ratio <= 0.0f || src_frames == 0) {
+        !(ratio > 0.0f) || !std::isfinite(ratio) || src_frames == 0) {
+        // !(ratio > 0) rejects NaN, which "ratio <= 0" let through.
         return 0;
     }
 
@@ -199,6 +200,10 @@ inline uint32_t ResampleStreamInterleaved(StreamResamplerState& st,
     // A chunk with no history has nothing to interpolate its first output
     // against, so it starts at frame 0 like the stateless path.
     float position = st.has_history ? st.phase : 0.0f;
+    // The history covers exactly one frame before this chunk; a phase left
+    // further back (a non-finite or corrupted state) would read src[-2].
+    if (!(position >= -1.0f))
+        position = -1.0f;
     const float limit = static_cast<float>(src_frames) - 1.0f;
 
     uint32_t out = 0;

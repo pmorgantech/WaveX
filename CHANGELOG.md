@@ -86,6 +86,25 @@ versioning and release process.
   its memory. The pool removal is checked first. Unload reports the refusal
   instead of announcing a sample that is still resident as gone.
 
+- Very long envelope stages no longer stall. The amp envelope keeps its
+  level in double precision; a float level could not take the tiny step of a
+  multi-minute decay or attack, so the stage never ended and held its voice.
+  A sustain edit on a held note now glides over 5 ms instead of stepping.
+
+- A one-shot zone with a loop no longer plays forever. One-shots ignore
+  note-off, so the loop is dropped for them.
+
+- A sequenced release that falls before its note's start offset in the same
+  block fires on the note's first sample instead of a block late.
+
+- Stacked gain modulation is capped at +6 dB rather than unbounded, and the
+  cutoff and pitch parameter locks use the callback's exp2 table instead of
+  libm. The stream resampler rejects a NaN or infinite ratio and never reads
+  more than its one history frame back.
+
+- Removed the unused `ParamSlewEngine`; corrected the `StopAll` and arp
+  release comments.
+
 - Open Voice, Preset, Pool and Bank pages now reread when the Daisy reboots
   and the link never drops. The Daisy can restart its Pool generation and Bank
   revision at the same numbers, so before this fix the open page kept pages,

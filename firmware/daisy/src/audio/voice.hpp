@@ -319,8 +319,10 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Voice& ins,
     // always the sample's.
     p.start_frame = zone.start_frame ? zone.start_frame : ref.start_frame;
     p.end_frame = zone.end_frame ? zone.end_frame : ref.end_frame;
-    p.loop = (zone.loop_mode == ZONE_LOOP_FORWARD) ||
-             (zone.loop_mode == ZONE_LOOP_INHERIT && ref.loop_enabled);
+    // A one-shot ignores note-off, so a looping one could never end: it
+    // would hold its voice until stolen. One-shot wins over the loop.
+    p.loop = !p.one_shot && ((zone.loop_mode == ZONE_LOOP_FORWARD) ||
+                             (zone.loop_mode == ZONE_LOOP_INHERIT && ref.loop_enabled));
     p.loop_start = zone.loop_start ? zone.loop_start : ref.loop_start;
     p.loop_end = zone.loop_end ? zone.loop_end : ref.loop_end;
     p.fade_in_ms = ref.fade_in_ms;

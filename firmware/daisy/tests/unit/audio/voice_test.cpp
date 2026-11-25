@@ -231,6 +231,26 @@ TEST(VoiceTest, OneShotFlagFlowsIntoTriggerParams) {
     EXPECT_EQ(out[0].trigger_note, 64);
 }
 
+// A one-shot ignores note-off, so a loop on it could never end and would
+// hold its voice until stolen: one-shot wins over the zone's loop.
+TEST(VoiceTest, OneShotZoneNeverLoops) {
+    Voice ins;
+    Zone z = MakeZone(1, 0, 127, 1, 127);
+    z.flags = ZONE_FLAG_ONE_SHOT;
+    z.loop_mode = ZONE_LOOP_FORWARD;
+    ins.osc.zones[0] = z;
+    FakeSampleBank tracks;
+    VoiceTriggerParams out[kMaxLayerTriggers];
+
+    ASSERT_EQ(ResolveNoteOn(ins, 2, 64, 100, tracks.Resolver(), out, kMaxLayerTriggers), 1);
+    EXPECT_TRUE(out[0].one_shot);
+    EXPECT_FALSE(out[0].loop);
+
+    ins.osc.zones[0].flags = 0;
+    ASSERT_EQ(ResolveNoteOn(ins, 2, 64, 100, tracks.Resolver(), out, kMaxLayerTriggers), 1);
+    EXPECT_TRUE(out[0].loop);
+}
+
 TEST(VoiceTest, KeyboardModeKeepsIncomingNote) {
     Voice ins;
     ins.mode = VoiceMode::Keyboard;
