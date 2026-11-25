@@ -39,6 +39,11 @@ versioning and release process.
 
 ### Fixed
 
+- A Daisy reboot now retires every backend snapshot the ESP32 holds (Track
+  bindings, Voice/Preset/Pool pages, mix, sequencer, record and the rest) and
+  re-asks for the Track bindings, instead of refreshing only sample metadata
+  and serving the previous boot's Voice and Preset ids.
+
 - USB-device MIDI no longer drops input in a burst: the I/O task reads TinyUSB's
   endpoint FIFO itself, so bytes it has not reached yet wait in TinyUSB (which
   NAKs the host) instead of overflowing a 16-chunk ring that silently discarded

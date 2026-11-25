@@ -456,9 +456,10 @@ hardware procedures remain in HV-034; unrelated maintenance stays below.
 Review of `firmware/esp32/main/` and `components/frontend_contracts` (UI out
 of scope). Not urgent individually; remove each entry as its fix lands.
 
-- **Backend caches outlive a Daisy reboot** (`inter_mcu.cpp`): a new boot epoch
-  re-requests only sample metadata; Track bindings and the other snapshots stay
-  valid, so pages show and send the previous boot's Voice/Preset ids.
+- **Open pages keep a previous boot's Voices/Presets** (UI): the backend now
+  drops every snapshot and re-asks for Track bindings on a new boot epoch, but
+  Voice, Preset, Pool and Bank pages hold their own models and watch no
+  revision, so an open page shows the old boot's ids until it is re-entered.
 - **Console wedge after a UI-verb timeout** (`ui_console.cpp`): the abandoned
   slot moves to `Done` and nothing returns it to `Idle`, so every later UI
   verb answers `ERR busy` until reboot.

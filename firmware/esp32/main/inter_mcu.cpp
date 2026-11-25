@@ -19,6 +19,7 @@
 #endif
 
 #include <atomic>
+#include <initializer_list>
 
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
@@ -38,6 +39,7 @@ namespace {
 portMUX_TYPE s_session_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Comm::BackendSessionState s_backend_session;
 }  // namespace
+static void invalidate_backend_snapshots();
 WaveX::Comm::SampleSessionSnapshot inter_mcu_sample_session() {
     taskENTER_CRITICAL(&s_session_lock);
     const auto result = s_backend_session.Read(static_cast<uint32_t>(esp_timer_get_time() / 1000),
@@ -53,6 +55,8 @@ void inter_mcu_observe_backend_session(uint64_t boot) {
     const auto after = s_backend_session.Read(now, WAVEX_LINK_STALE_MS);
     taskEXIT_CRITICAL(&s_session_lock);
     if (after.boot && before.epoch != after.epoch) {
+        invalidate_backend_snapshots();
+        inter_mcu_request_track_binding(0xFF);
         inter_mcu_request_sample_meta(0);
         inter_mcu_request_sample_meta_page(0, WaveX::Protocol::MAX_SAMPLE_META_PAGE);
     }
@@ -2645,4 +2649,54 @@ bool inter_mcu_get_voice_preview(WaveX::Protocol::VoicePreviewStatusMessage* out
         *out = s_preview_status;
     taskEXIT_CRITICAL(&s_preview_lock);
     return valid;
+}
+
+// A Daisy reboot retires every boot-scoped identity the snapshots carry
+// (Voice/Preset ids, Pool slots, request ids), so none of them may be shown or
+// echoed back. Getters answer "not yet received" until the new boot replies.
+static void invalidate_backend_snapshots() {
+    const auto clear = [](portMUX_TYPE& lock, std::initializer_list<bool*> flags) {
+        taskENTER_CRITICAL(&lock);
+        for (bool* flag: flags)
+            *flag = false;
+        taskEXIT_CRITICAL(&lock);
+    };
+    clear(s_diag_lock, {&s_diag_valid});
+    clear(s_seq_snapshot_lock, {&s_seq_page_valid, &s_seq_playhead_valid});
+    clear(s_voice_map_lock, {&s_voice_map_valid});
+    clear(s_seq_file_lock, {&s_seq_file_valid});
+    clear(s_card_lock, {&s_card_valid});
+    clear(s_oscillator_lock, {&s_oscillator_valid});
+    clear(s_allocation_lock, {&s_allocation_valid});
+    clear(s_voice_edit_lock, {&s_voice_edit_valid});
+    clear(s_modulator_lock, {&s_modulator_valid});
+    clear(s_global_lfo_lock, {&s_global_lfo_valid});
+    clear(s_voice_arp_lock, {&s_voice_arp_valid});
+    clear(s_voice_lfo_lock, {&s_voice_lfo_valid});
+    clear(s_key_map_lock, {&s_key_map_valid});
+    clear(s_pad_sound_lock, {&s_pad_sound_valid});
+    clear(s_mix_meters_lock, {&s_mix_meters_valid});
+    clear(s_mix_state_lock, {&s_mix_state_valid});
+    clear(s_track_state_lock, {&s_track_state_valid});
+    clear(s_sample_seam_lock, {&s_sample_seam_valid});
+    clear(s_sample_process_lock, {&s_sample_process_valid});
+    clear(s_sample_file_lock, {&s_sample_file_valid});
+    clear(s_project_lock, {&s_project_valid});
+    clear(s_seq_slot_lock, {&s_seq_slot_valid});
+    clear(s_notes_page_lock, {&s_notes_page_valid});
+    clear(s_scoped_page_lock, {&s_scoped_page_valid});
+    clear(s_scene_lock, {&s_scene_valid});
+    clear(s_seq_song_lock, {&s_seq_song_valid});
+    clear(s_playhead_lock, {&s_playhead_valid});
+    clear(s_voice_pool_lock, {&s_voice_pool_page_valid, &s_voice_pool_status_valid});
+    clear(s_preset_lock, {&s_preset_page_valid, &s_preset_status_valid, &s_preset_edit_valid});
+    clear(s_bank_lock, {&s_bank_valid, &s_bank_import_valid});
+    clear(s_record_lock, {&s_record_valid});
+    clear(s_usb_storage_lock, {&s_usb_storage_valid});
+    clear(s_preview_lock, {&s_preview_valid});
+    taskENTER_CRITICAL(&s_track_binding_lock);
+    for (auto& valid: s_track_binding_valid)
+        valid = false;
+    taskEXIT_CRITICAL(&s_track_binding_lock);
+    invalidate_sample_caches();
 }
