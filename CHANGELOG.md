@@ -39,6 +39,10 @@ versioning and release process.
 
 ### Fixed
 
+- The ESP32 comm task no longer calls into the UI's Mixer solo model when a
+  Project load completes. It bumps a project-load revision, and the UI task
+  clears the solo when it sees that revision change.
+
 - Removed the ESP32 inter-MCU suspend gate and `inter_mcu_is_busy`.
   Nothing set the gate, only some senders checked it, and the busy query
   always returned false.

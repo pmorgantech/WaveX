@@ -447,6 +447,9 @@ esp_err_t inter_mcu_send_sample_file_op(const WaveX::Protocol::SampleFileOpMessa
 void inter_mcu_store_sample_file_status(const WaveX::Protocol::SampleFileStatusMessage&);
 bool inter_mcu_get_sample_file_status(WaveX::Protocol::SampleFileStatusMessage*);
 bool inter_mcu_get_project_status(WaveX::Protocol::ProjectStatusMessage*);
+// Moves each time a Project load or New completes on the backend. The UI task
+// polls it to drop UI-only state that belonged to the previous Project.
+uint32_t inter_mcu_project_load_revision();
 
 esp_err_t inter_mcu_send_scene_op(const WaveX::Protocol::SceneOpMessage& request);
 void inter_mcu_store_scene_status(const WaveX::Protocol::SceneStatusMessage& status);

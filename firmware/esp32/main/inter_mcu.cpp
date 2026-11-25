@@ -11,7 +11,6 @@
 #include "comm/statistics.h"
 #include "comm/task_mutex.h"
 #include "midi_settings_store.h"
-#include "ui/mixer_solo.h"
 #if WAVEX_SPI_LINK_ENABLED
 #include "links/esp_spi_link.h"
 #else
@@ -1918,6 +1917,7 @@ portMUX_TYPE s_project_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::ProjectStatusMessage s_project_status;
 bool s_project_valid = false;
 uint32_t s_project_reset_completion = 0;
+std::atomic<uint32_t> s_project_load_revision{0};
 }  // namespace
 esp_err_t inter_mcu_send_project_op(const WaveX::Protocol::ProjectOpMessage& request) {
     if (!WaveX::Protocol::IsValidProjectOp(request))
@@ -2019,7 +2019,6 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
         (status.completed_op == PROJECT_LOAD || status.completed_op == PROJECT_NEW)) {
         s_project_reset_completion = status.completed_request_id;
         reset_samples = true;
-        wavex_ui::mixerSolo.RequestReset();  // atomic intent; UI consumes it, no LVGL on comm task
     } else if (status.completed_request_id &&
                status.completed_request_id != s_project_reset_completion &&
                status.error == PROJECT_OK && status.completed_op == PROJECT_CLEAR_SOUNDS) {
@@ -2032,6 +2031,7 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
     if (sounds_cleared)
         s_pool_revision.fetch_add(1, std::memory_order_relaxed);
     if (reset_samples) {
+        s_project_load_revision.fetch_add(1, std::memory_order_release);
         // A retained PCM id can now have different Project-owned markers.
         // Invalidate display caches after commit; each view requests fresh data.
         // Locks stay unnested, matching the normal metadata cache paths.
@@ -2048,6 +2048,10 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
         s_cache_revision.fetch_add(1, std::memory_order_relaxed);
     }
 }
+uint32_t inter_mcu_project_load_revision() {
+    return s_project_load_revision.load(std::memory_order_acquire);
+}
+
 bool inter_mcu_get_project_status(WaveX::Protocol::ProjectStatusMessage* out) {
     if (!out)
         return false;

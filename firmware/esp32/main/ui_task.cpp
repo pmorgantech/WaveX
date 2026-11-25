@@ -25,6 +25,7 @@
 #include "inter_mcu.h"
 #include "links/esp_spi_link.h"
 #include "pcnt_task.h"
+#include "ui/mixer_solo.h"
 #include "ui/ui_api.h"
 #include "ui/ui_busy_overlay.h"
 #include "ui/ui_console.h"
@@ -241,6 +242,7 @@ void UITask::run() {
         // Apply what the comm callbacks staged. Those run on the UART task and
         // may only raise flags; this is where the widgets actually change.
         LV_LOCK();
+        wavex_ui::mixerSolo.SyncProjectLoad(inter_mcu_project_load_revision());
         wavex_ui::BusyOverlay::service();
         wavex_ui::UINavigator::instance().serviceNotices();
         wavex_ui::UISampleBrowser::processDeferredUpdates();

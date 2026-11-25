@@ -366,17 +366,17 @@ TEST_F(ProjectFilesPageTest, NameSheetOpensOnFieldTapAndClosesOnCancel) {
     EXPECT_EQ(FindType(page->root(), &lv_keyboard_class), nullptr);
     EXPECT_TRUE(page->getSoftkeys()[0].label.empty());  // no Back softkey (decision 18)
 }
-TEST(MixerSoloReset, CompletionIntentIsConsumedOnUiAccessBeforeAnotherSelection) {
+TEST(MixerSoloReset, ProjectLoadRevisionClearsTheSelectionOnce) {
     wavex_ui::MixerSolo model;
     model.Select(15);
-    model.RequestReset();
+    model.SyncProjectLoad(0);  // unchanged revision keeps the solo
+    EXPECT_EQ(model.Mask(), 0x8000);
+    model.SyncProjectLoad(1);
     EXPECT_EQ(model.Mask(), 0);
     EXPECT_FALSE(model.Active());
     model.Select(3);
+    model.SyncProjectLoad(1);  // already seen: a later selection survives
     EXPECT_EQ(model.Mask(), 8);
-    model.RequestReset();
-    model.Select(5);
-    EXPECT_EQ(model.Mask(), 32);
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
