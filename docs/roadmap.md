@@ -485,7 +485,10 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   the bypass.
 - **CC republishes the voice map:** every routed CC rebuilds and republishes
   the sequencer voice map. A CC stream turns that into main-loop churn.
-- **10 ms main-loop stall:** `StopTracksAndWait` blocks the main loop.
+- **Main-loop stall:** `StopTracksAndWait` blocks the main loop until the
+  callback acknowledges: at least 1 ms (the `Delay(1)` poll), 10 ms when the
+  callback is stalled. A timed-out stop is now withdrawn; the synchronous
+  callers still want the request-then-poll pattern `PumpVoiceLoad` uses.
 - **Storage arbitration:** every caller of the card checks its own list of
   busy predicates (`StorageJobBusy`, `CardService::Busy`,
   `UsbStorageBusy`, …). Replace the lists with one arbiter that hands out a
@@ -493,8 +496,14 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 - **Save durability:** the `.wxp.old` rotation, the `sounds.wxb` write
   order, the recording sidecar order and the temp-file sweep can each leave a
   half-written state after a power cut.
-- **Retired PCM GC:** collection runs only when idle, so it can starve under
-  steady use, and its removal notices to the frontend can be dropped.
+- **Retired PCM GC (needs a decision):** collection runs only when nothing
+  sounds and the transport is stopped, so a long session of sample-editor
+  Apply/Undo during playback fills SDRAM. Collecting during playback means
+  freeing PCM without a full stop, so the callback would have to confirm that
+  no voice still reads it: a probe published from the main loop, latched at
+  the start of a block and answered at its end, after every queued trigger
+  has started. It needs every callback holder of pool PCM enumerated (voices,
+  queued triggers, the resident audition) and a DWT check.
 - **SFZ import:**
   - `group=` is treated as a choke group.
   - `trigger`, round-robin and keyswitch opcodes are ignored.

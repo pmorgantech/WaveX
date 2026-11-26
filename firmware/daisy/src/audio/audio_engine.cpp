@@ -3428,6 +3428,30 @@ void OnSampleProcessOp(const SampleProcessOpMessage& request) {
         CancelEnvelopeJob();
     }
 }
+// "Removed" notices for collected PCM. The UART TX queue holds only a few
+// frames, so a notice that does not fit is kept and retried, never dropped.
+class RemovedSampleNotices {
+   public:
+    bool Full() const { return count_ == kCapacity; }
+    void Push(const SampleMetadata& removed) {
+        if (!Full())
+            pending_[(head_ + count_++) % kCapacity] = removed;
+    }
+    void Flush() {
+        while (count_ &&
+               Comm::LinkSend(MSG_SAMPLE_META, &pending_[head_], sizeof(SampleMetadata)) >= 0) {
+            head_ = (head_ + 1) % kCapacity;
+            --count_;
+        }
+    }
+
+   private:
+    static constexpr uint8_t kCapacity = 8;
+    SampleMetadata pending_[kCapacity];
+    uint8_t head_ = 0, count_ = 0;
+};
+static RemovedSampleNotices s_removed_sample_notices;
+
 void PumpSampleProcess() {
     auto& session = s_sample_process.Get();
     session.Pump();
@@ -3441,29 +3465,34 @@ void PumpSampleProcess() {
         session.ReplySent();
     // Retire discarded edit versions only at an existing complete stop fence.
     // No forced note cut: wait until keys/arp/transport/voices are all idle.
+    s_removed_sample_notices.Flush();
     static uint32_t next_collect = 0;
     const auto now = System::GetNow();
     if (!s_pool || StorageJobBusy() || static_cast<int32_t>(now - next_collect) < 0)
         return;
     next_collect = now + 250;
+    auto& notices = s_removed_sample_notices;
     bool retired = false;
     s_pool->ForEach([&](SamplePool::Record& r) { retired = retired || r.retired; });
-    if (!retired || !UsbPlaybackIdle())
+    if (!retired || notices.Full() || !UsbPlaybackIdle())
         return;
     ClearSequencerVoiceMap();
     if (StopTracksAndWait(0xffff)) {
         s_pool->ForEach([&](SamplePool::Record& r) {
-            if (!r.retired)
+            // A record whose notice has no room stays retired for a later pass,
+            // so the frontend never keeps a sample the Daisy has freed.
+            if (!r.retired || notices.Full())
                 return;
             r.retired = false;
             if (s_pool->Releasable(r.sample_id)) {
                 SampleMetadata removed = r.payload.meta;
                 removed.flags = 0;
                 removed.backend_session = Comm::BackendSession();
-                Comm::LinkSend(MSG_SAMPLE_META, &removed, sizeof(removed));
-                remove_loaded_sample(r.sample_id);
+                if (remove_loaded_sample(r.sample_id))
+                    notices.Push(removed);
             }
         });
+        notices.Flush();
     }
     PublishSequencerVoiceMap();
 }

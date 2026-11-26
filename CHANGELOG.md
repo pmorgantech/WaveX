@@ -149,6 +149,10 @@ versioning and release process.
   out no longer cuts those Tracks' notes later, after it has already
   reported failure and left everything unchanged.
 
+- Every sample freed by the retired-PCM collector now reaches the frontend
+  as removed. Past a few at once the notices overflowed the link queue and
+  the frontend kept listing samples that no longer existed.
+
 - A down inter-MCU link no longer floods the ESP32 log. Failed link sends
   are logged at most once a second with the number not logged since, and
   MIDI input no longer logs each dropped note or controller. Dropped MIDI
