@@ -11,6 +11,18 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Fixed
+
+- Sample select and unload, the retired-PCM collector, card format and USB
+  storage no longer block the Daisy main loop while the audio callback stops
+  their Tracks. Before, each one polled the callback for at least 1 ms, and up
+  to 10 ms when the callback was stalled. Now each revokes the Tracks, asks the
+  new `TrackStopGate` for the stop, and retries on a later pass. A stop the
+  callback has not answered within 10 ms is withdrawn and refused, so it cannot
+  cut a Track later. A deferred unload still reports the remaining resident set
+  once it completes, and a deferred USB operation is answered once it is
+  admitted.
+
 ### Added
 
 - The console `PANEL` verb reports the panel worker's load: `load` is the

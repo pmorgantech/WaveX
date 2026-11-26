@@ -3,6 +3,7 @@
 #include "config/logging_config.h"
 
 #include "../config.hpp"
+#include "stop_state.hpp"
 #include <cstdint>
 #if WAVEX_AUDIO_ENGINE_ENABLED
 
@@ -137,7 +138,9 @@ void RequestSampleMetaPage(uint16_t first, uint8_t count);
 void PumpTrackBinding();
 
 // Frees a loaded sample's RAM, stopping any voice sounding from it first.
-// Returns false if the id is 0 or is not loaded.
+// True when freed now; false when refused (id 0, not loaded, in use) or still
+// waiting for the callback's stop, which completes from the main loop later.
+// Either way a completed unload reports the resident set to the frontend.
 bool UnloadSample(uint16_t sample_id);
 
 // Re-sends the per-sample record. sample_id 0 means every loaded sample.
@@ -263,7 +266,11 @@ void OnSceneOp(const WaveX::Protocol::SceneOpMessage& request);
 void OnPatternSlotOp(const WaveX::Protocol::SeqSlotOpMessage& request);
 void OnProjectOp(const WaveX::Protocol::ProjectOpMessage& request);
 void PumpProjectSession();
-bool PrepareCardFormat();
+// Card format's audio boundary: stops every Track without blocking. Pending
+// asks again on a later pass; Abandon restores the voice maps when the format
+// will not run after all, Finish once it has.
+StopState PrepareCardFormat();
+void AbandonCardFormat();
 void FinishCardFormat();
 
 // Sequencer / transport / MIDI-clock hooks (Phase 2). These forward to the

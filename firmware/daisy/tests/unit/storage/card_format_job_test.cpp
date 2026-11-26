@@ -49,3 +49,16 @@ TEST(CardFormatJob, CardChangeAfterConfirmationCancelsPendingFormat) {
     EXPECT_FALSE(job.TakeRun(1000, 8));
     EXPECT_EQ(job.State().error, CARD_BAD_CONFIRMATION);
 }
+TEST(CardFormatJob, ARunWaitingForItsAudioStopIsTakenAgain) {
+    CardFormatJob job;
+    job.Handle({1, 0, CARD_PREPARE_FORMAT, {}}, 0, 7, true, false, true);
+    job.Handle({2, 1, CARD_CONFIRM_FORMAT, {}}, 1, 7, true, false, true);
+    job.Sent();
+    ASSERT_TRUE(job.TakeRun(1000, 7));
+    job.Retry();  // the callback stop is still pending
+    EXPECT_TRUE(job.Busy());
+    EXPECT_TRUE(job.TakeRun(1001, 7));
+    job.Retry();
+    EXPECT_FALSE(job.TakeRun(1002, 8));  // a card change while waiting still cancels it
+    EXPECT_EQ(job.State().error, CARD_BAD_CONFIRMATION);
+}

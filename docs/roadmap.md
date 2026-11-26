@@ -485,10 +485,11 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   the bypass.
 - **CC republishes the voice map:** every routed CC rebuilds and republishes
   the sequencer voice map. A CC stream turns that into main-loop churn.
-- **Main-loop stall:** `StopTracksAndWait` blocks the main loop until the
-  callback acknowledges: at least 1 ms (the `Delay(1)` poll), 10 ms when the
-  callback is stalled. A timed-out stop is now withdrawn; the synchronous
-  callers still want the request-then-poll pattern `PumpVoiceLoad` uses.
+- **Main-loop stall:** the Pool, Preset, Bank and Project sessions still stop
+  their Tracks through `StopTracksAndWait`, which blocks the main loop for at
+  least 1 ms and up to 10 ms when the callback is stalled. Sample select and
+  unload, the retired-PCM collector, card format and USB storage already use
+  the non-blocking `TrackStopGate`; the sessions need the same retry.
 - **Storage arbitration:** every caller of the card checks its own list of
   busy predicates (`StorageJobBusy`, `CardService::Busy`,
   `UsbStorageBusy`, …). Replace the lists with one arbiter that hands out a

@@ -75,6 +75,8 @@ class CardFormatJob {
         ran_ = true;
         return true;
     }
+    // The run could not start yet (its audio stop is pending): take it again.
+    void Retry() { ran_ = false; }
     void Complete(uint8_t error, bool mounted) {
         state_.state = error ? Protocol::CARD_FAILED : Protocol::CARD_DONE;
         state_.error = error;

@@ -31,15 +31,25 @@ void Pump() {
         Comm::LinkSend(Protocol::MSG_CARD_STATE, &job.State(), sizeof(job.State())) >= 0)
         job.Sent();
 #if WAVEX_DAISY_SD_CARD_ENABLED && WAVEX_DAISY_SD_CARD_BACKEND == 1
-    if (!job.TakeRun(daisy::System::GetNow(), SdSdio::MediaGeneration()))
+    if (!job.TakeRun(daisy::System::GetNow(), SdSdio::MediaGeneration())) {
+        if (!job.Busy())
+            AudioEngine::AbandonCardFormat();  // a media change ended it mid-stop
         return;
+    }
     if (AudioEngine::StorageJobBusy()) {
+        AudioEngine::AbandonCardFormat();
         job.Complete(Protocol::CARD_BUSY, SdSdio::IsMounted());
         return;
     }
-    if (!AudioEngine::PrepareCardFormat()) {
-        job.Complete(Protocol::CARD_AUDIO_BUSY, SdSdio::IsMounted());
-        return;
+    switch (AudioEngine::PrepareCardFormat()) {
+        case AudioEngine::StopState::Pending:
+            job.Retry();  // the callback answers within a block
+            return;
+        case AudioEngine::StopState::Refused:
+            job.Complete(Protocol::CARD_AUDIO_BUSY, SdSdio::IsMounted());
+            return;
+        case AudioEngine::StopState::Stopped:
+            break;
     }
     Comm::NotifyStorageLost();
     const bool formatted = SdSdio::FormatCard();

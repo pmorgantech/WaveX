@@ -73,6 +73,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/usb_host_storage.hpp"
 #include "storage/usb_storage_job.hpp"
 #include "track_live_updates.hpp"
+#include "track_stop_gate.hpp"
 #include "voice.hpp"
 #include "voice_manager.hpp"
 #include "voice_preview.hpp"
@@ -405,19 +406,21 @@ static void RecordArp(
 // cooperative Voice loader await their own generation before releasing
 // sample storage; elapsed time alone never grants ownership of that memory.
 static CallbackStopFence s_voice_stop_fence;
+// Main-loop callers stop Tracks through this gate without blocking: they
+// revoke the Tracks' voice maps, ask, and retry on a later pass while Pending.
+static TrackStopGate s_track_stop_gate;
 
-static bool StopTracksAndWait(uint16_t tracks) {
+static StopState StopTracks(uint16_t tracks) {
     s_midi_modulation.Reset(tracks);
-    const uint32_t generation = s_voice_stop_fence.RequestStop(tracks);
-    const uint32_t started = System::GetNow();
-    while (!s_voice_stop_fence.Complete(generation)) {
-        if (System::GetNow() - started >= 10u) {
-            // The caller keeps its state; the Tracks must not stop later either.
-            return s_voice_stop_fence.Withdraw(generation);
-        }
+    return s_track_stop_gate.Request(tracks, System::GetNow());
+}
+
+// The storage sessions still complete synchronously, so they wait here.
+static bool StopTracksAndWait(uint16_t tracks) {
+    StopState state;
+    while ((state = StopTracks(tracks)) == StopState::Pending)
         System::Delay(1);
-    }
-    return true;
+    return state == StopState::Stopped;
 }
 
 // Audio-callback side: apply every pending note event, then honor a
@@ -983,9 +986,18 @@ static SampleRef ResolveLoadedSample(const void*, uint16_t sample_id) {
 static void PublishSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
     if (!s_seq_voices || !tracks)  // no Track affected (an unassigned Voice): publish nothing
         return;
+    s_track_stop_gate.Reopened(tracks);  // they can play again: no stop credit survives
     SfzLoader::PrepareSequencerVoices(s_seq_voices->pending, tracks);
     s_seq_voices->mailbox.ProducerValue().CopyLiveFrom(s_seq_voices->pending);
     s_seq_voices->mailbox.PublishPrepared();
+}
+
+// Undo a revocation whose stop was refused or abandoned. A USB storage lease
+// keeps every map revoked until ReleaseUsbStorage republishes them all, so
+// nothing may reopen a Track under it.
+static void RestoreVoiceMaps(uint16_t tracks = 0xFFFFu) {
+    if (!s_usb_storage_lease)
+        PublishSequencerVoiceMap(tracks);
 }
 
 static void ClearSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
@@ -1093,6 +1105,11 @@ static bool remove_loaded_sample(uint16_t sample_id) {
     return true;
 }
 
+// Selections waiting for their Track's callback stop: the latest per Track,
+// retried by PumpDeferredStops. Main loop only.
+static uint16_t s_select_pending = 0;
+static uint16_t s_select_sample[kNumTracks];
+
 void SelectSample(uint16_t sample_id, uint8_t slot) {
     if (!s_pool) {
         WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: Sample Pool unavailable");
@@ -1102,26 +1119,43 @@ void SelectSample(uint16_t sample_id, uint8_t slot) {
         WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u out of range, ignored", (unsigned)slot);
         return;
     }
+    const auto bit = static_cast<uint16_t>(1u << slot);
+    // A selection already waiting revoked this Track's map: a refusal now
+    // must restore it.
+    const bool waiting = s_select_pending & bit;
+    s_select_pending &= static_cast<uint16_t>(~bit);
+    const auto refuse = [&] {
+        if (waiting)
+            RestoreVoiceMaps(bit);
+    };
     if (SfzLoader::Busy()) {
+        refuse();
         PushTrackBinding(slot);
         WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: Voice loader busy");
         return;
     }
     if (sample_id != 0) {
         if (!find_loaded_sample(sample_id)) {
+            refuse();
             WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u id=%u is not resident, ignored",
                                (unsigned)slot,
                                (unsigned)sample_id);
             return;
         }
     }
-    // A rebind may free samples held only by this Track's old Voice.
-    // Preserve both the binding and the samples if the callback cannot confirm
-    // its stop within the bounded main-loop wait.
+    // A rebind may free samples held only by this Track's old Voice. Wait for
+    // the callback's stop on a later pass; keep both the binding and the
+    // samples if it never comes.
     if (SfzLoader::TrackLoaded(slot)) {
-        ClearSequencerVoiceMap(static_cast<uint16_t>(1u << slot));
-        if (!StopTracksAndWait(static_cast<uint16_t>(1u << slot))) {
-            PublishSequencerVoiceMap();
+        ClearSequencerVoiceMap(bit);
+        const StopState stop = StopTracks(bit);
+        if (stop == StopState::Pending) {
+            s_select_pending |= bit;
+            s_select_sample[slot] = sample_id;
+            return;
+        }
+        if (stop == StopState::Refused) {
+            RestoreVoiceMaps(bit);
             PushTrackBinding(slot);
             WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u callback stop timed out", (unsigned)slot);
             return;
@@ -1365,22 +1399,60 @@ void PumpTrackBinding() {
     }
 }
 
-bool UnloadSample(uint16_t sample_id) {
+// Unloads waiting for the callback's stop of every Track, retried by
+// PumpDeferredStops. Main loop only.
+static uint16_t s_unload_pending[8];
+static uint8_t s_unload_pending_count = 0;
+static bool UnloadPending(uint16_t sample_id) {
+    for (uint8_t i = 0; i < s_unload_pending_count; ++i)
+        if (s_unload_pending[i] == sample_id)
+            return true;
+    return false;
+}
+
+// Tell the frontend what is left, so its list cannot drift from RAM.
+//
+// The metadata push alone cannot do that. MSG_SAMPLE_META only ever describes
+// a sample that exists, so pushing the remainder is silent about what was
+// removed - and unloading the last sample pushes nothing at all. The
+// frontend's meta cache is add/update-only and would keep the freed entry
+// forever, which is exactly why Unload appeared to do nothing while the
+// backend really had freed the memory.
+//
+// The status message is what carries a count and the full resident set, so it
+// is the one that can express a deletion. Send it unsolicited rather than
+// waiting for the frontend's next poll, so the row disappears when the user
+// presses the key instead of up to a second later.
+static void ReportUnloaded() {
+    PushAllSampleMeta(0);
+    SampleMemStatusMessage status{};
+    GetSampleMemStatus(status);
+    Comm::LinkSend(MSG_STATUS_RESPONSE, &status, sizeof(status));
+}
+
+// `waiting`: an earlier attempt revoked every voice map and is retrying, so
+// any refusal restores them.
+static StopState UnloadSampleNow(uint16_t sample_id, bool waiting) {
+    const auto refuse = [waiting] {
+        if (waiting)
+            RestoreVoiceMaps();
+        return StopState::Refused;
+    };
     if (s_recording.Get().Owns(sample_id) ||
         (s_pool && s_pool->Find(sample_id) &&
          (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->voice_owners.Any())))
-        return false;
+        return refuse();
     if (SfzLoader::Busy()) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Voice loader busy");
-        return false;
+        return refuse();
     }
     if (sample_id == 0) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=0 rejected (not a wildcard)");
-        return false;
+        return refuse();
     }
     if (!find_loaded_sample(sample_id)) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u not loaded", (unsigned)sample_id);
-        return false;
+        return refuse();
     }
     // A `rom:` audition streams straight from this record's PCM; freeing it
     // would leave the refill reading a released extent.
@@ -1389,17 +1461,20 @@ bool UnloadSample(uint16_t sample_id) {
         const SamplePool::Record* record = s_pool ? s_pool->Find(sample_id) : nullptr;
         if (record && s_sample_mem_mgr.ptr(record->payload.handle, &pcm) && pcm == s_wav.mem.pcm) {
             WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u is being auditioned", (unsigned)sample_id);
-            return false;
+            return refuse();
         }
     }
 
     // Clear callback-owned trigger pointers, then wait for a stop of every
     // Track. A stopped/missing callback never authorizes freeing its samples.
     ClearSequencerVoiceMap();
-    if (!StopTracksAndWait(0xFFFFu)) {
-        PublishSequencerVoiceMap();
+    const StopState stop = StopTracks(0xFFFFu);
+    if (stop == StopState::Pending)
+        return stop;
+    if (stop == StopState::Refused) {
+        RestoreVoiceMaps();
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u callback stop timed out", (unsigned)sample_id);
-        return false;
+        return stop;
     }
 
     // A zone bound to what we are about to free must not keep resolving to
@@ -1414,7 +1489,7 @@ bool UnloadSample(uint16_t sample_id) {
     if (!gone || !remove_loaded_sample(sample_id)) {
         PublishSequencerVoiceMap();
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u still leased or Voice-owned", (unsigned)sample_id);
-        return false;
+        return StopState::Refused;
     }
     bye.flags = 0;
     bye.backend_session = Comm::BackendSession();
@@ -1427,7 +1502,42 @@ bool UnloadSample(uint16_t sample_id) {
     WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u freed (%u still loaded)",
                        (unsigned)sample_id,
                        (unsigned)loaded_sample_count());
-    return true;
+    ReportUnloaded();
+    return StopState::Stopped;
+}
+
+bool UnloadSample(uint16_t sample_id) {
+    if (UnloadPending(sample_id))
+        return false;  // already waiting for its stop
+    if (s_unload_pending_count == sizeof(s_unload_pending) / sizeof(s_unload_pending[0])) {
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u refused, too many waiting", (unsigned)sample_id);
+        return false;
+    }
+    const StopState state = UnloadSampleNow(sample_id, s_unload_pending_count != 0);
+    if (state == StopState::Pending)
+        s_unload_pending[s_unload_pending_count++] = sample_id;
+    return state == StopState::Stopped;
+}
+
+// Main loop. Selections and unloads whose callback stop was still pending
+// try again; each attempt revokes its maps afresh, so a publish in between
+// (which voids the stop credit) only costs another pass.
+static void PumpDeferredStops() {
+    for (uint16_t pending = s_select_pending; pending;) {
+        const auto slot = static_cast<uint8_t>(__builtin_ctz(pending));
+        pending &= static_cast<uint16_t>(pending - 1);
+        SelectSample(s_select_sample[slot], slot);
+    }
+    const uint8_t count = s_unload_pending_count;
+    uint16_t ids[sizeof(s_unload_pending) / sizeof(s_unload_pending[0])];
+    std::memcpy(ids, s_unload_pending, count * sizeof(ids[0]));
+    s_unload_pending_count = 0;
+    for (uint8_t i = 0; i < count; ++i) {
+        // The rest still wait with every map revoked.
+        const bool waiting = true;
+        if (UnloadSampleNow(ids[i], waiting) == StopState::Pending)
+            s_unload_pending[s_unload_pending_count++] = ids[i];
+    }
 }
 
 // Defined with the envelope job below; declared here because loading is the
@@ -2311,6 +2421,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     s_cv_test_mailbox.Init(s_cv_test_pending);
     s_live_notes.Init(s_live_note_producer);
     s_voice_stop_fence.Init();
+    s_track_stop_gate.Init(s_voice_stop_fence);
     s_seq_command_queue.Init();
     s_seq_page_pending_storage.Reconstruct();
     s_seq_head_pending_storage.Reconstruct();
@@ -3317,6 +3428,7 @@ static bool StopBankTrack(uint16_t mask) {
     return StopTracksAndWait(mask);
 }
 void PumpProjectSession() {
+    PumpDeferredStops();
     PumpVoicePreview();
     if (auto& presets = s_preset_session.Get(); presets) {
         if (presets->ReplyPending() &&
@@ -3408,7 +3520,11 @@ bool UsbStorageBusy() {
 bool UsbResidentPlaybackAllowed() {
     return s_usb_storage.Get().CanPlayResident() && !s_usb_storage_lease;
 }
-static bool PrepareStorageMaintenance();
+// Each maintenance caller owns a flag that is set while its stop is pending
+// with every voice map revoked.
+static bool s_card_stopping = false, s_usb_stopping = false;
+static StopState PrepareStorageMaintenance(bool& stopping);
+static void AbandonStorageMaintenance(bool& stopping);
 static bool UsbPlaybackIdle() {
     if (s_live_notes.HasHeldInput())
         return false;
@@ -3468,16 +3584,33 @@ void PumpSampleProcess() {
     s_removed_sample_notices.Flush();
     static uint32_t next_collect = 0;
     const auto now = System::GetNow();
-    if (!s_pool || StorageJobBusy() || static_cast<int32_t>(now - next_collect) < 0)
+    // Set while this collector's stop is pending, with every voice map revoked.
+    static bool stopping = false;
+    const auto abandon = [] {
+        if (stopping)
+            RestoreVoiceMaps();
+        stopping = false;
+    };
+    if (!s_pool || StorageJobBusy()) {
+        abandon();
+        return;
+    }
+    if (!stopping && static_cast<int32_t>(now - next_collect) < 0)
         return;
     next_collect = now + 250;
     auto& notices = s_removed_sample_notices;
     bool retired = false;
     s_pool->ForEach([&](SamplePool::Record& r) { retired = retired || r.retired; });
-    if (!retired || notices.Full() || !UsbPlaybackIdle())
+    if (!retired || notices.Full() || !UsbPlaybackIdle()) {
+        abandon();
         return;
+    }
     ClearSequencerVoiceMap();
-    if (StopTracksAndWait(0xffff)) {
+    const StopState stop = StopTracks(0xffff);
+    stopping = stop == StopState::Pending;
+    if (stopping)
+        return;  // the callback answers within a block; ask again next pass
+    if (stop == StopState::Stopped) {
         s_pool->ForEach([&](SamplePool::Record& r) {
             // A record whose notice has no room stays retired for a later pass,
             // so the frontend never keeps a sample the Daisy has freed.
@@ -3494,7 +3627,7 @@ void PumpSampleProcess() {
         });
         notices.Flush();
     }
-    PublishSequencerVoiceMap();
+    RestoreVoiceMaps();
 }
 static void ReleaseUsbStorage() {
     if (s_usb_storage_lease && (!UsbStorageBusy() || s_usb_storage.Get().CanPlayResident())) {
@@ -3502,9 +3635,11 @@ static void ReleaseUsbStorage() {
         s_usb_storage_lease = false;
     }
 }
-void OnUsbStorageOp(const UsbStorageOpMessage& request) {
-    if (!IsValidUsbStorageOp(request))
-        return;
+// A USB operation admitted once the callback has stopped every Track: it is
+// answered then, not refused as audio-busy meanwhile. Main loop only.
+static UsbStorageOpMessage s_usb_storage_deferred{};
+static bool s_usb_storage_deferring = false;
+static void AdmitUsbStorageOp(const UsbStorageOpMessage& request) {
     auto& job = s_usb_storage.Get();
     const bool available = !StorageJobBusy() && !Storage::CardService::Busy();
     bool idle = UsbPlaybackIdle();
@@ -3512,7 +3647,13 @@ void OnUsbStorageOp(const UsbStorageOpMessage& request) {
         request.request_id != job.Reply().operation_id) {
         // Reuse the existing callback stop/ack boundary to retire any queued
         // notes/arp work before synchronous USB/FAT operations begin.
-        idle = PrepareCardFormat();
+        const StopState stop = PrepareStorageMaintenance(s_usb_stopping);
+        if (stop == StopState::Pending) {
+            s_usb_storage_deferred = request;
+            s_usb_storage_deferring = true;
+            return;
+        }
+        idle = stop == StopState::Stopped;
         s_usb_storage_lease = idle;
         if (idle)
             CancelEnvelopeJob();
@@ -3529,17 +3670,33 @@ void OnUsbStorageOp(const UsbStorageOpMessage& request) {
 #endif
     ReleaseUsbStorage();
 }
+void OnUsbStorageOp(const UsbStorageOpMessage& request) {
+    if (!IsValidUsbStorageOp(request))
+        return;
+    if (s_usb_storage_deferring) {
+        if (request.request_id == s_usb_storage_deferred.request_id)
+            return;  // a retransmit: the answer comes once the stop completes
+        if (request.op != USB_STORAGE_GET)
+            s_usb_storage_deferring = false;  // superseded; the pump restores the maps
+    }
+    AdmitUsbStorageOp(request);
+}
 void PumpUsbStorage() {
     auto& job = s_usb_storage.Get();
+    if (s_usb_storage_deferring) {
+        s_usb_storage_deferring = false;
+        AdmitUsbStorageOp(s_usb_storage_deferred);
+    }
 #if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
     if (job.Busy() && s_usb_storage_copy &&
         (!Storage::SdSdio::IsMounted() ||
          s_usb_sd_generation != Storage::SdSdio::MediaGeneration()))
         job.DestinationLost();
 #endif
+    const bool wants_idle = job.Busy() && job.NeedsIdle() && !s_usb_storage_lease;
     if (job.Busy()) {
-        if (job.NeedsIdle() && !s_usb_storage_lease && UsbPlaybackIdle())
-            s_usb_storage_lease = PrepareStorageMaintenance();
+        if (wants_idle && UsbPlaybackIdle())
+            s_usb_storage_lease = PrepareStorageMaintenance(s_usb_stopping) == StopState::Stopped;
         if (s_usb_storage_lease)
             Storage::UsbHostStorage::Pump();
         job.Media(Storage::UsbHostStorage::Ready(), Storage::UsbHostStorage::Generation());
@@ -3549,11 +3706,16 @@ void PumpUsbStorage() {
         } else
             job.Pump(System::GetNow(), s_usb_storage_lease);
     }
+    // A pending stop nobody waits for any more must not leave the maps revoked.
+    if (!s_usb_storage_deferring && !s_usb_storage_lease &&
+        !(job.Busy() && job.NeedsIdle() && UsbPlaybackIdle()))
+        AbandonStorageMaintenance(s_usb_stopping);
     ReleaseUsbStorage();
     if (job.ReplyPending() &&
         Comm::LinkSend(MSG_USB_STORAGE_STATUS, &job.Reply(), sizeof(UsbStorageStatusMessage)) >= 0)
         job.ReplySent();
 }
+
 void OnSampleFileOp(const SampleFileOpMessage& request) {
     if (!IsValidSampleFileOp(request))
         return;
@@ -3633,26 +3795,41 @@ void PumpSampleFile() {
     if (s_sample_file_send && Comm::LinkSend(MSG_SAMPLE_FILE_STATUS, &status, sizeof(status)) >= 0)
         s_sample_file_send = false;
 }
-static bool PrepareStorageMaintenance() {
+static StopState PrepareStorageMaintenance(bool& stopping) {
     CloseWav();
-    WaveX::Sequencer::SequencerCommand command;
-    command.type = WaveX::Sequencer::SequencerCommandType::Transport;
-    command.transport.command = SEQ_TRANSPORT_STOP;
-    if (!s_seq_command_queue.Push(command))
-        return false;
-    ClearSequencerVoiceMap();
-    if (!StopTracksAndWait(0xFFFFu)) {
-        PublishSequencerVoiceMap();
-        return false;
+    if (!stopping) {
+        WaveX::Sequencer::SequencerCommand command;
+        command.type = WaveX::Sequencer::SequencerCommandType::Transport;
+        command.transport.command = SEQ_TRANSPORT_STOP;
+        if (!s_seq_command_queue.Push(command))
+            return StopState::Refused;
     }
-    return true;
+    ClearSequencerVoiceMap();
+    const StopState stop = StopTracks(0xFFFFu);
+    stopping = stop == StopState::Pending;
+    if (stop == StopState::Refused)
+        RestoreVoiceMaps();
+    return stop;
 }
-bool PrepareCardFormat() {
-    return !StorageJobBusy() && PrepareStorageMaintenance();
+static void AbandonStorageMaintenance(bool& stopping) {
+    if (stopping)
+        RestoreVoiceMaps();
+    stopping = false;
+}
+StopState PrepareCardFormat() {
+    if (StorageJobBusy()) {
+        AbandonCardFormat();
+        return StopState::Refused;
+    }
+    return PrepareStorageMaintenance(s_card_stopping);
+}
+void AbandonCardFormat() {
+    AbandonStorageMaintenance(s_card_stopping);
 }
 void FinishCardFormat() {
     // Resident PCM remains owned by its Tracks, just as on card removal.
     // Save admission will reject the now-missing on-card dependencies.
+    s_card_stopping = false;
     PublishSequencerVoiceMap();
 }
 
