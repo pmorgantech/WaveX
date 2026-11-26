@@ -181,7 +181,23 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
 // (empty) voice maps. Samples stay loaded: Unload is the user's explicit choice.
 void ProjectSession::ClearSounds() {
     uint8_t error = PROJECT_OK;
-    if (!boundary_.stop_voices || !boundary_.stop_voices())
+    const StopState stop = boundary_.stop_voices ? boundary_.stop_voices() : StopState::Refused;
+    if (stop == StopState::Pending) {
+        // Nothing has changed: Pump() asks again once the callback has had a block.
+        clearing_ = true;
+        status_.busy = 1;
+        status_.active_request_id = request_.request_id;
+        status_.active_op = PROJECT_CLEAR_SOUNDS;
+        return;
+    }
+    if (clearing_) {
+        clearing_ = false;
+        status_.busy = 0;
+        status_.active_request_id = 0;
+        status_.active_op = PROJECT_GET;
+        reply_ = true;
+    }
+    if (stop == StopState::Refused)
         error = PROJECT_AUDIO_BUSY;
     else if (!SfzLoader::ClearAllSounds(pool_))
         error = SfzLoader::Busy() ? PROJECT_BUSY : PROJECT_NO_MEMORY;
@@ -449,6 +465,10 @@ void ProjectSession::Pump() {
     }
     if (!Busy())
         return;
+    if (clearing_) {
+        ClearSounds();
+        return;
+    }
     switch (phase_) {
         case Phase::Idle:
             break;
@@ -637,7 +657,13 @@ void ProjectSession::Pump() {
                 break;
             exchange_.Retire();
             paused_ = true;
-            if (!boundary_.stop_voices()) {
+            phase_ = Phase::StopVoices;
+            [[fallthrough]];
+        case Phase::StopVoices: {
+            const StopState stop = boundary_.stop_voices();
+            if (stop == StopState::Pending)
+                break;  // the callback answers within a block
+            if (stop == StopState::Refused) {
                 Finish(PROJECT_AUDIO_BUSY);
                 break;
             }
@@ -659,7 +685,7 @@ void ProjectSession::Pump() {
                     scratch_->tracks[t].midi_in = t + 1;
                 phase_ = Phase::Apply;
             }
-            break;
+        } break;
         case Phase::Read: {
             file_.Pump();
             if (file_.Busy())

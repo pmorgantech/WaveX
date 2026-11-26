@@ -415,14 +415,6 @@ static StopState StopTracks(uint16_t tracks) {
     return s_track_stop_gate.Request(tracks, System::GetNow());
 }
 
-// The storage sessions still complete synchronously, so they wait here.
-static bool StopTracksAndWait(uint16_t tracks) {
-    StopState state;
-    while ((state = StopTracks(tracks)) == StopState::Pending)
-        System::Delay(1);
-    return state == StopState::Stopped;
-}
-
 // Audio-callback side: apply every pending note event, then honor a
 // pending hard-stop. Order matters - a stop request must also kill
 // triggers queued before it (they reference the memory being released).
@@ -901,8 +893,8 @@ static uint32_t s_usb_sd_generation = 0;
 static SampleFileStatusMessage s_sample_file_status;
 static SampleFileOpMessage s_sample_file_request;
 static bool s_sample_file_send = false;
-static bool StopBankTrack(uint16_t mask);
-static bool StopProjectVoices();
+static StopState StopBankTrack(uint16_t mask);
+static StopState StopProjectVoices();
 static void PublishProject();
 static uint32_t ProjectSequenceToken();
 
@@ -3270,9 +3262,9 @@ void OnProjectOp(const ProjectOpMessage& request) {
         CloseWav();
     }
 }
-static bool StopProjectVoices() {
+static StopState StopProjectVoices() {
     ClearSequencerVoiceMap();
-    return StopTracksAndWait(0xffff);
+    return StopTracks(0xffff);
 }
 static void PublishProject() {
     PublishSequencerVoiceMap();
@@ -3423,14 +3415,17 @@ void OnBankOp(const BankOpMessage& request) {
         BankAccepted();
 }
 
-static bool StopBankTrack(uint16_t mask) {
+static StopState StopBankTrack(uint16_t mask) {
     ClearSequencerVoiceMap(mask);
-    return StopTracksAndWait(mask);
+    return StopTracks(mask);
 }
 void PumpProjectSession() {
     PumpDeferredStops();
     PumpVoicePreview();
+    // Commands waiting for their Track stop run again first, under the same
+    // exclusion they were admitted with.
     if (auto& presets = s_preset_session.Get(); presets) {
+        presets->Resume(BankBusy() || BankExternalBusy());
         if (presets->ReplyPending() &&
             Comm::LinkSend(MSG_PRESET_STATUS, &presets->Status(), sizeof(PresetStatusMessage)) >= 0)
             presets->ReplySent();
@@ -3439,11 +3434,14 @@ void PumpProjectSession() {
                 MSG_PRESET_EDIT_SYNC, &presets->EditSync(), sizeof(PresetEditSyncMessage)) >= 0)
             presets->EditReplySent();
     }
-    if (auto& pool = s_pool_session.Get();
-        pool && pool->ReplyPending() &&
-        Comm::LinkSend(MSG_POOL_STATUS, &pool->Status(), sizeof(PoolStatusMessage)) >= 0)
-        pool->ReplySent();
+    if (auto& pool = s_pool_session.Get(); pool) {
+        pool->Resume(BankBusy() || BankExternalBusy());
+        if (pool->ReplyPending() &&
+            Comm::LinkSend(MSG_POOL_STATUS, &pool->Status(), sizeof(PoolStatusMessage)) >= 0)
+            pool->ReplySent();
+    }
     if (auto& bank = s_bank_session.Get(); bank) {
+        bank->ResumeProgramChange(BankExternalBusy());
 #if WAVEX_DEBUG_HARNESS_ENABLED
         if (bank->Busy()) {
             // TIM2 raw ticks wrap as uint32_t; GetUs() does not. Each bounded

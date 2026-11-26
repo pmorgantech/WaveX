@@ -2,6 +2,7 @@
 #include "audio/mixer_control_handoff.hpp"
 #include "audio/sample_pool_stage.hpp"
 #include "audio/sfz_loader.hpp"
+#include "audio/stop_state.hpp"
 #include "bank_session.hpp"
 #include "project_file_job.hpp"
 #include "project_patterns.hpp"
@@ -31,8 +32,10 @@ namespace WaveX::Storage {
 class ProjectSession {
    public:
     struct Boundary {
-        bool (*stop_voices)();  // called only after callback acknowledges transport pause
-        void (*publish)();      // republish live bindings after commit or rollback
+        // Stops every Track without blocking; called only after the callback
+        // acknowledges the transport pause. Pending: ask again on a later pump.
+        AudioEngine::StopState (*stop_voices)();
+        void (*publish)();  // republish live bindings after commit or rollback
         Protocol::GlobalLfoSettings (*read_global_lfo)() = nullptr;
         void (*restore_global_lfo)(const Protocol::GlobalLfoSettings&) = nullptr;
         // Digest of the sequencer's edit state the foreground cannot see (pattern edits
@@ -52,8 +55,9 @@ class ProjectSession {
     // name), PROJECT_LOAD, PROJECT_NEW and PROJECT_CLEAR_SOUNDS. Load / New refuse with
     // PROJECT_UNSAVED when changes would be lost and the request does not carry
     // PROJECT_DISCARD_CHANGES; Clear sounds does so when the sounds are unsaved. Clear
-    // sounds (Stage 8a) runs synchronously inside this call: it returns false like a
-    // refusal and the outcome is in Status() (completed_op, error, dirty).
+    // sounds (Stage 8a) needs no job: it returns false like a refusal and the outcome
+    // is in Status() (completed_op, error, dirty), now or, while its Track stop is
+    // pending, from a later Pump() (the status shows it busy meanwhile).
     bool Request(const Protocol::ProjectOpMessage&, bool external_busy = false);
     bool RequestPattern(const Protocol::SeqSlotOpMessage&, bool external_busy = false);
     bool RequestSong(const Protocol::SeqSongOpMessage&, bool external_busy = false);
@@ -97,6 +101,7 @@ class ProjectSession {
         Swap,    // Save: the new Bank takes the old one's place
         Save,    // the Project file
         Pause,
+        StopVoices,  // Load / New: every Track stopped before the sounds change
         Read,
         Index,   // Load: decode the folder Bank's index
         Import,  // Load: the BankSession's Replace complete set
@@ -158,6 +163,7 @@ class ProjectSession {
     // its temporary name; the new Bank in place; the previous Bank moved aside.
     bool sounds_temp_ = false, sounds_published_ = false, sounds_old_ = false;
     bool scene_reply_ = false;
+    bool clearing_ = false;  // Clear sounds waits for its Track stop
     // Unsaved-changes digests: baselines taken at the last Save / Load / New.
     bool baseline_valid_ = false;
     uint32_t sounds_baseline_ = 0, sequence_baseline_ = 0, dirty_tick_ = 0;

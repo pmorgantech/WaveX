@@ -1953,22 +1953,34 @@ uint8_t bank_stopped_track = 0xff;
 bool bank_stop_ok = true;
 unsigned bank_published = 0;
 uint16_t bank_stopped_mask = 0;
-bool StopBankTest(uint16_t mask) {
+unsigned bank_stop_pending = 0;  // passes the callback takes to answer
+unsigned bank_stop_calls = 0;
+StopState StopBankTest(uint16_t mask) {
+    ++bank_stop_calls;
     bank_stopped_mask = mask;
     for (uint8_t track = 0; track < 16; ++track)
         if (mask & (1u << track)) {
             bank_stopped_track = track;
             break;
         }
-    return bank_stop_ok;
+    if (bank_stop_pending) {
+        --bank_stop_pending;
+        return StopState::Pending;
+    }
+    return bank_stop_ok ? StopState::Stopped : StopState::Refused;
 }
 void PublishBankTest() {
     ++bank_published;
 }
 bool project_stop_allowed = true;
 unsigned project_published = 0;
-bool StopProjectTestVoices() {
-    return project_stop_allowed;
+unsigned project_stop_pending = 0;  // passes the callback takes to answer
+StopState StopProjectTestVoices() {
+    if (project_stop_pending) {
+        --project_stop_pending;
+        return StopState::Pending;
+    }
+    return project_stop_allowed ? StopState::Stopped : StopState::Refused;
 }
 void PublishProjectTest() {
     ++project_published;
@@ -6757,4 +6769,167 @@ TEST_F(RomWaveformTest, RomPathsResolveInSfzFilesAndUnknownSpellingsAreMissing) 
     MockFatFS::Instance().AddFile("/kits/bad.sfz", {bad, bad + std::strlen(bad)});
     EXPECT_FALSE(SfzLoader::Load("/kits/bad.sfz", 1, pool_, memory_, io_.data(), io_.size()));
     EXPECT_EQ(pool_.FindByPath("rom:/saw/o99"), nullptr);
+}
+
+// Main-loop stall conversion: a Track stop the callback has not answered yet
+// defers the command instead of blocking; it runs again from the main loop.
+TEST_F(SfzLoaderTest, PoolCommandWaitsForAPendingStopAndCompletesOnResume) {
+    ASSERT_TRUE(Load(0));
+    auto session = MakePool(memory_, pool_);
+    const uint8_t voices = SfzLoader::WorkingVoices()->Count();
+    auto remove = PoolRequest(1, POOL_REMOVE, 0);
+    remove.flags = POOL_CONFIRM;
+    bank_stop_pending = 2;
+    EXPECT_FALSE(session.Request(remove));
+    EXPECT_TRUE(session.Deferred());
+    EXPECT_FALSE(session.ReplyPending());
+    EXPECT_EQ(bank_stopped_mask, 0x0001);
+    EXPECT_EQ(bank_published, 0u);  // the Track stays revoked while it waits
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
+    // Other commands are dropped meanwhile; the frontend retries them.
+    auto other = PoolRequest(2, POOL_RENAME, 0);
+    std::strcpy(other.name, "Other");
+    EXPECT_FALSE(session.Request(other));
+    EXPECT_FALSE(session.ReplyPending());
+    EXPECT_FALSE(session.Resume());  // still pending
+    EXPECT_TRUE(session.Deferred());
+    EXPECT_TRUE(session.Resume());
+    EXPECT_FALSE(session.Deferred());
+    EXPECT_TRUE(session.ReplyPending());
+    EXPECT_EQ(session.Status().request_id, 1u);
+    EXPECT_EQ(session.Status().error, POOL_OK);
+    EXPECT_EQ(bank_published, 1u);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
+    EXPECT_FALSE(session.Resume());  // nothing left to run
+}
+TEST_F(SfzLoaderTest, PoolCommandDeferredThenBusyIsRefusedAndRepublished) {
+    ASSERT_TRUE(Load(0));
+    auto session = MakePool(memory_, pool_);
+    const uint8_t voices = SfzLoader::WorkingVoices()->Count();
+    auto remove = PoolRequest(1, POOL_REMOVE, 0);
+    remove.flags = POOL_CONFIRM;
+    bank_stop_pending = 1;
+    EXPECT_FALSE(session.Request(remove));
+    ASSERT_TRUE(session.Deferred());
+    EXPECT_FALSE(session.Resume(true));  // storage became busy: refused, not lost
+    EXPECT_FALSE(session.Deferred());
+    EXPECT_TRUE(session.ReplyPending());
+    EXPECT_EQ(session.Status().error, POOL_BUSY);
+    EXPECT_EQ(bank_published, 1u);  // the stopped Track gets its sound back
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
+}
+TEST_F(SfzLoaderTest, MidiProgramWaitsForAPendingStopAndRunsOnResume) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(0, TRACK_MIDI_IN_OMNI));
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(1, TRACK_MIDI_IN_OMNI));
+    for (uint8_t track = 2; track < 16; ++track)
+        ASSERT_TRUE(SfzLoader::SetTrackProgramChange(track, false));
+    const auto first = SfzLoader::TrackVoiceId(0);
+    const auto second = SfzLoader::TrackVoiceId(1);
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    const auto completed = bank.Status().completed_request_id;
+    bank_stopped_mask = bank_published = 0;
+    bank_stop_pending = 1;
+    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(1, 15)));
+    EXPECT_EQ(bank_stopped_mask, 1u);
+    EXPECT_EQ(bank_published, 0u);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(0), first);
+    EXPECT_EQ(bank.Status().completed_request_id, completed);
+    EXPECT_FALSE(bank.ReplyPending());
+    bank.ResumeProgramChange();
+    EXPECT_EQ(SfzLoader::TrackVoiceId(0), second);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(1), second);
+    EXPECT_NE(bank.Status().completed_request_id, completed);
+    EXPECT_EQ(bank.Status().error, BANK_OK);
+    EXPECT_TRUE(bank.ReplyPending());
+    EXPECT_EQ(bank_published, 1u);
+    bank_stop_calls = 0;
+    bank.ResumeProgramChange();  // nothing left deferred
+    EXPECT_EQ(bank_stop_calls, 0u);
+}
+TEST_F(SfzLoaderTest, BankImportAllWaitsForPendingStops) {
+    ASSERT_TRUE(Load(0));
+    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
+    WriteBank("Whole", {{3, "Whole", {0}}}, {"/new.wav"});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Whole")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank_stop_ok = true;
+    bank_stop_calls = 0;
+    bank_stop_pending = 3;
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    EXPECT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(bank_stop_pending, 0u);
+    EXPECT_GE(bank_stop_calls, 4u);  // asked again on each pass until answered
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 1);
+    EXPECT_NE(SampleId("/new.wav"), 0u);
+}
+TEST_F(SfzLoaderTest, ProjectNewWaitsForAPendingVoiceStop) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
+    project_stop_pending = 3;
+    ASSERT_TRUE(session.Request(ProjectRequest(5000, PROJECT_NEW)));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(project_stop_pending, 0u);
+    EXPECT_NE(session.Current(), nullptr);
+}
+TEST_F(SfzLoaderTest, ClearSoundsWaitsForAPendingStopShowingBusy) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
+    const uint8_t voices = SfzLoader::WorkingVoices()->Count();
+    ASSERT_GT(voices, 0);
+    auto clear = ProjectRequest(5100, PROJECT_CLEAR_SOUNDS);
+    clear.flags = PROJECT_DISCARD_CHANGES;
+    project_stop_pending = 1;
+    EXPECT_FALSE(session.Request(clear));
+    EXPECT_TRUE(session.Busy());
+    EXPECT_EQ(session.Status().active_request_id, 5100u);
+    EXPECT_EQ(session.Status().active_op, PROJECT_CLEAR_SOUNDS);  // the reply shows it busy
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
+    // A competing job is refused while it waits.
+    EXPECT_FALSE(session.Request(ProjectRequest(5101, PROJECT_SAVE_COPY, "During")));
+    EXPECT_EQ(session.Status().active_request_id, 5100u);
+    session.ReplySent();
+    session.Pump();
+    EXPECT_FALSE(session.Busy());
+    EXPECT_EQ(session.Status().completed_request_id, 5100u);
+    EXPECT_EQ(session.Status().completed_op, PROJECT_CLEAR_SOUNDS);
+    EXPECT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_TRUE(session.ReplyPending());
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
 }

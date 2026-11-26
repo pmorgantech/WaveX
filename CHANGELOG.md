@@ -13,6 +13,14 @@ versioning and release process.
 
 ### Fixed
 
+- The Pool, Preset, Bank and Project sessions no longer block the Daisy main
+  loop to stop Tracks either; `StopTracksAndWait` is gone. A Pool or Preset
+  command, or a MIDI Program Change, whose stop is still pending waits with its
+  Tracks silent and runs again from the main loop, re-checked first; it is
+  answered once it completes. Bank import-all, Project Load and New wait a pass
+  per pending stop. Clear sounds shows the Project busy until its stop is
+  answered.
+
 - Sample select and unload, the retired-PCM collector, card format and USB
   storage no longer block the Daisy main loop while the audio callback stops
   their Tracks. Before, each one polled the callback for at least 1 ms, and up

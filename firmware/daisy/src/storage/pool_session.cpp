@@ -39,26 +39,56 @@ bool PoolSession::Request(const PoolOpMessage& request, bool external_busy) {
         reply_ = true;  // a lost reply: answer again, never rerun
         return false;
     }
+    if (deferred_)
+        return false;  // one command at a time; its retransmit is answered on completion
+    return Execute(request, external_busy, false);
+}
+
+bool PoolSession::Resume(bool external_busy) {
+    if (!deferred_)
+        return false;
+    deferred_ = false;
+    return Execute(deferred_request_, external_busy, true);
+}
+
+bool PoolSession::Execute(const PoolOpMessage& request, bool external_busy, bool resumed) {
+    const PoolStatusMessage previous = status_;
     status_ = PoolStatusMessage{};
     status_.request_id = request.request_id;
     status_.op = request.op;
     const bool ran = !external_busy && !SfzLoader::Busy();
+    stop_pending_ = false;
     status_.error = ran ? Run(request) : static_cast<uint8_t>(POOL_BUSY);
+    if (stop_pending_) {
+        // Nothing changed yet and the Tracks' maps stay revoked: run it again
+        // once the callback has answered (Resume).
+        status_ = previous;
+        deferred_request_ = request;
+        deferred_ = true;
+        return false;
+    }
     status_.generation = SfzLoader::PoolGeneration();
     reply_ = true;
     // Republish voice maps and Track bindings (slot numbers, names); this also
-    // restores a Track stopped by a command that then failed.
-    if (ran && status_.error != POOL_NO_MEMORY && boundary_.publish)
+    // restores a Track stopped by a command that then failed, or by a
+    // deferred one that could not run after all.
+    if ((resumed || (ran && status_.error != POOL_NO_MEMORY)) && boundary_.publish)
         boundary_.publish();
     return status_.error == POOL_OK;
 }
 
+// False unless the Tracks are stopped. A pending stop sets stop_pending_ and
+// keeps their maps revoked for Execute's retry; a refusal restores them.
 bool PoolSession::Stop(uint16_t tracks) {
     if (!tracks)
         return true;
-    if (boundary_.stop_tracks && boundary_.stop_tracks(tracks))
+    const StopState stop =
+        boundary_.stop_tracks ? boundary_.stop_tracks(tracks) : StopState::Refused;
+    if (stop == StopState::Stopped)
         return true;
-    if (boundary_.publish)
+    if (stop == StopState::Pending)
+        stop_pending_ = true;
+    else if (boundary_.publish)
         boundary_.publish();  // restore the stopped Tracks' voice maps
     return false;
 }

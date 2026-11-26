@@ -495,8 +495,17 @@ bool BankSession::BeginProjectSounds(const char* path,
 // at once or not at all; a busy owner, an unmatched channel or an invalid event
 // is ignored without a queue.
 bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external_busy) {
+    // A Program Change waiting for its stop revoked its Tracks' maps; whatever
+    // this one does, it restores them unless it waits in turn.
+    const bool retry = program_deferred_;
+    program_deferred_ = false;
+    const auto ignore = [&] {
+        if (retry && boundary_.publish)
+            boundary_.publish();
+        return false;
+    };
     if (!IsValidMidiProgram(message) || Busy() || external_busy || SfzLoader::Busy())
-        return false;  // never defer an event across storage/routing changes
+        return ignore();  // never defer an event across storage/routing changes
     uint8_t tracks[kNumTracks];
     const uint8_t count = SfzLoader::TracksForMidiChannel(message.channel, tracks, kNumTracks);
     uint16_t targets = 0;
@@ -504,7 +513,25 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
         if (SfzLoader::TrackProgramChange(tracks[i]))
             targets |= static_cast<uint16_t>(1u << tracks[i]);
     if (!targets)
-        return false;
+        return ignore();
+    const auto* live = SfzLoader::WorkingPresets();
+    const auto* record =
+        live && message.program < PresetPool::kCapacity ? &live->At(message.program) : nullptr;
+    uint16_t changing = 0;
+    if (record && record->id)
+        for (uint8_t t = 0; t < kNumTracks; ++t)
+            if ((targets & (1u << t)) && SfzLoader::TrackPresetId(t) != record->id)
+                changing |= static_cast<uint16_t>(1u << t);
+    // Stop first: a wait changes nothing, not even the status.
+    StopState stop = StopState::Stopped;
+    if (changing) {
+        stop = boundary_.stop_tracks ? boundary_.stop_tracks(changing) : StopState::Refused;
+        if (stop == StopState::Pending) {
+            deferred_program_ = message;
+            program_deferred_ = true;
+            return false;
+        }
+    }
     do {
         if (++program_id_ == 0)
             ++program_id_;
@@ -512,18 +539,11 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
     status_.request_id = status_.completed_request_id = program_id_;
     status_.completed_op = BANK_PROGRAM_RECALL;
     reply_ = true;
-    const auto* live = SfzLoader::WorkingPresets();
-    const auto* record =
-        live && message.program < PresetPool::kCapacity ? &live->At(message.program) : nullptr;
     if (!record || !record->id) {
         status_.error = BANK_EMPTY_SLOT;  // the Tracks keep their current Preset
-        return false;
+        return ignore();
     }
-    uint16_t changing = 0;
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if ((targets & (1u << t)) && SfzLoader::TrackPresetId(t) != record->id)
-            changing |= static_cast<uint16_t>(1u << t);
-    if (changing && (!boundary_.stop_tracks || !boundary_.stop_tracks(changing))) {
+    if (stop == StopState::Refused) {
         if (boundary_.publish)
             boundary_.publish();
         status_.error = BANK_AUDIO_BUSY;
@@ -534,7 +554,7 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
         if (changing & (1u << t))  // the Tracks' previous Presets stay in the pool
             assigned &= SfzLoader::AssignPreset(pool_, t, record->id, record->revision) ==
                         Protocol::PRESET_OK;
-    if (changing && boundary_.publish)
+    if ((changing || retry) && boundary_.publish)
         boundary_.publish();
     status_.error = assigned ? BANK_OK : BANK_DEPENDENCY;
     return assigned;
@@ -680,8 +700,12 @@ const char* BankSession::StepName() const {
             return "import_probe_next";
         case Phase::ImportNext:
             return "import_next";
+        case Phase::ImportClear:
+            return "import_clear";
         case Phase::ImportCommit:
             return "import_commit";
+        case Phase::ImportCommitStop:
+            return "import_commit_stop";
         case Phase::ImportFinish:
             return "import_finish";
         case Phase::ExportFile:
@@ -948,11 +972,19 @@ void BankSession::Advance() {
             phase_ = Phase::ImportNext;
             if (request_.op != BANK_IMPORT_ALL)
                 break;
-            // Point of no return: end the probe lease, stop every Track and
-            // release the outgoing set. Nothing has changed if the stop fails.
+            // Point of no return: end the probe lease, then stop every Track and
+            // release the outgoing set.
             SfzLoader::FinishProjectLoad(false);
             stage_.reset();
-            if (!boundary_.stop_tracks || !boundary_.stop_tracks(0xFFFF)) {
+            phase_ = Phase::ImportClear;
+        } break;
+        case Phase::ImportClear: {
+            // Nothing has changed if the stop is refused.
+            const StopState stop =
+                boundary_.stop_tracks ? boundary_.stop_tracks(0xFFFF) : StopState::Refused;
+            if (stop == StopState::Pending)
+                break;  // the callback answers within a block
+            if (stop == StopState::Refused) {
                 if (boundary_.publish)
                     boundary_.publish();
                 Finish(BANK_AUDIO_BUSY);
@@ -967,6 +999,7 @@ void BankSession::Advance() {
                 break;
             }
             import_cleared_ = true;
+            phase_ = Phase::ImportNext;
         } break;
         case Phase::ImportNext:
             // At most 128 Voices; documents and PCM load cooperatively.
@@ -1021,14 +1054,24 @@ void BankSession::Advance() {
                 break;
             }
             SfzLoader::RefreshProjectOwnership(candidate_->pool);
-            if (retargeted && (!boundary_.stop_tracks || !boundary_.stop_tracks(retargeted))) {
+            retargeted_ = retargeted;
+            phase_ = Phase::ImportCommitStop;
+        }
+            [[fallthrough]];
+        case Phase::ImportCommitStop: {
+            const StopState stop = !retargeted_            ? StopState::Stopped
+                                   : boundary_.stop_tracks ? boundary_.stop_tracks(retargeted_)
+                                                           : StopState::Refused;
+            if (stop == StopState::Pending)
+                break;  // the callback answers within a block
+            if (stop == StopState::Refused) {
                 if (boundary_.publish)
                     boundary_.publish();
                 Finish(BANK_AUDIO_BUSY);
                 break;
             }
             // No fallible I/O or allocation after the stop fence.
-            if (!SfzLoader::FinishPoolImport(true, import_slots_, retargeted)) {
+            if (!SfzLoader::FinishPoolImport(true, import_slots_, retargeted_)) {
                 if (boundary_.publish)
                     boundary_.publish();
                 Finish(BANK_DEPENDENCY);

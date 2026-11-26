@@ -1,6 +1,7 @@
 #pragma once
 #include "audio/sample_pool_stage.hpp"
 #include "audio/sfz_loader.hpp"
+#include "audio/stop_state.hpp"
 #include "bank_file_job.hpp"
 
 namespace WaveX::Storage {
@@ -15,7 +16,7 @@ namespace WaveX::Storage {
 class BankSession {
    public:
     struct Boundary {
-        bool (*stop_tracks)(uint16_t);
+        AudioEngine::StopState (*stop_tracks)(uint16_t);
         void (*publish)();
     };
     BankSession(SampleMemMgr&, AudioEngine::SamplePool&, uint8_t*, uint32_t, Boundary);
@@ -52,9 +53,15 @@ class BankSession {
     void ImportResultSent() { import_reply_ = false; }
     const Protocol::BankImportResultMessage& ImportResult() const { return import_result_; }
     // Foreground only. Selects resident Preset slot `program` for every matching
-    // Program-Change-enabled Track, synchronously; no card access. No queue:
-    // busy or unmatched events are ignored. True when the Tracks play that slot.
+    // Program-Change-enabled Track; no card access. Busy or unmatched events are
+    // ignored. True when the Tracks play that slot. One whose Track stop is still
+    // pending waits, its Tracks silent, and the latest such event runs again from
+    // ResumeProgramChange.
     bool ProgramChange(const Protocol::MidiProgramMessage&, bool external_busy = false);
+    void ResumeProgramChange(bool external_busy = false) {
+        if (program_deferred_)
+            ProgramChange(deferred_program_, external_busy);
+    }
     // Main loop. A Project transaction's Bank job is pumped by ProjectSession instead
     // (PumpProject), so one pump per loop turn drives it.
     void Pump();
@@ -112,8 +119,10 @@ class BankSession {
         Load,
         ImportPresetNext,
         ImportProbeNext,
+        ImportClear,  // Replace complete set: stop every Track, release the outgoing set
         ImportNext,
         ImportCommit,
+        ImportCommitStop,  // Add / Replace: stop the retargeted Tracks, then commit
         ImportFinish,
         ExportFile,
         ExportPresetNext,
@@ -181,6 +190,9 @@ class BankSession {
     uint8_t import_skipped_ = 0;  // Bank Voices the last import did not bring
     bool import_reply_ = false;
     uint32_t program_id_ = 0;
+    Protocol::MidiProgramMessage deferred_program_{};
+    bool program_deferred_ = false;  // its changing Tracks' maps are revoked
+    uint16_t retargeted_ = 0;        // Add / Replace: Tracks whose Preset the commit replaces
     Phase phase_ = Phase::Idle;
     bool reply_ = false;
 };
