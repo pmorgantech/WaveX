@@ -351,6 +351,8 @@ void ProjectSession::PumpScene() {
         scene_status_.active_request_id = 0;
         scene_status_.queued_scene = SCENE_NONE;
         scene_reply_ = true;
+        // After scene_revision_: an edit made during the recall modifies the scene.
+        mixer_.ApplyDeferredEdits();
     }
     if (scene_status_.active_scene != SCENE_NONE && scene_revision_ != mixer_.Revision()) {
         scene_status_.active_scene = SCENE_NONE;

@@ -478,8 +478,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Medium**
 
-- **Mixer edits during scene recall:** mixer changes that arrive while a scene
-  recall is applying are dropped rather than queued behind it.
 - **Filter at Nyquist:** a cutoff at or above Nyquist bypasses the filter
   instead of clamping, so a sweep jumps audibly at the top. The exact bypass
   is deliberate and pinned by tests (the flat-parameter path relies on it),

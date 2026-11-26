@@ -193,7 +193,7 @@ TEST_F(SceneRecallTest, StoppedRecallIsAtomicPreservesMasterSoloAndAcknowledgesT
     ASSERT_TRUE(handoff_.BeginRecall(scene_));
     EXPECT_FALSE(handoff_.BeginRecall(scene_));
     EXPECT_FALSE(handoff_.Read({1, 0}).valid);
-    Update(MIX_OP_SET_GAIN, 0, 6600);  // competing edit is not accepted
+    Update(MIX_OP_SET_GAIN, 0, 6600);  // a competing edit waits for the recall
     Block();
     for (uint8_t t = 0; t < 16; ++t) {
         EXPECT_FLOAT_EQ(mixer_.Track(t).gain, 0.25f);
@@ -217,6 +217,39 @@ TEST_F(SceneRecallTest, StoppedRecallIsAtomicPreservesMasterSoloAndAcknowledgesT
     Block();  // existing floating-point mute slew can settle on the sixth block
     EXPECT_TRUE(mixer_.Settled());
     EXPECT_FALSE(handoff_.FinishRecall(applied));
+    const auto revision = handoff_.Revision();
+    handoff_.ApplyDeferredEdits();
+    EXPECT_GT(handoff_.Revision(), revision);
+    EXPECT_FLOAT_EQ(handoff_.Pending().tracks[0].gain, Mix::DbToLinear(Mix::WireToGainDb(6600)));
+    EXPECT_FLOAT_EQ(handoff_.Pending().tracks[1].gain, 0.25f);
+    Block();
+    EXPECT_FLOAT_EQ(mixer_.Track(0).gain, Mix::DbToLinear(Mix::WireToGainDb(6600)));
+}
+TEST_F(SceneRecallTest, EditsDuringAPlayingRecallAreAppliedAfterItInOrder) {
+    clock_.Start();
+    Block();
+    ASSERT_TRUE(handoff_.BeginRecall(scene_));
+    Block();
+    Update(MIX_OP_SET_MUTE, 5, 1);
+    Update(MIX_OP_SET_MUTE_MASK, 0, 0x0001);  // later mask overrides the single mute
+    Update(MIX_OP_SET_MUTE, 9, 1);
+    Update(MIX_OP_SET_SOLO_MASK, 0, 0x0004);
+    Update(MIX_OP_SET_GAIN, 99, 6600);  // invalid Track: ignored
+    handoff_.ApplyDeferredEdits();      // not yet: the recall is still waiting
+    EXPECT_FALSE(handoff_.Pending().tracks[0].mute);
+    clock_.Stop();
+    Block();
+    bool applied = true;
+    ASSERT_TRUE(handoff_.FinishRecall(applied));
+    EXPECT_FALSE(applied);
+    handoff_.ApplyDeferredEdits();
+    for (uint8_t t = 0; t < 16; ++t)
+        EXPECT_EQ(handoff_.Pending().tracks[t].mute, t == 0 || t == 9) << int(t);
+    EXPECT_EQ(handoff_.Pending().solo_mask, 4);
+    EXPECT_FLOAT_EQ(handoff_.Pending().tracks[0].gain, 1);
+    const auto revision = handoff_.Revision();
+    handoff_.ApplyDeferredEdits();  // consumed once
+    EXPECT_EQ(handoff_.Revision(), revision);
 }
 TEST_F(SceneRecallTest, PlayingRecallWaitsForBarAndTracksTempoWithoutEarlyApplication) {
     clock_.SetTempo(137);

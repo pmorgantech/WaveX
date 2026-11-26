@@ -141,6 +141,10 @@ versioning and release process.
   Clock-out ticks that were dropped or failed to send are repaid, one after
   each fresh tick, up to one bar's worth.
 
+- A mixer edit (mute, solo, gain, pan, master or CC7) made while a scene
+  recall waits for its bar is applied once the recall finishes, instead of
+  being lost while the frontend shows it as applied.
+
 - A down inter-MCU link no longer floods the ESP32 log. Failed link sends
   are logged at most once a second with the number not logged since, and
   MIDI input no longer logs each dropped note or controller. Dropped MIDI

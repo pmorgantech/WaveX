@@ -34,55 +34,45 @@ class MixerControlHandoff {
     }
     void Init() {
         pending_ = Controls{};
+        deferred_marks_ = {};
         mailbox_.Init(pending_);
         recall_state_.store(RecallState::Idle, std::memory_order_relaxed);
         revision_ = 0;
     }
 
+    // An edit that arrives during a recall is held and applied once the
+    // Project owner retires the recall (ApplyDeferredEdits), so it wins over
+    // the recalled scene instead of being lost.
     void Update(const Protocol::MixOpMessage& message) {
-        if (RecallBusy())
+        if (RecallBusy()) {
+            ApplyOp(deferred_, message, &deferred_marks_);
             return;
-        using namespace Protocol;
+        }
         const auto previous = pending_;
-        switch (message.op) {
-            case MIX_OP_SET_GAIN:
-            case MIX_OP_SET_PAN:
-            case MIX_OP_SET_MUTE:
-                if (message.track >= Mix::kNumTracks) {
-                    return;
-                }
-                if (message.op == MIX_OP_SET_GAIN) {
-                    pending_.tracks[message.track].gain =
-                        Mix::DbToLinear(Mix::WireToGainDb(message.value));
-                } else if (message.op == MIX_OP_SET_PAN) {
-                    pending_.tracks[message.track].pan_offset = Mix::WireToPan(message.value);
-                } else {
-                    pending_.tracks[message.track].mute = message.value != 0;
-                }
-                break;
-            case MIX_OP_SET_MUTE_MASK:
-                for (uint8_t track = 0; track < Mix::kNumTracks; ++track) {
-                    pending_.tracks[track].mute = ((message.value >> track) & 1u) != 0;
-                }
-                break;
-            case MIX_OP_SET_SOLO_MASK:
-                pending_.solo_mask = message.value;
-                break;
-            case MIX_OP_SET_MASTER:
-                pending_.master_gain = Mix::DbToLinear(Mix::WireToGainDb(message.value));
-                break;
-            default:
-                return;
-        }
+        if (ApplyOp(pending_, message, nullptr))
+            Commit(previous);
+    }
+    // Foreground, after FinishRecall: merge the edits held during the recall.
+    void ApplyDeferredEdits() {
+        if (RecallBusy() || !deferred_marks_.Any())
+            return;
+        const auto previous = pending_;
+        const auto& m = deferred_marks_;
         for (uint8_t t = 0; t < Mix::kNumTracks; ++t) {
-            if (previous.tracks[t].gain != pending_.tracks[t].gain ||
-                previous.tracks[t].pan_offset != pending_.tracks[t].pan_offset ||
-                previous.tracks[t].mute != pending_.tracks[t].mute) {
-                ++revision_;
-                break;
-            }
+            const uint16_t bit = static_cast<uint16_t>(1u << t);
+            if (m.gain & bit)
+                pending_.tracks[t].gain = deferred_.tracks[t].gain;
+            if (m.pan & bit)
+                pending_.tracks[t].pan_offset = deferred_.tracks[t].pan_offset;
+            if (m.mute & bit)
+                pending_.tracks[t].mute = deferred_.tracks[t].mute;
         }
-        mailbox_.Publish(pending_);
+        if (m.master)
+            pending_.master_gain = deferred_.master_gain;
+        if (m.solo)
+            pending_.solo_mask = deferred_.solo_mask;
+        deferred_marks_ = {};
+        Commit(previous);
     }
 
     // Foreground only: read accepted targets without touching callback-owned ramps.
@@ -122,8 +112,9 @@ class MixerControlHandoff {
         mixer.SetMasterGain(latest.master_gain);
     }
 
-    // Foreground admits one immutable recall. Ordinary mix edits/readback wait
-    // until the callback acknowledgement has been retired by the Project owner.
+    // Foreground admits one immutable recall. Ordinary mix edits wait (held in
+    // deferred_) and readback is refused until the Project owner retires the
+    // callback acknowledgement.
     bool RecallBusy() const {
         return recall_state_.load(std::memory_order_acquire) != RecallState::Idle;
     }
@@ -176,6 +167,69 @@ class MixerControlHandoff {
     }
 
    private:
+    struct Marks {
+        uint16_t gain = 0, pan = 0, mute = 0;
+        bool master = false, solo = false;
+        bool Any() const { return gain || pan || mute || master || solo; }
+    };
+    static bool ApplyOp(Controls& c, const Protocol::MixOpMessage& message, Marks* marks) {
+        using namespace Protocol;
+        const uint16_t bit = static_cast<uint16_t>(1u << (message.track & 15));
+        switch (message.op) {
+            case MIX_OP_SET_GAIN:
+            case MIX_OP_SET_PAN:
+            case MIX_OP_SET_MUTE:
+                if (message.track >= Mix::kNumTracks)
+                    return false;
+                if (message.op == MIX_OP_SET_GAIN) {
+                    c.tracks[message.track].gain =
+                        Mix::DbToLinear(Mix::WireToGainDb(message.value));
+                    if (marks)
+                        marks->gain |= bit;
+                } else if (message.op == MIX_OP_SET_PAN) {
+                    c.tracks[message.track].pan_offset = Mix::WireToPan(message.value);
+                    if (marks)
+                        marks->pan |= bit;
+                } else {
+                    c.tracks[message.track].mute = message.value != 0;
+                    if (marks)
+                        marks->mute |= bit;
+                }
+                return true;
+            case MIX_OP_SET_MUTE_MASK:
+                for (uint8_t track = 0; track < Mix::kNumTracks; ++track)
+                    c.tracks[track].mute = ((message.value >> track) & 1u) != 0;
+                if (marks)
+                    marks->mute = 0xffff;
+                return true;
+            case MIX_OP_SET_SOLO_MASK:
+                c.solo_mask = message.value;
+                if (marks)
+                    marks->solo = true;
+                return true;
+            case MIX_OP_SET_MASTER:
+                c.master_gain = Mix::DbToLinear(Mix::WireToGainDb(message.value));
+                if (marks)
+                    marks->master = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+    // Track edits move the revision (scene "modified"); master and solo do not.
+    void Commit(const Controls& previous) {
+        for (uint8_t t = 0; t < Mix::kNumTracks; ++t) {
+            if (previous.tracks[t].gain != pending_.tracks[t].gain ||
+                previous.tracks[t].pan_offset != pending_.tracks[t].pan_offset ||
+                previous.tracks[t].mute != pending_.tracks[t].mute) {
+                ++revision_;
+                break;
+            }
+        }
+        mailbox_.Publish(pending_);
+    }
+    Controls deferred_;  // foreground only; meaningful where deferred_marks_ is set
+    Marks deferred_marks_;
     enum class RecallState : uint32_t { Idle, Requested, Waiting, Applied, Cancelled };
     static_assert(std::atomic<RecallState>::is_always_lock_free, "callback recall state");
     std::atomic<RecallState> recall_state_{RecallState::Idle};
