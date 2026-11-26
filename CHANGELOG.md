@@ -145,6 +145,10 @@ versioning and release process.
   recall waits for its bar is applied once the recall finishes, instead of
   being lost while the frontend shows it as applied.
 
+- A sample select, unload, bank or project operation whose Track stop timed
+  out no longer cuts those Tracks' notes later, after it has already
+  reported failure and left everything unchanged.
+
 - A down inter-MCU link no longer floods the ESP32 log. Failed link sends
   are logged at most once a second with the number not logged since, and
   MIDI input no longer logs each dropped note or controller. Dropped MIDI

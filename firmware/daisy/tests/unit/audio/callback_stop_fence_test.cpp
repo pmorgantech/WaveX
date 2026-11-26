@@ -81,4 +81,35 @@ TEST(CallbackStopFenceTest, CoalescingKeepsEveryUnacknowledgedTrack) {
     EXPECT_TRUE(fence.Complete(second));
     EXPECT_FALSE(fence.ConsumeAndStop([](uint16_t) { ADD_FAILURE(); }));
 }
+TEST(CallbackStopFenceTest, WithdrawnStopDoesNotCutItsTracksLater) {
+    CallbackStopFence fence;
+    fence.Init();
+    const uint32_t loader = fence.RequestStop(1);  // the async Voice loader's stop
+    const uint32_t waiter = fence.RequestStop(6);  // a synchronous waiter that times out
+    EXPECT_FALSE(fence.Withdraw(waiter));
+    ASSERT_TRUE(fence.ConsumeAndStop([](uint16_t tracks) { EXPECT_EQ(tracks, 1); }));
+    EXPECT_TRUE(fence.Complete(loader));
+    const uint32_t next = fence.RequestStop(8);
+    ASSERT_TRUE(fence.ConsumeAndStop([](uint16_t tracks) { EXPECT_EQ(tracks, 8); }));
+    EXPECT_TRUE(fence.Complete(next));
+}
+
+TEST(CallbackStopFenceTest, WithdrawingACompletedStopReportsSuccess) {
+    CallbackStopFence fence;
+    fence.Init();
+    const uint32_t generation = fence.RequestStop(2);
+    ASSERT_TRUE(fence.ConsumeAndStop([](uint16_t) {}));
+    EXPECT_TRUE(fence.Withdraw(generation));
+    EXPECT_FALSE(fence.ConsumeAndStop([](uint16_t) {}));
+}
+
+TEST(CallbackStopFenceTest, FullOutstandingListStillStopsEveryTrack) {
+    CallbackStopFence fence;
+    fence.Init();
+    uint32_t last = 0;
+    for (uint16_t t = 0; t < 6; ++t)
+        last = fence.RequestStop(static_cast<uint16_t>(1u << t));
+    ASSERT_TRUE(fence.ConsumeAndStop([](uint16_t tracks) { EXPECT_EQ(tracks, 0x3f); }));
+    EXPECT_TRUE(fence.Complete(last));
+}
 }  // namespace

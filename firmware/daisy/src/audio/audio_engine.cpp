@@ -412,7 +412,8 @@ static bool StopTracksAndWait(uint16_t tracks) {
     const uint32_t started = System::GetNow();
     while (!s_voice_stop_fence.Complete(generation)) {
         if (System::GetNow() - started >= 10u) {
-            return false;
+            // The caller keeps its state; the Tracks must not stop later either.
+            return s_voice_stop_fence.Withdraw(generation);
         }
         System::Delay(1);
     }
