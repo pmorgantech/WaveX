@@ -145,7 +145,7 @@ void Host::Receive() {
         for (unsigned i = 1; i <= size; ++i) {
             WaveX::Protocol::MidiClockEventMessage clock_event;
             if (clock_.Feed(packet[i], received_at_, clock_event))
-                inter_mcu_send_midi_clock(clock_event);
+                midi_forward_clock(clock_event);
             WaveX::Midi::Event event;
             if (!parser_.Feed(packet[i], event))
                 continue;

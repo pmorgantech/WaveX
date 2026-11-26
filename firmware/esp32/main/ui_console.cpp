@@ -546,7 +546,11 @@ void dispatch(const Command& c) {
         len = AppendKvInt(out, sizeof(out), len, "queueovf", s.queue_overflows);
         len = AppendKvInt(out, sizeof(out), len, "framing", s.framing_errors);
         len = AppendKvInt(out, sizeof(out), len, "parity", s.parity_errors);
-        AppendKvInt(out, sizeof(out), len, "breaks", s.breaks);
+        len = AppendKvInt(out, sizeof(out), len, "breaks", s.breaks);
+        // Sends the link refused (logged at most once a second) and MIDI
+        // events/clock dropped because of them.
+        len = AppendKvInt(out, sizeof(out), len, "sendfail", inter_mcu_send_failures());
+        AppendKvInt(out, sizeof(out), len, "mididrop", midi_forward_dropped());
         write_reply(out);
 #else
         reply_err(seq, "nolink");

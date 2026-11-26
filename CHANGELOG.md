@@ -122,6 +122,12 @@ versioning and release process.
   the buffer is rejected instead of truncated to a different file. Diag CPU
   load values are clamped before conversion.
 
+- A down inter-MCU link no longer floods the ESP32 log. Failed link sends
+  are logged at most once a second with the number not logged since, and
+  MIDI input no longer logs each dropped note or controller. Dropped MIDI
+  events and clock messages, which were not counted before, are now
+  counted; the console `LINK` verb reports `sendfail` and `mididrop`.
+
 - Open Voice, Preset, Pool and Bank pages now reread when the Daisy reboots
   and the link never drops. The Daisy can restart its Pool generation and Bank
   revision at the same numbers, so before this fix the open page kept pages,

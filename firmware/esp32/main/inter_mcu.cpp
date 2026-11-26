@@ -8,6 +8,7 @@
 #include "../../shared/uart_protocol/uart_protocol.h"
 #include "comm/listener_slot.h"
 #include "comm/note_delivery.h"
+#include "comm/rate_limited_log.h"
 #include "comm/statistics.h"
 #include "comm/task_mutex.h"
 #include "midi_settings_store.h"
@@ -84,9 +85,36 @@ static portMUX_TYPE s_sample_mem_lock = portMUX_INITIALIZER_UNLOCKED;
 static WaveX::Comm::ListenerSlot<wavex_envelope_chunk_cb_t> s_envelope_chunk_listener;
 static WaveX::Comm::ListenerSlot<wavex_voice_status_cb_t> s_voice_status_listener;
 
+// Failed sends, logged at most once a second. A down link fails every send
+// (each MIDI clock tick, note and poll), and one line per failure floods the
+// console and costs the sending tasks the time to print it.
+static portMUX_TYPE s_send_fail_lock = portMUX_INITIALIZER_UNLOCKED;
+static WaveX::Comm::RateLimitedLog s_send_fail_log(1000);
+
+static void report_send_failure(uint8_t msg_type, bool ready) {
+    uint32_t suppressed = 0;
+    taskENTER_CRITICAL(&s_send_fail_lock);
+    const bool log =
+        s_send_fail_log.Record(static_cast<uint32_t>(esp_timer_get_time() / 1000), suppressed);
+    taskEXIT_CRITICAL(&s_send_fail_lock);
+    if (log)
+        ESP_LOGE(TAG,
+                 WAVEX_MCU_LINK_NAME " %s (msg=0x%02X, %u more since last report)",
+                 ready ? "send failed" : "link not ready",
+                 msg_type,
+                 static_cast<unsigned>(suppressed));
+}
+
+uint32_t inter_mcu_send_failures() {
+    taskENTER_CRITICAL(&s_send_fail_lock);
+    const uint32_t total = s_send_fail_log.total();
+    taskEXIT_CRITICAL(&s_send_fail_lock);
+    return total;
+}
+
 static int send_link_message(uint8_t msg_type, const void* payload, uint16_t len) {
     if (!s_link_initialized || !s_link_started) {
-        ESP_LOGE(TAG, WAVEX_MCU_LINK_NAME " link not ready (msg=0x%02X)", msg_type);
+        report_send_failure(msg_type, false);
         return -1;
     }
 
@@ -95,9 +123,8 @@ static int send_link_message(uint8_t msg_type, const void* payload, uint16_t len
 #else
     int result = uart_link_send(msg_type, payload, len);
 #endif
-    if (result < 0) {
-        ESP_LOGE(TAG, WAVEX_MCU_LINK_NAME " send failed (msg=0x%02X)", msg_type);
-    }
+    if (result < 0)
+        report_send_failure(msg_type, true);
     return result;
 }
 

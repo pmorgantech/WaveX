@@ -267,9 +267,8 @@ void inter_mcu_retire_notes(WaveX::Comm::NoteSource source) {
     delivery.Retire(source);
     delivery.Service(SendNote);
 }
-esp_err_t inter_mcu_send_midi_clock(const WaveX::Protocol::MidiClockEventMessage& e) {
+void midi_forward_clock(const WaveX::Protocol::MidiClockEventMessage& e) {
     clocks.push_back(e);
-    return ESP_OK;
 }
 void midi_forward_event(const WaveX::Midi::Event& e, WaveX::Comm::NoteSource source) {
     using namespace WaveX;

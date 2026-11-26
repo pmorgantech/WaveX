@@ -25,6 +25,9 @@ class StatisticsManager;
 // Immutable snapshot under a short SMP lock; a missing/expired heartbeat
 // returns boot 0 and retires the local epoch. No LVGL/cache allocation here.
 WaveX::Comm::SampleSessionSnapshot inter_mcu_sample_session();
+// Link sends that failed since boot (link not ready or the send refused).
+// The log reports them at most once a second; this count is complete.
+uint32_t inter_mcu_send_failures();
 void inter_mcu_observe_backend_session(uint64_t boot);
 
 esp_err_t inter_mcu_init(StatisticsManager& statistics);

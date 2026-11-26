@@ -24,7 +24,8 @@ extern "C" {
  * @brief Install the MIDI UART driver and start its sole reader/writer task.
  *
  * Requires inter_mcu_init()/inter_mcu_start() to have run - forwarded
- * notes are dropped (with a log) until the link is up.
+ * events are dropped (and counted, see midi_forward_dropped()) until the
+ * link is up.
  *
  * @return ESP_OK on success (also when the feature is compiled out)
  */
@@ -48,8 +49,10 @@ esp_err_t midi_task_stop(void);
 }
 
 #include "note_source.h"
+#include "spi_protocol/protocol.h"
 
 #include "midi/midi_stream_parser.hpp"
+#include <cstdint>
 
 /**
  * @brief Forward a parsed MIDI event to the Daisy over the inter-MCU link.
@@ -60,4 +63,15 @@ esp_err_t midi_task_stop(void);
  */
 void midi_forward_event(const WaveX::Midi::Event& ev,
                         WaveX::Comm::NoteSource source = WaveX::Comm::NoteSource::Midi);
+
+/**
+ * @brief Forward a MIDI clock/transport event; a refused send is counted.
+ */
+void midi_forward_clock(const WaveX::Protocol::MidiClockEventMessage& message);
+
+/**
+ * @brief Events and clock messages from any MIDI input the link refused
+ *        since boot.
+ */
+uint32_t midi_forward_dropped();
 #endif

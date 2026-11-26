@@ -24,7 +24,7 @@
 #include "midi/clock_input.hpp"
 #include <atomic>
 
-static const char* TAG = "midi_task";
+[[maybe_unused]] static const char* TAG = "midi_task";
 
 // No receive-channel filter here any more. Routing is per Track on the
 // backend (Track.midi_in; track-and-patch-model.md §2.2): this task forwards
@@ -36,41 +36,42 @@ static const char* TAG = "midi_task";
 // Shared with the USB MIDI reader (usb_midi_task.cpp) - declared in
 // midi_task.h. Not gated on WAVEX_ESP_DIN_MIDI_ENABLED so either
 // transport can be compiled out independently.
+// Events and clock messages the link refused. Counted rather than logged:
+// a down link refuses every one, and the link itself already logs failed
+// sends at a bounded rate.
+static std::atomic<uint32_t> s_midi_dropped{0};
+
+static void count_drop(esp_err_t err) {
+    if (err != ESP_OK)
+        s_midi_dropped.fetch_add(1, std::memory_order_relaxed);
+}
+
 void midi_forward_event(const WaveX::Midi::Event& ev, WaveX::Comm::NoteSource source) {
     switch (ev.type) {
-        case WaveX::Midi::EventType::NoteOn: {
-            esp_err_t err = inter_mcu_send_note_on_midi(ev.data1, ev.data2, ev.channel, source);
-            if (err != ESP_OK) {
-                ESP_LOGW(
-                    TAG, "note-on %u dropped (link send failed: %d)", (unsigned)ev.data1, (int)err);
-            }
+        case WaveX::Midi::EventType::NoteOn:
+            count_drop(inter_mcu_send_note_on_midi(ev.data1, ev.data2, ev.channel, source));
             break;
-        }
-        case WaveX::Midi::EventType::NoteOff: {
-            esp_err_t err = inter_mcu_send_note_off_midi(ev.data1, ev.channel, source);
-            if (err != ESP_OK) {
-                ESP_LOGW(TAG,
-                         "note-off %u dropped (link send failed: %d)",
-                         (unsigned)ev.data1,
-                         (int)err);
-            }
+        case WaveX::Midi::EventType::NoteOff:
+            count_drop(inter_mcu_send_note_off_midi(ev.data1, ev.channel, source));
             break;
-        }
-        case WaveX::Midi::EventType::ProgramChange: {
-            const WaveX::Protocol::MidiProgramMessage message(ev.data1, ev.channel);
-            if (inter_mcu_send_midi_program(message) != ESP_OK)
-                ESP_LOGW(TAG, "program change dropped (link send failed)");
+        case WaveX::Midi::EventType::ProgramChange:
+            count_drop(inter_mcu_send_midi_program({ev.data1, ev.channel}));
             break;
-        }
         case WaveX::Midi::EventType::ControlChange:
-            if (inter_mcu_send_midi_cc({ev.data1, ev.data2, ev.channel}) != ESP_OK)
-                ESP_LOGW(TAG, "control change dropped (link send failed)");
+            count_drop(inter_mcu_send_midi_cc({ev.data1, ev.data2, ev.channel}));
             break;
         case WaveX::Midi::EventType::ChannelPressure:
-            if (inter_mcu_send_midi_pressure({ev.data1, ev.channel}) != ESP_OK)
-                ESP_LOGW(TAG, "channel pressure dropped (link send failed)");
+            count_drop(inter_mcu_send_midi_pressure({ev.data1, ev.channel}));
             break;
     }
+}
+
+void midi_forward_clock(const WaveX::Protocol::MidiClockEventMessage& message) {
+    count_drop(inter_mcu_send_midi_clock(message));
+}
+
+uint32_t midi_forward_dropped() {
+    return s_midi_dropped.load(std::memory_order_relaxed);
 }
 
 #if WAVEX_ESP_DIN_MIDI_ENABLED
@@ -150,7 +151,7 @@ static void midi_task(void* arg) {
             for (int i = 0; i < n; ++i) {
                 WaveX::Protocol::MidiClockEventMessage message;
                 if (clock.Feed(buf[i], static_cast<uint32_t>(esp_timer_get_time()), message))
-                    inter_mcu_send_midi_clock(message);
+                    midi_forward_clock(message);
                 if (parser.Feed(buf[i], ev)) {
                     ++events_this_window;
                     midi_forward_event(ev);

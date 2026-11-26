@@ -456,9 +456,6 @@ hardware procedures remain in HV-034; unrelated maintenance stays below.
 Review of `firmware/esp32/main/` and `components/frontend_contracts` (UI out
 of scope). Not urgent individually; remove each entry as its fix lands.
 
-- **Suggestion — log floods on a down link:** failed sends log every event
-  (`inter_mcu.cpp`, `midi_task.cpp`) while dropped MIDI clock is not counted.
-  Rate-limit and count. Revisit with HV-014 jitter triage.
 - **Suggestion — panel loop load:** the priority-5 panel task scans all eight
   pots every 2 ms and commits pot NVS inline. Measure its CPU share before
   slowing the pot schedule. The console `PANEL` verb now reports `load`

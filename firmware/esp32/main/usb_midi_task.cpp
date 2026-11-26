@@ -176,7 +176,7 @@ static void usb_midi_task(void* arg) {
             for (uint32_t i = 0; i < count; ++i) {
                 WaveX::Protocol::MidiClockEventMessage message;
                 if (clock.Feed(bytes[i], at_us, message))
-                    inter_mcu_send_midi_clock(message);
+                    midi_forward_clock(message);
                 if (parser.Feed(bytes[i], ev))
                     midi_forward_event(ev, WaveX::Comm::NoteSource::UsbDevice);
             }
