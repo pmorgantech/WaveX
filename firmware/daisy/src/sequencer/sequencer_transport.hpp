@@ -59,7 +59,9 @@ class SequencerTransport {
         output_control_seen_ = 0;
         output_continue_pending_ = false;
         held_clock_valid_ = false;
-        clock_out_stale_ = 0;
+        clock_out_stale_ = clock_out_recovered_ = 0;
+        clock_debt_ = clock_seq_ = 0;
+        clock_seq_valid_ = clock_catchup_ready_ = false;
         output_sequence_ = source_sequence_ = 0;
         using_midi_ = armed_ = false;
         clock_frame_ = 0;
@@ -714,6 +716,8 @@ class SequencerTransport {
         if (control != output_control_seen_) {
             output_control_seen_ = control;
             output_continue_pending_ = (control & 3) == 2;
+            clock_debt_ = 0;
+            clock_seq_valid_ = clock_catchup_ready_ = false;
             const uint8_t event = (control & 3) == 1   ? Protocol::MIDI_CLK_START
                                   : (control & 3) == 2 ? Protocol::MIDI_CLK_SPP
                                                        : Protocol::MIDI_CLK_STOP;
@@ -742,12 +746,27 @@ class SequencerTransport {
                 }
                 continue;
             }
+            if (!clock_seq_valid_) {  // the run's first tick, whether fresh or expired
+                clock_seq_ = static_cast<uint16_t>(entry.message.tick_seq - 1);
+                clock_seq_valid_ = true;
+            }
             if (clock_frame_published_.load(std::memory_order_relaxed) - entry.frame >
                 sample_rate_ / 20) {
                 ++clock_out_stale_;
                 continue;
             }
+            NoteClockSequence(entry.message.tick_seq);
             out = entry.message;
+            return true;
+        }
+        // Slaves count clocks to keep their position, so each tick lost to a
+        // full ring, expiry or a failed send is owed. One owed tick follows
+        // each fresh one: at most double rate until they have caught up.
+        if (clock_debt_ && clock_catchup_ready_) {
+            --clock_debt_;
+            clock_catchup_ready_ = false;
+            ++clock_out_recovered_;
+            out = {Protocol::MIDI_CLK_TICK, clock_seq_, 0};
             return true;
         }
         return false;
@@ -758,10 +777,14 @@ class SequencerTransport {
         if (message.event != Protocol::MIDI_CLK_TICK) {
             output_control_seen_ = 0;
             output_continue_pending_ = false;
+        } else {
+            AddClockDebt(1);
         }
     }
     // Ticks lost to a full ring or expired before the main loop sent them.
     uint32_t ClockOutputDrops() const { return clock_out_.Dropped() + clock_out_stale_; }
+    // Owed ticks sent late to bring external slaves back into step.
+    uint32_t ClockOutputRecovered() const { return clock_out_recovered_; }
 
     // Coalesced playhead snapshot for MSG_SEQ_PLAYHEAD. sync_state maps the
     // follower state to the wire encoding (0=internal,1=acquiring,2=locked,
@@ -1176,7 +1199,23 @@ class SequencerTransport {
     bool output_continue_pending_ = false;
     ClockEntry held_clock_{};
     bool held_clock_valid_ = false;
-    uint32_t clock_out_stale_ = 0;
+    uint32_t clock_out_stale_ = 0, clock_out_recovered_ = 0;
+    // A bar at 24 PPQN in 4/4; a longer stall leaves slaves behind.
+    static constexpr uint16_t kMaxClockDebt = 96;
+    uint16_t clock_debt_ = 0, clock_seq_ = 0;
+    bool clock_seq_valid_ = false, clock_catchup_ready_ = false;
+    void AddClockDebt(uint16_t ticks) {
+        clock_debt_ = ticks >= kMaxClockDebt - clock_debt_
+                          ? kMaxClockDebt
+                          : static_cast<uint16_t>(clock_debt_ + ticks);
+    }
+    void NoteClockSequence(uint16_t seq) {
+        const auto gap = static_cast<uint16_t>(seq - clock_seq_ - 1);
+        if (gap < 0x8000)
+            AddClockDebt(gap);
+        clock_seq_ = seq;
+        clock_catchup_ready_ = true;
+    }
     bool TakeHeldClock(ClockEntry& entry) {
         if (!held_clock_valid_)
             return false;

@@ -137,6 +137,10 @@ versioning and release process.
   state and reading the tick. Clock-out ticks that expire before the main
   loop sends them are now counted as drops.
 
+- External MIDI clock slaves no longer fall behind after a main-loop stall.
+  Clock-out ticks that were dropped or failed to send are repaid, one after
+  each fresh tick, up to one bar's worth.
+
 - A down inter-MCU link no longer floods the ESP32 log. Failed link sends
   are logged at most once a second with the number not logged since, and
   MIDI input no longer logs each dropped note or controller. Dropped MIDI

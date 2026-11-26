@@ -741,7 +741,40 @@ TEST(SequencerTransportTest, ExpiredClockTicksAreCountedAsDrops) {
     while (t.PopClockOut(out))
         sent += out.event == MIDI_CLK_TICK;
     EXPECT_GT(t.ClockOutputDrops(), 30u);
-    EXPECT_EQ(sent + t.ClockOutputDrops(), 48u);
+    EXPECT_EQ(sent, 48u - t.ClockOutputDrops() + t.ClockOutputRecovered());
+}
+
+TEST(SequencerTransportTest, DroppedClockTicksAreRepaidAtMostOnePerFreshTick) {
+    auto t = MakeTransport();
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    RunTicks(t, 1000);  // a one-second main-loop stall
+    SeqClockOutMessage out;
+    unsigned sent = 0, fresh = 0, extra = 0, last_seq = 0;
+    bool doubled = false;
+    for (int block = 0; block < 4000; ++block) {
+        RunTicks(t, 1);
+        while (t.PopClockOut(out)) {
+            if (out.event != MIDI_CLK_TICK)
+                continue;
+            ++sent;
+            if (out.tick_seq == last_seq) {
+                doubled |= ++extra > 1;  // more than one repaid tick per fresh one
+            } else {
+                last_seq = out.tick_seq;
+                extra = 0;
+                ++fresh;
+            }
+        }
+    }
+    const uint32_t drops = t.ClockOutputDrops();
+    EXPECT_GT(drops, 30u);
+    EXPECT_FALSE(doubled);
+    EXPECT_EQ(t.ClockOutputRecovered(), drops);
+    EXPECT_EQ(sent, last_seq);  // the slave has seen every tick
+    t.ApplyTransport({SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    RunTicks(t, 1);
+    while (t.PopClockOut(out))
+        EXPECT_NE(out.event, MIDI_CLK_TICK);
 }
 
 TEST(SequencerTransportTest, MidiSourceIsPinnedAndProjectStopDisarms) {

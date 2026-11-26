@@ -495,12 +495,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 - **Save durability:** the `.wxp.old` rotation, the `sounds.wxb` write
   order, the recording sidecar order and the temp-file sweep can each leave a
   half-written state after a power cut.
-- **Sequencer clock-out resync (needs a decision):** clock ticks more than
-  50 ms late, or lost to a full ring, are dropped (counted in
-  `ClockOutputDrops`), and nothing resyncs external slaves afterwards, so each
-  drop leaves them a clock behind. The options are Stop/SPP/Continue (MIDI
-  slaves honour SPP only when stopped, so this cuts their notes), a bounded
-  catch-up burst, or driving clock out from a timer or the ESP32.
 - **Retired PCM GC:** collection runs only when idle, so it can starve under
   steady use, and its removal notices to the frontend can be dropped.
 - **SFZ import:**
@@ -511,6 +505,10 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Low**
 
+- **Clock-out catch-up cap:** dropped clock ticks are repaid at most one
+  bar's worth (96). A longer main-loop stall still leaves external slaves
+  behind until the next Start/Continue. The catch-up's double rate has not
+  been tried against a hardware slave.
 - **Callback and DSP:**
   - `cpu_max` is kept since boot rather than over a window.
   - A notch in the ladder filter.
