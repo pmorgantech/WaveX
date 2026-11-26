@@ -247,6 +247,37 @@ TEST(SequencerTransportTest, EditsPreserveFiredRetriggersAndRespectNewBoundaries
     }
 }
 
+TEST(SequencerTransportTest, LaunchedPatternKeepsItsStepZeroRatchets) {
+    auto t = MakeTransport();
+    static WaveX::Sequencer::Pattern next{};
+    next = {};
+    auto& step = next.tracks[0].steps[0];
+    step.on = true;
+    step.SetPad(0, 100);
+    step.retrig_count = 2;
+    step.retrig_rate_ticks = 4;
+    WaveX::Sequencer::Pattern* buffer = &next;
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    ASSERT_TRUE(t.LaunchPattern(buffer, 1));
+    // 16 sixteenths at 120 BPM: the launch lands at frame 96000.
+    const auto events = RunTicks(t, 2100);
+    std::vector<uint64_t> retrigger_frames;
+    for (const auto& event: events)
+        if (event.track == 0 && event.is_retrig)
+            retrigger_frames.push_back(event.frame);
+    EXPECT_EQ(retrigger_frames, (std::vector<uint64_t>{97000, 98000}));
+}
+
+TEST(SequencerTransportTest, MicroOffsetIsClampedWithinOneStep) {
+    auto t = MakeTransport();
+    t.ApplyPatternOp({SEQ_OP_SET_STEP_MICRO, 0, 1, 0, 0, 30000});
+    t.ApplyPatternOp({SEQ_OP_SET_STEP_MICRO, 0, 2, 0, 0, -30000});
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    RunTicks(t, 1);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[1].micro_offset, 23);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[2].micro_offset, -23);
+}
+
 TEST(SequencerTransportTest, PlaybackRowsIgnoreUncommittedEditorChanges) {
     auto t = MakeTransport();
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
@@ -699,6 +730,18 @@ TEST(SequencerTransportTest, ContinuePublishesSppBeforeContinueAndClock) {
     ASSERT_TRUE(t.PopClockOut(out));
     EXPECT_EQ(out.event, MIDI_CLK_TICK);
     EXPECT_FALSE(t.PopClockOut(out));
+}
+
+TEST(SequencerTransportTest, ExpiredClockTicksAreCountedAsDrops) {
+    auto t = MakeTransport();
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    RunTicks(t, 1000);  // 48 ticks queued, all but the last few over 50 ms old
+    SeqClockOutMessage out;
+    unsigned sent = 0;
+    while (t.PopClockOut(out))
+        sent += out.event == MIDI_CLK_TICK;
+    EXPECT_GT(t.ClockOutputDrops(), 30u);
+    EXPECT_EQ(sent + t.ClockOutputDrops(), 48u);
 }
 
 TEST(SequencerTransportTest, MidiSourceIsPinnedAndProjectStopDisarms) {

@@ -126,6 +126,10 @@ class SequencerScheduler {
     // In-place editor commits retain the already-fired step's retriggers.
     // A Pattern replacement/launch keeps the default fresh scheduling state.
     void SetPattern(const Pattern* pattern, bool preserve_retriggers = false) {
+        // The same Pattern again (a launch or song section the scheduler has
+        // already switched to and fired step 0 of) keeps that step's ratchets.
+        if (pattern == pattern_)
+            preserve_retriggers = true;
         const uint8_t old_length = geometry_length_;
         const uint16_t old_interval = geometry_interval_;
         pattern_ = pattern;
@@ -590,7 +594,10 @@ class SequencerScheduler {
     double ComputeTriggerTick(uint8_t track_index, uint8_t step_index, uint32_t loop_count) const {
         double boundary = StepBoundaryTicks(step_index, loop_count);
         const Step& step = pattern_->tracks[track_index].steps[step_index];
-        return boundary + static_cast<double>(step.micro_offset);
+        // Clamped here too: a loaded Pattern or a later scale change can leave
+        // a stored offset wider than the current step.
+        return boundary + static_cast<double>(ClampMicroOffset(step.micro_offset,
+                                                               StepIntervalTicks(pattern_->scale)));
     }
 
     void AdoptGeometry() {

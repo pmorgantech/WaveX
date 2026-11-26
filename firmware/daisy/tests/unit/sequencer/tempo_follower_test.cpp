@@ -330,6 +330,25 @@ TEST(TempoFollowerTest, DropoutEntersFreewheelAndKeepsPhaseMonotonic) {
     EXPECT_EQ(tf.State(), SyncLockState::Locked);
 }
 
+// Acquisition runs at the nominal 120 BPM while a 90 BPM master is measured,
+// so the phase has drifted by over a tick when lock happens. The servo must
+// pull it back to the Start anchor rather than adopt the offset.
+TEST(TempoFollowerTest, LockConvergesOnTheStartAnchorNotTheAcquisitionPhase) {
+    TempoFollower tf;
+    tf.Init(48000, 48);
+    tf.SetNominalBpm(120.0f);
+    tf.SetSyncSource(true);
+    tf.OnStart();
+
+    constexpr int kClocks = 2000;
+    SimulateClocks(tf, kClocks, [](int) { return PeriodUsForBpm(90.0); });
+
+    ASSERT_EQ(tf.State(), SyncLockState::Locked);
+    // Phase is sampled up to one 1 ms control tick before the clock (0.144
+    // internal ticks at 90 BPM); the acquisition offset was about 1.3.
+    EXPECT_NEAR(tf.PhaseTicks(), 4.0 * kClocks, 0.3);
+}
+
 TEST(TempoFollowerTest, ResumeAfterDropoutDoesNotStepPhase) {
     TempoFollower tf;
     tf.Init(48000, 48);

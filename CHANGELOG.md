@@ -122,6 +122,21 @@ versioning and release process.
   the buffer is rejected instead of truncated to a different file. Diag CPU
   load values are clamped before conversion.
 
+- A step-0 ratchet on a launched pattern or a new song section plays all its
+  repeats instead of one. A step micro offset is clamped to within one step
+  either side, on edit and at playback, so an out-of-range value can no
+  longer stall the Track's later steps or block edit commits.
+
+- MIDI clock sync locks onto the master's Start/Continue position instead of
+  holding the phase offset built up while acquiring the tempo (about 9 ms
+  with a 90 BPM master), and keeps that anchor through a freewheel and
+  re-acquire.
+
+- The first MIDI clock-out tick after Start or Continue is no longer dropped
+  when the audio callback runs between the main loop reading the transport
+  state and reading the tick. Clock-out ticks that expire before the main
+  loop sends them are now counted as drops.
+
 - A down inter-MCU link no longer floods the ESP32 log. Failed link sends
   are logged at most once a second with the number not logged since, and
   MIDI input no longer logs each dropped note or controller. Dropped MIDI

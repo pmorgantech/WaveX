@@ -58,6 +58,8 @@ class SequencerTransport {
         output_control_.store(0);
         output_control_seen_ = 0;
         output_continue_pending_ = false;
+        held_clock_valid_ = false;
+        clock_out_stale_ = 0;
         output_sequence_ = source_sequence_ = 0;
         using_midi_ = armed_ = false;
         clock_frame_ = 0;
@@ -387,7 +389,8 @@ class SequencerTransport {
                 auto& step = EditStep(m.track, m.step);
                 step.retrig_count = m.arg_u8 > kMaxRetrigCount ? kMaxRetrigCount : m.arg_u8;
                 step.retrig_rate_ticks = static_cast<uint8_t>(m.arg_u16 & 0xff);
-                step.micro_offset = m.arg_s16;
+                step.micro_offset =
+                    ClampMicroOffset(m.arg_s16, StepIntervalTicks(pending_pattern_->scale));
                 break;
             }
             case SEQ_OP_TRACK_MUTE:
@@ -726,11 +729,24 @@ class SequencerTransport {
             return true;
         }
         ClockEntry entry;
-        for (unsigned i = 0; i < 64 && clock_out_.Pop(entry); ++i) {
-            if (entry.control != control ||
-                clock_frame_published_.load(std::memory_order_relaxed) - entry.frame >
-                    sample_rate_ / 20)
+        for (unsigned i = 0; i < 64 && (TakeHeldClock(entry) || clock_out_.Pop(entry)); ++i) {
+            if (entry.control != control) {
+                // The callback may have stored a newer Start/Continue and
+                // pushed its first tick after the load above. That tick
+                // belongs to the new run: send the transport event first and
+                // keep the tick for the next call instead of discarding it.
+                if (entry.control == output_control_.load(std::memory_order_acquire)) {
+                    held_clock_ = entry;
+                    held_clock_valid_ = true;
+                    return PopClockOut(out);
+                }
                 continue;
+            }
+            if (clock_frame_published_.load(std::memory_order_relaxed) - entry.frame >
+                sample_rate_ / 20) {
+                ++clock_out_stale_;
+                continue;
+            }
             out = entry.message;
             return true;
         }
@@ -744,7 +760,8 @@ class SequencerTransport {
             output_continue_pending_ = false;
         }
     }
-    uint32_t ClockOutputDrops() const { return clock_out_.Dropped(); }
+    // Ticks lost to a full ring or expired before the main loop sent them.
+    uint32_t ClockOutputDrops() const { return clock_out_.Dropped() + clock_out_stale_; }
 
     // Coalesced playhead snapshot for MSG_SEQ_PLAYHEAD. sync_state maps the
     // follower state to the wire encoding (0=internal,1=acquiring,2=locked,
@@ -1157,6 +1174,16 @@ class SequencerTransport {
     // Foreground-owned cursor for the transport mailbox.
     uint32_t output_control_seen_ = 0;
     bool output_continue_pending_ = false;
+    ClockEntry held_clock_{};
+    bool held_clock_valid_ = false;
+    uint32_t clock_out_stale_ = 0;
+    bool TakeHeldClock(ClockEntry& entry) {
+        if (!held_clock_valid_)
+            return false;
+        held_clock_valid_ = false;
+        entry = held_clock_;
+        return true;
+    }
     uint32_t clock_frame_ = 0;
     double next_output_tick_ = 0;
     uint16_t output_sequence_ = 0, position_ = 0, source_sequence_ = 0;

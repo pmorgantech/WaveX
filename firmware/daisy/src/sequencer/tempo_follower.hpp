@@ -130,12 +130,15 @@ class TempoFollower {
         const double delta = static_cast<double>(esp_delta_us) /
                              (per_tick_interval ? 1.0 : static_cast<double>(clocks_elapsed));
         last_clock_frame_ = frame_counter_;
+        // Count position from the Start/Continue/Locate anchor in every
+        // state. Counting only while Locked meant the lock re-anchored at
+        // whatever phase acquisition had drifted to, and the servo then held
+        // that offset for good.
+        if (playing_)
+            clock_index_since_anchor_ += clocks_elapsed;
         // First/batched clocks still carry position, but no usable period.
-        if (delta < 3800.0 || delta > 2500000.0) {
-            if (state_ == SyncLockState::Locked)
-                clock_index_since_anchor_ += clocks_elapsed;
+        if (delta < 3800.0 || delta > 2500000.0)
             return;
-        }
 
         if (state_ == SyncLockState::Unlocked) {
             ResetAcquisition();
@@ -194,13 +197,11 @@ class TempoFollower {
         }
 
         // Phase servo: how far is our free-running phase from where this
-        // clock "should" be, given the anchor established at lock time?
-        clock_index_since_anchor_ += clocks_elapsed;
-        const double expected_phase =
-            anchor_phase_ +
-            kInternalTicksPerMidiClock * static_cast<double>(clock_index_since_anchor_);
-        const double raw_error = phase_ - expected_phase;
-        phase_error_ = kPhaseErrorEmaAlpha * raw_error + (1.0 - kPhaseErrorEmaAlpha) * phase_error_;
+        // clock "should" be, given the Start/Continue anchor?
+        if (state_ != SyncLockState::Locked)
+            return;
+        phase_error_ =
+            kPhaseErrorEmaAlpha * RawPhaseError() + (1.0 - kPhaseErrorEmaAlpha) * phase_error_;
     }
 
     // Advances the free-running phase by exactly one control tick. Must be
@@ -274,11 +275,23 @@ class TempoFollower {
         rejected_count_ = 0;
     }
 
+    double RawPhaseError() const {
+        return phase_ - (anchor_phase_ + kInternalTicksPerMidiClock *
+                                             static_cast<double>(clock_index_since_anchor_));
+    }
+
+    // Keeps the transport's anchor: the error acquisition (or a freewheel)
+    // built up is servoed out at the trim rate instead of adopted. Without a
+    // running transport there is no anchor yet, so lock at the current phase.
     void EnterLocked() {
         state_ = SyncLockState::Locked;
-        phase_error_ = 0.0;
-        anchor_phase_ = phase_;
-        clock_index_since_anchor_ = 0;
+        if (playing_) {
+            phase_error_ = RawPhaseError();
+        } else {
+            phase_error_ = 0.0;
+            anchor_phase_ = phase_;
+            clock_index_since_anchor_ = 0;
+        }
     }
 
     void PushDeltaHistory(double delta) {

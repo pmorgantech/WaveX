@@ -495,9 +495,12 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 - **Save durability:** the `.wxp.old` rotation, the `sounds.wxb` write
   order, the recording sidecar order and the temp-file sweep can each leave a
   half-written state after a power cut.
-- **Sequencer:** step-0 ratchets, the `micro_offset` range, the tempo
-  follower's lock phase, a clock-out drop and resync, and a race on the first
-  clock-out tick.
+- **Sequencer clock-out resync (needs a decision):** clock ticks more than
+  50 ms late, or lost to a full ring, are dropped (counted in
+  `ClockOutputDrops`), and nothing resyncs external slaves afterwards, so each
+  drop leaves them a clock behind. The options are Stop/SPP/Continue (MIDI
+  slaves honour SPP only when stopped, so this cuts their notes), a bounded
+  catch-up burst, or driving clock out from a timer or the ESP32.
 - **Retired PCM GC:** collection runs only when idle, so it can starve under
   steady use, and its removal notices to the frontend can be dropped.
 - **SFZ import:**
@@ -543,6 +546,9 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   - Candidate PCM leaks on STALE.
   - The preset session lacks a null check.
   - `DebugStreamState` can divide by zero.
+- **Comm:** `overflows` in `UartLinkSend` (`daisy_uart_link.cpp`) is set but
+  unused when `UART_LOGE` compiles out, so the firmware build warns
+  (`-Wunused-but-set-variable`).
 - **Structure:** split `audio_engine.cpp`, a file of more than 4,000 lines.
 
 ### Melodic follow-ups

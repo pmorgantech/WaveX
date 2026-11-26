@@ -62,6 +62,14 @@ inline uint16_t StepIntervalTicks(StepScale scale) {
     return 24;  // unreachable for a valid enum value; Sixteenth is the sane default
 }
 
+// A micro offset is kept within one step either side of its grid tick. Steps
+// fire in order, so a larger offset would hold back every later step on the
+// Track (and, on Track 0, the edit-commit boundary) until it fired.
+inline int16_t ClampMicroOffset(int16_t micro, uint16_t interval) {
+    const int limit = interval > 0 ? interval - 1 : 0;
+    return static_cast<int16_t>(micro > limit ? limit : micro < -limit ? -limit : micro);
+}
+
 // Per-step parameter override ("p-lock", Elektron-style). param_id is a
 // ControlParameter (protocol.h) value, but this header deliberately does
 // not depend on protocol.h - the scheduler core is transport-agnostic;
