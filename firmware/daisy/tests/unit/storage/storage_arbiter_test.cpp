@@ -1,0 +1,59 @@
+#include "storage/storage_arbiter.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+using namespace WaveX::Storage;
+
+TEST(StorageArbiterTest, OwnersAreDistinctBitsCoveringTheWholeSet) {
+    const Owners owners[] = {kVoicePreview,
+                             kRecording,
+                             kSampleFile,
+                             kSampleProcess,
+                             kUsbStorage,
+                             kSampleLoad,
+                             kBank,
+                             kProject,
+                             kPatterns,
+                             kLoader,
+                             kCardFormat};
+    Owners seen = 0;
+    for (const Owners owner: owners) {
+        EXPECT_EQ(owner & (owner - 1), 0) << "one bit each";
+        EXPECT_EQ(seen & owner, 0) << "no two owners share a bit";
+        seen |= owner;
+    }
+    EXPECT_EQ(seen, kAllOwners);
+}
+
+TEST(StorageArbiterTest, BlocksOnlyOnABusyOwnerInTheConflictSet) {
+    EXPECT_FALSE(Blocks(0, Conflicts::kExclusive));
+    EXPECT_TRUE(Blocks(kCardFormat, Conflicts::kExclusive));
+    EXPECT_FALSE(Blocks(kCardFormat, Conflicts::kAnyJob));
+    EXPECT_TRUE(Blocks(kCardFormat | kLoader, Conflicts::kAnyJob));
+}
+
+// The table reproduces the per-caller lists it replaced; a change to it is a
+// behaviour change and belongs in the changelog.
+TEST(StorageArbiterTest, SessionsLeaveThemselvesOutOfTheirOwnSets) {
+    EXPECT_FALSE(Blocks(kProject, Conflicts::kProject));
+    EXPECT_FALSE(Blocks(kBank, Conflicts::kBank));
+    EXPECT_FALSE(Blocks(kRecording, Conflicts::kRecording));
+    EXPECT_TRUE(Blocks(kCardFormat, Conflicts::kProject));
+    EXPECT_TRUE(Blocks(kCardFormat, Conflicts::kBank));
+    EXPECT_TRUE(Blocks(kCardFormat, Conflicts::kRecording));
+}
+
+TEST(StorageArbiterTest, SequenceAndSceneOpsIgnoreTheAuditionAsBefore) {
+    EXPECT_FALSE(Blocks(kVoicePreview | kRecording | kProject, Conflicts::kSequence));
+    EXPECT_TRUE(Blocks(kBank, Conflicts::kSequence));
+    EXPECT_TRUE(Blocks(kPatterns, Conflicts::kSequence));
+    EXPECT_FALSE(Blocks(kVoicePreview | kBank | kProject, Conflicts::kScene));
+    EXPECT_TRUE(Blocks(kRecording, Conflicts::kScene));
+}
+
+TEST(StorageArbiterTest, LinkGatedOpsCheckOnlyWhatTheGateLetsThrough) {
+    EXPECT_EQ(Conflicts::kPatternFile, kRecording | kSampleLoad);
+    EXPECT_EQ(Conflicts::kVoiceOp, kVoicePreview | kRecording | kSampleLoad);
+}
+}  // namespace

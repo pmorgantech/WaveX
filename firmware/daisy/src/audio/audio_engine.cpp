@@ -2178,7 +2178,7 @@ static bool refill_sd_buffer() {
                 // this audition's read handle (reopened below) may be open,
                 // so skip it while any other card job could hold a file.
                 if ((HAL_SD_GetError(&hsd1) & SDMMC_ERROR_DATA_CRC_FAIL) != 0u &&
-                    !StorageJobBusy() && !WaveX::Storage::CardService::Busy()) {
+                    !StorageBusy(Storage::Conflicts::kExclusive)) {
                     WaveX::Storage::SdSdio::DowngradeSpeed();
                 }
                 // Retry the failed read itself. bytes_remaining is relative
@@ -3177,7 +3177,7 @@ void OnSeqFileOp(const SeqFileOpMessage& request) {
         WaveX::PatternStore::Request(request,
                                      s_pattern_exchange_storage.Get(),
                                      ProjectBusy() || s_mixer_controls.RecallBusy() ||
-                                         s_recording.Get().Busy() || SampleLoadBusy());
+                                         StorageBusy(Storage::Conflicts::kPatternFile));
     if (accepted && (request.op == SEQ_FILE_SAVE_COPY || request.op == SEQ_FILE_LOAD))
         CloseWav();  // file jobs own SD bandwidth; resident Track voice instances continue
 }
@@ -3189,10 +3189,8 @@ void OnSongOp(const SeqSongOpMessage& request) {
     if (!IsValidSeqSongOp(request))
         return;
     if (s_project_session.Get()) {
-        if (s_project_session.Get()->RequestSong(
-                request,
-                BankBusy() || SampleFileBusy() || SampleLoadBusy() || SfzLoader::Busy() ||
-                    PatternStore::Busy() || Storage::CardService::Busy()) &&
+        if (s_project_session.Get()->RequestSong(request,
+                                                 StorageBusy(Storage::Conflicts::kSequence)) &&
             request.op == SEQ_SONG_PLAY)
             PublishSequencerVoiceMap();
     } else {
@@ -3209,10 +3207,7 @@ void OnSceneOp(const SceneOpMessage& request) {
     if (!IsValidSceneOp(request))
         return;
     if (s_project_session.Get()) {
-        s_project_session.Get()->RequestScene(
-            request,
-            s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() || SfzLoader::Busy() ||
-                PatternStore::Busy() || Storage::CardService::Busy());
+        s_project_session.Get()->RequestScene(request, StorageBusy(Storage::Conflicts::kScene));
     } else {
         SceneStatusMessage status;
         status.request_id = request.request_id;
@@ -3226,10 +3221,8 @@ void OnPatternSlotOp(const SeqSlotOpMessage& request) {
     if (!IsValidSeqSlotOp(request))
         return;
     if (s_project_session.Get()) {
-        s_project_session.Get()->RequestPattern(
-            request,
-            BankBusy() || SampleFileBusy() || SampleLoadBusy() || SfzLoader::Busy() ||
-                PatternStore::Busy() || Storage::CardService::Busy());
+        s_project_session.Get()->RequestPattern(request,
+                                                StorageBusy(Storage::Conflicts::kSequence));
     } else {
         SeqSlotStatusMessage status;
         status.request_id = request.request_id;
@@ -3252,11 +3245,8 @@ void OnProjectOp(const ProjectOpMessage& request) {
         Comm::LinkSend(MSG_PROJECT_STATUS, &status, sizeof(status));
         return;
     }
-    const bool accepted = s_project_session.Get()->Request(
-        request,
-        PreviewBusy() || s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() ||
-            BankBusy() || SfzLoader::Busy() || PatternStore::Busy() ||
-            Storage::CardService::Busy());
+    const bool accepted =
+        s_project_session.Get()->Request(request, StorageBusy(Storage::Conflicts::kProject));
     if (accepted) {
         CancelEnvelopeJob();
         CloseWav();
@@ -3294,10 +3284,9 @@ BankJobMetrics DebugBankJobMetrics() {
 bool BankBusy() {
     return s_bank_session.Get() && s_bank_session.Get()->Busy();
 }
+// The Bank's own Loader use is part of its job: the Loader counts only while it is idle.
 static bool BankExternalBusy() {
-    return PreviewBusy() || s_recording.Get().Busy() || SampleLoadBusy() ||
-           (s_project_session.Get() && s_project_session.Get()->Busy()) || PatternStore::Busy() ||
-           SampleFileBusy() || Storage::CardService::Busy() || (!BankBusy() && SfzLoader::Busy());
+    return StorageBusy(Storage::Conflicts::kBank & ~(BankBusy() ? Storage::kLoader : 0u));
 }
 static void BankAccepted() {
 #if WAVEX_DEBUG_HARNESS_ENABLED
@@ -3355,7 +3344,7 @@ void OnPoolOp(const PoolOpMessage& request) {
         Comm::LinkSend(MSG_POOL_STATUS, &status, sizeof(status));
         return;
     }
-    s_pool_session.Get()->Request(request, BankBusy() || BankExternalBusy());
+    s_pool_session.Get()->Request(request, StorageBusy(Storage::Conflicts::kExclusive));
 }
 // Preset slot commands share the Bank owner's exclusion too.
 void OnPresetOp(const PresetOpMessage& request) {
@@ -3369,7 +3358,7 @@ void OnPresetOp(const PresetOpMessage& request) {
         Comm::LinkSend(MSG_PRESET_STATUS, &status, sizeof(status));
         return;
     }
-    s_preset_session.Get()->Request(request, BankBusy() || BankExternalBusy());
+    s_preset_session.Get()->Request(request, StorageBusy(Storage::Conflicts::kExclusive));
 }
 void OnPresetPageReq(const PresetPageReqMessage& request) {
     if (!IsValidPresetPageReq(request))
@@ -3389,7 +3378,7 @@ void OnPresetEditOp(const PresetEditOpMessage& request) {
         Comm::LinkSend(MSG_PRESET_EDIT_SYNC, &reply, sizeof(reply));
         return;
     }
-    s_preset_session.Get()->Edit(request, BankBusy() || BankExternalBusy());
+    s_preset_session.Get()->Edit(request, StorageBusy(Storage::Conflicts::kExclusive));
 }
 void OnPoolPageReq(const PoolPageReqMessage& request) {
     if (!IsValidPoolPageReq(request))
@@ -3425,7 +3414,7 @@ void PumpProjectSession() {
     // Commands waiting for their Track stop run again first, under the same
     // exclusion they were admitted with.
     if (auto& presets = s_preset_session.Get(); presets) {
-        presets->Resume(BankBusy() || BankExternalBusy());
+        presets->Resume(StorageBusy(Storage::Conflicts::kExclusive));
         if (presets->ReplyPending() &&
             Comm::LinkSend(MSG_PRESET_STATUS, &presets->Status(), sizeof(PresetStatusMessage)) >= 0)
             presets->ReplySent();
@@ -3435,7 +3424,7 @@ void PumpProjectSession() {
             presets->EditReplySent();
     }
     if (auto& pool = s_pool_session.Get(); pool) {
-        pool->Resume(BankBusy() || BankExternalBusy());
+        pool->Resume(StorageBusy(Storage::Conflicts::kExclusive));
         if (pool->ReplyPending() &&
             Comm::LinkSend(MSG_POOL_STATUS, &pool->Status(), sizeof(PoolStatusMessage)) >= 0)
             pool->ReplySent();
@@ -3490,17 +3479,34 @@ void PumpProjectSession() {
         Comm::LinkSend(MSG_SCENE_STATUS, &session->SceneStatus(), sizeof(SceneStatusMessage)) >= 0)
         session->SceneReplySent();
 }
+// The one place that knows which job owns what (storage/storage_arbiter.hpp).
+Storage::Owners BusyStorageOwners() {
+    Storage::Owners busy = 0;
+    const auto mark = [&busy](bool on, Storage::Owners owner) {
+        if (on)
+            busy |= owner;
+    };
+    mark(PreviewBusy(), Storage::kVoicePreview);
+    mark(s_recording.Get().Busy(), Storage::kRecording);
+    mark(s_sample_file_job.Get().Busy(), Storage::kSampleFile);
+    mark(s_sample_process.Get().Busy(), Storage::kSampleProcess);
+    mark(s_usb_storage.Get().Busy(), Storage::kUsbStorage);
+    mark(SampleLoadBusy(), Storage::kSampleLoad);
+    mark(BankBusy(), Storage::kBank);
+    mark(s_project_session.Get() && s_project_session.Get()->Busy(), Storage::kProject);
+    mark(WaveX::PatternStore::Busy(), Storage::kPatterns);
+    mark(SfzLoader::Busy(), Storage::kLoader);
+    mark(Storage::CardService::Busy(), Storage::kCardFormat);
+    return busy;
+}
+bool StorageBusy(Storage::Owners conflicts) {
+    return Storage::Blocks(BusyStorageOwners(), conflicts);
+}
 bool StorageJobBusy() {
-    return PreviewBusy() || s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() ||
-           BankBusy() || (s_project_session.Get() && s_project_session.Get()->Busy()) ||
-           SfzLoader::Busy() || WaveX::PatternStore::Busy();
+    return StorageBusy(Storage::Conflicts::kAnyJob);
 }
 void OnRecordOp(const RecordOpMessage& request) {
-    const bool other_busy = PreviewBusy() || SampleFileBusy() || SampleLoadBusy() || BankBusy() ||
-                            (s_project_session.Get() && s_project_session.Get()->Busy()) ||
-                            SfzLoader::Busy() || WaveX::PatternStore::Busy() ||
-                            Storage::CardService::Busy();
-    s_recording.Get().Request(request, other_busy);
+    s_recording.Get().Request(request, StorageBusy(Storage::Conflicts::kRecording));
 }
 void PumpRecording() {
     s_recording.Get().Pump(System::GetNow());
@@ -3536,7 +3542,7 @@ static bool UsbPlaybackIdle() {
 }
 void OnSampleProcessOp(const SampleProcessOpMessage& request) {
     auto& session = s_sample_process.Get();
-    session.Request(request, StorageJobBusy() || Storage::CardService::Busy());
+    session.Request(request, StorageBusy(Storage::Conflicts::kExclusive));
     if (session.Busy()) {
         CloseWav();
         CancelEnvelopeJob();
@@ -3639,7 +3645,7 @@ static UsbStorageOpMessage s_usb_storage_deferred{};
 static bool s_usb_storage_deferring = false;
 static void AdmitUsbStorageOp(const UsbStorageOpMessage& request) {
     auto& job = s_usb_storage.Get();
-    const bool available = !StorageJobBusy() && !Storage::CardService::Busy();
+    const bool available = !StorageBusy(Storage::Conflicts::kExclusive);
     bool idle = UsbPlaybackIdle();
     if (available && idle && request.op != USB_STORAGE_GET && request.op != USB_STORAGE_CANCEL &&
         request.request_id != job.Reply().operation_id) {
@@ -3728,7 +3734,7 @@ void OnSampleFileOp(const SampleFileOpMessage& request) {
     if (request.op == SAMPLE_FILE_GET || request.request_id == status.active_request_id ||
         request.request_id == status.completed_request_id)
         return;
-    if (StorageJobBusy() || Storage::CardService::Busy()) {
+    if (StorageBusy(Storage::Conflicts::kExclusive)) {
         // Do not replace the active operation or its eventual result.
         status.completed_request_id = request.request_id;
         status.completed_op = request.op;
@@ -4096,7 +4102,7 @@ void OnVoicePreviewOp(const VoicePreviewOpMessage& m) {
             reply.error = VOICE_PREVIEW_AUDIO_BUSY;
             return;
         }
-        if (StorageJobBusy() || Storage::CardService::Busy() || UsbStorageBusy()) {
+        if (StorageBusy(Storage::Conflicts::kExclusive)) {
             reply.error = VOICE_PREVIEW_BUSY;
             return;
         }
@@ -4168,7 +4174,7 @@ void OnVoicePreviewOp(const VoicePreviewOpMessage& m) {
             reply.error = VOICE_PREVIEW_AUDIO_BUSY;
             return;
         }
-        s_preset_session.Get()->Edit(edit, BankBusy() || BankExternalBusy());
+        s_preset_session.Get()->Edit(edit, StorageBusy(Storage::Conflicts::kExclusive));
         reply.preset_error = s_preset_session.Get()->EditSync().error;
         return;
     }
@@ -4464,7 +4470,7 @@ void OnPadSoundOp(const VoicePadSoundOpMessage& request) {
 }
 
 void OnVoiceOp(const VoiceOpMessage& request) {
-    if (PreviewBusy() || s_recording.Get().Busy() || SampleLoadBusy()) {
+    if (StorageBusy(Storage::Conflicts::kVoiceOp)) {
         VoiceStatusMessage status;
         status.request_id = request.request_id;
         status.slot = request.slot;
@@ -4589,8 +4595,7 @@ void OnSampleLoad(const SampleLoadMessage& sl, uint32_t request_id) {
         ReportSampleLoadFailed(sl.sample_id, SAMPLE_LOAD_FAIL_NO_SDRAM, request_id);
         return;
     }
-    if (StorageJobBusy() || Storage::CardService::Busy() ||
-        !s_sample_load.Get().Begin(sl, request_id)) {
+    if (StorageBusy(Storage::Conflicts::kExclusive) || !s_sample_load.Get().Begin(sl, request_id)) {
         ReportSampleLoadFailed(sl.sample_id, SAMPLE_LOAD_FAIL_BUSY, request_id);
         return;
     }

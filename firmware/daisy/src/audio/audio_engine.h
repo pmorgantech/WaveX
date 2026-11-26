@@ -4,6 +4,7 @@
 
 #include "../config.hpp"
 #include "stop_state.hpp"
+#include "storage/storage_arbiter.hpp"
 #include <cstdint>
 #if WAVEX_AUDIO_ENGINE_ENABLED
 
@@ -224,7 +225,10 @@ void OnCvCalGet(const WaveX::Protocol::CvCalGetMessage& m);
 void OnCvTest(const WaveX::Protocol::CvTestMessage& m);
 // Load the persisted calibration table (call once at boot, after SD mount).
 void LoadCvCalFromSd();
-bool StorageJobBusy();
+// Storage arbitration (storage/storage_arbiter.hpp). Main-loop only.
+WaveX::Storage::Owners BusyStorageOwners();
+bool StorageBusy(WaveX::Storage::Owners conflicts);
+bool StorageJobBusy();  // StorageBusy(Conflicts::kAnyJob): every job but card format
 bool SampleFileBusy();
 bool UsbStorageBusy();
 bool UsbResidentPlaybackAllowed();

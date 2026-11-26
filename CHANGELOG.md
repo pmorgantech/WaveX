@@ -41,6 +41,15 @@ versioning and release process.
 
 ### Changed
 
+- Daisy storage admission goes through one arbiter
+  (`storage/storage_arbiter.hpp`). Each job that can own the card, the sample
+  pools or the stop boundary has an owner bit, `BusyStorageOwners()` builds
+  the busy set from the jobs' own state in one place, and every admission asks
+  with a named conflict set instead of its own list of busy predicates. The
+  sets reproduce the lists they replace, so behaviour is unchanged; host tests
+  pin the table. There is no separate lease token: the main loop is the only
+  admitter and each job is busy from the call that admits it.
+
 - ESP32 dead code removed: the unused unified-packet path in `PacketRouter`
   (`route_packet`, which also held a 2 KB stack buffer), the meter callback,
   the UI, panel, PCNT and UART task stop paths that nothing called, the SPI
