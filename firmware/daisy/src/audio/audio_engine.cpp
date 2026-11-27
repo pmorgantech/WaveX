@@ -70,6 +70,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/preset_session.hpp"
 #include "storage/project_session.hpp"
 #include "storage/sample_file_job.hpp"
+#include "storage/save_recovery.hpp"
 #include "storage/usb_host_storage.hpp"
 #include "storage/usb_storage_job.hpp"
 #include "track_live_updates.hpp"
@@ -887,6 +888,7 @@ static BssStatic<std::optional<Storage::PoolSession>> s_pool_session;
 static BssStatic<std::optional<Storage::PresetSession>> s_preset_session;
 static BssStatic<Storage::SampleFileJob> s_sample_file_job;
 static BssStatic<Storage::UsbStorageJob> s_usb_storage;
+static BssStatic<Storage::SaveRecovery> s_save_recovery;
 static bool s_usb_storage_lease = false;
 static bool s_usb_storage_copy = false;
 static uint32_t s_usb_sd_generation = 0;
@@ -3497,6 +3499,7 @@ Storage::Owners BusyStorageOwners() {
     mark(WaveX::PatternStore::Busy(), Storage::kPatterns);
     mark(SfzLoader::Busy(), Storage::kLoader);
     mark(Storage::CardService::Busy(), Storage::kCardFormat);
+    mark(s_save_recovery.Get().Busy(), Storage::kRecovery);
     return busy;
 }
 bool StorageBusy(Storage::Owners conflicts) {
@@ -3510,6 +3513,34 @@ void OnRecordOp(const RecordOpMessage& request) {
 }
 void PumpRecording() {
     s_recording.Get().Pump(System::GetNow());
+}
+// One recovery pass per mounted card, before anything else writes to it: a pass
+// starts only while no storage job runs, and blocks every admission until done.
+void PumpSaveRecovery() {
+    static uint32_t swept_generation = 0, pass_generation = 0;
+    auto& job = s_save_recovery.Get();
+    const bool mounted = Storage::SdSdio::IsMounted();
+    const uint32_t generation = Storage::SdSdio::MediaGeneration();
+    if (job.Busy()) {
+        if (!mounted || generation != pass_generation) {
+            job.Cancel();  // that card is gone; the next mount gets its own pass
+            return;
+        }
+        job.Pump();
+        if (!job.Busy()) {
+            swept_generation = pass_generation;
+            if (job.Restored() || job.Removed() || job.Failed())
+                WaveX::Log::PrintLine("SAVE_RECOVERY restored=%u removed=%u failed=%u",
+                                      job.Restored(),
+                                      job.Removed(),
+                                      job.Failed());
+        }
+        return;
+    }
+    if (!mounted || generation == swept_generation || StorageBusy(Storage::Conflicts::kExclusive))
+        return;
+    pass_generation = generation;
+    job.Start();
 }
 bool SampleProcessBusy() {
     return s_sample_process.Get().Busy() && !s_sample_process.Get().Saving();

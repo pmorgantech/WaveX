@@ -241,9 +241,9 @@ void SampleFileJob::Finish(uint8_t error) {
         error = SAMPLE_FILE_IO;
     if (wave_owned_ && f_unlink(wave_temp_) != FR_OK)
         error = SAMPLE_FILE_IO;
-    if (sidecar_owned_ && f_unlink(sidecar_) != FR_OK)
+    if (wave_published_ && f_unlink(destination_) != FR_OK)
         error = SAMPLE_FILE_IO;
-    temp_owned_ = wave_owned_ = sidecar_owned_ = false;
+    temp_owned_ = wave_owned_ = wave_published_ = false;
     error_ = error;
     phase_ = Phase::Idle;
 }
@@ -733,7 +733,17 @@ void SampleFileJob::Pump() {
             return;
         }
         case Phase::Publish: {
-            if (!copy_) {
+            if (copy_) {
+                // The WAV first: a reset between the renames leaves a playable WAV,
+                // never a sidecar with no WAV that blocks the name (Prepare refuses
+                // either). Mount recovery removes the sidecar temp.
+                if (f_rename(wave_temp_, destination_) != FR_OK) {
+                    Finish(SAMPLE_FILE_IO);
+                    return;
+                }
+                wave_owned_ = false;
+                wave_published_ = true;
+            } else {
                 FILINFO info{};
                 const auto found = f_stat(sidecar_, &info);
                 if (found != FR_NO_FILE &&
@@ -746,15 +756,7 @@ void SampleFileJob::Pump() {
                 Finish(SAMPLE_FILE_IO);
                 return;
             }
-            temp_owned_ = false;
-            if (copy_) {
-                sidecar_owned_ = true;
-                if (f_rename(wave_temp_, destination_) != FR_OK) {
-                    Finish(SAMPLE_FILE_IO);
-                    return;
-                }
-                wave_owned_ = sidecar_owned_ = false;
-            }
+            temp_owned_ = wave_published_ = false;
             // Keep the old sidecar as a recovery copy until the next successful
             // save preflight validates the current one. No unlink/replace gap.
             Finish(SAMPLE_FILE_OK);

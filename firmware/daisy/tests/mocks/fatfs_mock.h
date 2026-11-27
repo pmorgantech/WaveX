@@ -5,6 +5,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Mock FatFS types and functions for unit testing
@@ -123,6 +124,7 @@ class MockFatFS {
         free_clusters = 1024 * 1024;
         cluster_sectors = 1;
         mkdir_result = FR_OK;
+        renames.clear();
         opendir_result_ = FR_OK;
         readdir_successes_before_failure_ = -1;
         readdir_fail_result_ = FR_DISK_ERR;
@@ -136,6 +138,8 @@ class MockFatFS {
     uint32_t free_clusters = 1024 * 1024;
     uint32_t cluster_sectors = 1;
     FRESULT mkdir_result = FR_OK;
+    // Every successful f_rename, in order: commit-order tests read it.
+    std::vector<std::pair<std::string, std::string>> renames;
     std::vector<uint8_t>* MutableFile(const char* path) {
         auto it = files_.find(path);
         return it == files_.end() ? nullptr : &it->second;

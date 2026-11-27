@@ -227,6 +227,7 @@ FRESULT f_rename(const char* from, const char* to) {
         return FR_NO_FILE;
     fs.AddFile(to, *data);
     fs.RemoveFile(from);
+    fs.renames.emplace_back(from, to);
     return FR_OK;
 }
 FRESULT f_unlink(const char* path) {

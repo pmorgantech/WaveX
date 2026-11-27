@@ -50,7 +50,7 @@ class RecordingSave {
     uint8_t error_ = Protocol::REC_OK, last_result_ = 0;
     bool preserve_metadata_ = false;
     const char* directory_ = "/wavex/recordings";
-    bool open_ = false, wave_owned_ = false, meta_owned_ = false, sidecar_owned_ = false;
+    bool open_ = false, wave_owned_ = false, meta_owned_ = false, wave_published_ = false;
 };
 // Shared only by mutually exclusive foreground edit/Voice save jobs.
 RecordingSave& EditedSampleWriter();

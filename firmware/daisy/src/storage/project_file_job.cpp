@@ -21,16 +21,18 @@ bool ProjectFileJob::Begin(const char* name) {
     source_ = nullptr;
     scratch_ = nullptr;
     bytes_ = 0;
-    io_failed_ = replace_ = false;
+    io_failed_ = replace_ = hold_ = false;
     result_ = Result::Working;
     return true;
 }
 bool ProjectFileJob::SaveCopy(const Sequencer::Project& project,
                               uint32_t request_id,
-                              bool replace) {
+                              bool replace,
+                              bool hold) {
     if (!request_id || !Begin(project.name))
         return false;
     replace_ = replace;
+    hold_ = hold;
     source_ = &project;
     std::snprintf(temporary_,
                   sizeof(temporary_),
@@ -83,7 +85,7 @@ void ProjectFileJob::Finish(Result result) {
             result = Result::IoError;
         open_ = false;
     }
-    if (owned_temp_) {
+    if (owned_temp_ && !hold_) {
         if (f_unlink(temporary_) != FR_OK)
             result = Result::IoError;
         owned_temp_ = false;
@@ -93,8 +95,24 @@ void ProjectFileJob::Finish(Result result) {
     result_ = result;
 }
 void ProjectFileJob::Cancel() {
-    if (Busy())
+    if (Busy() || result_ == Result::Prepared)
         Finish(Result::Cancelled);
+}
+bool ProjectFileJob::Commit() {
+    if (result_ != Result::Prepared)
+        return false;
+    result_ = Result::Working;  // phase_ is already Publish
+    return true;
+}
+bool ProjectFileJob::Discard() {
+    if (Busy())
+        return false;
+    if (result_ == Result::Prepared)
+        Finish(Result::Cancelled);
+    if (!owned_temp_)
+        return true;
+    owned_temp_ = false;
+    return f_unlink(temporary_) == FR_OK;
 }
 void ProjectFileJob::Pump() {
     if (!Busy())
@@ -125,6 +143,10 @@ void ProjectFileJob::Pump() {
                     return;
                 }
                 phase_ = Phase::Publish;
+                if (hold_) {
+                    result_ = Result::Prepared;  // Commit() resumes at Publish
+                    return;
+                }
             }
             break;
         }

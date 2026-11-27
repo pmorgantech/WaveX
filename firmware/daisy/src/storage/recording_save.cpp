@@ -150,10 +150,10 @@ void RecordingSave::Finish(uint8_t error) {
             f_unlink(temp_);
         if (meta_owned_)
             f_unlink(meta_temp_);
-        if (sidecar_owned_)
-            f_unlink(sidecar_);
+        if (wave_published_)
+            f_unlink(path_);
     }
-    wave_owned_ = meta_owned_ = sidecar_owned_ = false;
+    wave_owned_ = meta_owned_ = wave_published_ = false;
     error_ = error;
     phase_ = Phase::Idle;
     pcm_ = nullptr;
@@ -275,20 +275,23 @@ void RecordingSave::Pump() {
             return;
         }
         case Phase::Publish:
-            last_result_ = f_rename(meta_temp_, sidecar_);
-            if (last_result_ != FR_OK) {
-                Finish(REC_IO);
-                return;
-            }
-            meta_owned_ = false;
-            sidecar_owned_ = true;
+            // The WAV first: a reset between the renames leaves a playable WAV with
+            // default trims, never a sidecar with no WAV that blocks the name (Open
+            // refuses either file existing). Mount recovery removes the .met temp.
             last_result_ = f_rename(temp_, path_);
             if (last_result_ != FR_OK) {
                 Finish(REC_IO);
                 return;
             }
             wave_owned_ = false;
-            sidecar_owned_ = false;
+            wave_published_ = true;
+            last_result_ = f_rename(meta_temp_, sidecar_);
+            if (last_result_ != FR_OK) {
+                Finish(REC_IO);
+                return;
+            }
+            meta_owned_ = false;
+            wave_published_ = false;
             Finish(REC_OK);
             return;
     }

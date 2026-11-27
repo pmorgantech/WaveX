@@ -34,6 +34,7 @@ ProjectSession::ProjectSession(SampleMemMgr& memory,
       songs_(exchange) {}
 ProjectSession::~ProjectSession() {
     file_.Cancel();
+    file_.Discard();
     ReleaseScratch();
     if (current_)
         current_->~Project();
@@ -588,9 +589,27 @@ void ProjectSession::Pump() {
                 Finish(PROJECT_DEPENDENCY);
                 break;
             }
-            phase_ = Phase::Swap;
+            // The Project file is written in full before either Bank moves, and its
+            // temporary stays until the end: mount recovery (save_recovery.hpp) puts
+            // the previous Bank back for any Save whose temporary is still there.
+            if (!file_.SaveCopy(
+                    *scratch_, request_.request_id, request_.op == PROJECT_SAVE, true)) {
+                Finish(FileError());
+                break;
+            }
+            phase_ = Phase::Prepare;
             break;
         }
+        case Phase::Prepare:
+            file_.Pump();
+            if (file_.Busy())
+                break;
+            if (file_.Status() != ProjectFileJob::Result::Prepared) {
+                Finish(FileError());
+                break;
+            }
+            phase_ = Phase::Swap;
+            break;
         case Phase::Swap: {
             // The new Bank takes the old one's place; the old one waits aside until the
             // Project file is in place too, so a failure can put it back.
@@ -624,10 +643,8 @@ void ProjectSession::Pump() {
             }
             sounds_temp_ = false;
             sounds_published_ = true;
-            if (!file_.SaveCopy(*scratch_, request_.request_id, request_.op == PROJECT_SAVE))
-                Finish(FileError());
-            else
-                phase_ = Phase::Save;
+            file_.Commit();  // Prepared: the rename that publishes it consumes the temporary
+            phase_ = Phase::Save;
             break;
         }
         case Phase::Save:
@@ -822,8 +839,8 @@ void ProjectSession::Pump() {
             break;
         case Phase::Cleanup: {
             // Put the files back after a failed Save, one step per pump: the temporary
-            // Bank, then a new Bank already in place, then the previous Bank, then a
-            // folder this request created.
+            // Bank, then a new Bank already in place, then the previous Bank, then the
+            // Project file's temporary, then a folder this request created.
             char path[128], leaf[40];
             if (sounds_temp_) {
                 std::snprintf(leaf,
@@ -856,6 +873,9 @@ void ProjectSession::Pump() {
                 sounds_old_ = false;
                 break;
             }
+            // The Project file's temporary goes last (see Phase::Prepare).
+            if (!file_.Discard())
+                result_ = PROJECT_IO;
             if (owned_directory_) {
                 if (f_unlink(directory_) != FR_OK)
                     result_ = PROJECT_IO;

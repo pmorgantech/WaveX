@@ -59,6 +59,26 @@ TEST_F(RecordingSaveTest, LongUserNameUsesShortExclusiveTransactionFiles) {
     EXPECT_EQ(MockFatFS::Instance().GetFile("/wavex/recordings/00001234.tmp"), nullptr);
     EXPECT_EQ(MockFatFS::Instance().GetFile("/wavex/recordings/00001234.met"), nullptr);
 }
+// The WAV is published before its sidecar: a reset between the renames leaves a
+// playable take, never a sidecar alone that blocks the name. A sidecar rename that
+// fails takes the published WAV back out.
+TEST_F(RecordingSaveTest, PublishesTheWavBeforeItsSidecar) {
+    auto& fs = MockFatFS::Instance();
+    ASSERT_TRUE(job.Begin(0x21, "Order", pcm.data(), 3000, 2));
+    Finish();
+    ASSERT_EQ(job.Error(), REC_OK);
+    ASSERT_EQ(fs.renames.size(), 2u);
+    EXPECT_EQ(fs.renames[0].second, "/wavex/recordings/Order.wav");
+    EXPECT_EQ(fs.renames[1].second, "/wavex/recordings/Order.wav.wxs");
+    ASSERT_TRUE(job.Begin(0x22, "Blocked", pcm.data(), 3000, 2));
+    job.Pump();  // past the existence check
+    fs.AddFile("/wavex/recordings/Blocked.wav.wxs", {1});
+    Finish();
+    EXPECT_EQ(job.Error(), REC_IO);
+    EXPECT_EQ(fs.GetFile("/wavex/recordings/Blocked.wav"), nullptr);
+    EXPECT_EQ(fs.GetFile("/wavex/recordings/00000022.tmp"), nullptr);
+    EXPECT_EQ(fs.GetFile("/wavex/recordings/00000022.met"), nullptr);
+}
 TEST_F(RecordingSaveTest, SavesSilentOddMonoLengthWithoutTrimmingItAway) {
     ASSERT_TRUE(job.Begin(1, "Mono", pcm.data(), 3001, 1));
     Finish();

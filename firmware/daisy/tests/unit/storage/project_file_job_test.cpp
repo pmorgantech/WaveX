@@ -180,4 +180,41 @@ TEST_F(ProjectFileJobTest, MissingTruncatedAndCloseFailedLoadsAreNotSuccessful) 
     // The live Project was never handed to the decoder.
     EXPECT_EQ(project->patterns[127].pattern.tracks[15].steps[63].PadVelocity(5), 91);
 }
+// A held save stops with the new file complete beside the old one; the caller
+// commits it, or discards the temporary itself, even after a failure.
+TEST_F(ProjectFileJobTest, HeldSaveWaitsForCommitAndKeepsItsTemporaryForTheCaller) {
+    auto& fs = MockFatFS::Instance();
+    const char* temp = "0:/wavex/projects/.Session-00000009.tmp";
+    ASSERT_TRUE(job.SaveCopy(*project, 9, false, true));
+    EXPECT_EQ(Complete(), Result::Prepared);
+    EXPECT_NE(fs.GetFile(temp), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Session.wxp"), nullptr);
+    job.Pump();  // nothing moves until Commit()
+    EXPECT_EQ(job.Status(), Result::Prepared);
+    ASSERT_TRUE(job.Commit());
+    EXPECT_EQ(Complete(), Result::Saved);
+    EXPECT_EQ(fs.GetFile(temp), nullptr);
+    EXPECT_NE(fs.GetFile("0:/wavex/projects/Session.wxp"), nullptr);
+    EXPECT_FALSE(job.Commit());
+    // Cancelled while held: the temporary stays until Discard().
+    ASSERT_TRUE(job.SaveCopy(*project, 10, true, true));
+    EXPECT_EQ(Complete(), Result::Prepared);
+    job.Cancel();
+    EXPECT_EQ(job.Status(), Result::Cancelled);
+    EXPECT_NE(fs.GetFile("0:/wavex/projects/.Session-0000000a.tmp"), nullptr);
+    EXPECT_TRUE(job.Discard());
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Session-0000000a.tmp"), nullptr);
+    // A publish that fails keeps the temporary too, and the old file stays.
+    const auto saved = *fs.GetFile("0:/wavex/projects/Session.wxp");
+    ASSERT_TRUE(job.SaveCopy(*project, 11, true, true));
+    EXPECT_EQ(Complete(), Result::Prepared);
+    fs.rename_result = FR_DISK_ERR;
+    ASSERT_TRUE(job.Commit());
+    EXPECT_EQ(Complete(), Result::IoError);
+    fs.rename_result = FR_OK;
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Session.wxp"), saved);
+    EXPECT_NE(fs.GetFile("0:/wavex/projects/.Session-0000000b.tmp"), nullptr);
+    EXPECT_TRUE(job.Discard());
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Session-0000000b.tmp"), nullptr);
+}
 }  // namespace

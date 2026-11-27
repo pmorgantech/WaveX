@@ -63,7 +63,7 @@ class SampleFileJob {
     bool normalize_ = false, render_fades_ = false, reverse_ = false, render_loop_ = false;
     bool eii_prepare_ = false;
     bool input_open_ = false, output_open_ = false, rom_ = false;
-    bool temp_owned_ = false, wave_owned_ = false, sidecar_owned_ = false;
+    bool temp_owned_ = false, wave_owned_ = false, wave_published_ = false;
     bool card_io_failed_ = false;
     uint8_t error_ = Protocol::SAMPLE_FILE_OK;
     Phase phase_ = Phase::Idle;

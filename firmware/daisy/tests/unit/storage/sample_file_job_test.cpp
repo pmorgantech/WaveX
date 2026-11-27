@@ -98,6 +98,33 @@ TEST_F(SampleFileJobTest, CopyYieldsAndPublishesIndependentAudioAndSidecar) {
     Begin(SAMPLE_FILE_COPY, 2);
     EXPECT_EQ(Complete(), SAMPLE_FILE_EXISTS);
 }
+// The WAV is published before its sidecar: a reset between the renames leaves a
+// playable WAV, not a sidecar that blocks the name; a failed sidecar rename takes
+// the published WAV back out.
+TEST_F(SampleFileJobTest, CopyPublishesTheWavBeforeItsSidecar) {
+    auto& fs = MockFatFS::Instance();
+    Begin(SAMPLE_FILE_COPY);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    ASSERT_EQ(fs.renames.size(), 2u);
+    EXPECT_EQ(fs.renames[0].second, "/samples/Copy.wav");
+    EXPECT_EQ(fs.renames[1].second, "/samples/Copy.wav.wxs");
+    fs.renames.clear();
+    SampleFileOpMessage request;
+    request.request_id = 7;
+    request.op = SAMPLE_FILE_COPY;
+    request.sample_id = 1234;
+    std::strcpy(request.name, "Late");
+    ASSERT_TRUE(job.Begin(request, "/samples/source.wav", geometry.sample));
+    for (unsigned i = 0; i < 100 && job.Busy() && !fs.GetFile("/samples/Late.wav-00000007.tmp");
+         ++i)
+        job.Pump();  // past the existence preflight
+    ASSERT_TRUE(job.Busy());
+    fs.AddFile("/samples/Late.wav.wxs", {1});  // the sidecar rename now fails
+    EXPECT_EQ(Complete(), SAMPLE_FILE_IO);
+    EXPECT_EQ(fs.GetFile("/samples/Late.wav"), nullptr);
+    EXPECT_EQ(fs.GetFile("/samples/Late.wav-00000007.tmp"), nullptr);
+    EXPECT_EQ(fs.GetFile("/samples/Late.wav.wxs-00000007.tmp"), nullptr);
+}
 
 TEST_F(SampleFileJobTest, EiiPreparationNormalizesSelectedStereoRangeAndRetainsSourceRate) {
     auto& fs = MockFatFS::Instance();

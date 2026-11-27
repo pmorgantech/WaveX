@@ -33,6 +33,7 @@ void Callback(daisy::AudioHandle::InputBuffer in,
 
 void OnRecordOp(const WaveX::Protocol::RecordOpMessage& request);
 void PumpRecording();
+void PumpSaveRecovery();  // mount-time recovery of interrupted saves (save_recovery.hpp)
 
 // Control/message hook APIs
 void OnControlChange(const WaveX::Protocol::ControlChangeMessage& m);

@@ -97,9 +97,10 @@ class ProjectSession {
         Clone,
         Capture,
         Assets,
-        Sounds,  // Save: the BankSession writes the folder Bank
-        Swap,    // Save: the new Bank takes the old one's place
-        Save,    // the Project file
+        Sounds,   // Save: the BankSession writes the folder Bank
+        Prepare,  // Save: the Project file written beside the old one, not yet in place
+        Swap,     // Save: the new Bank takes the old one's place
+        Save,     // the Project file
         Pause,
         StopVoices,  // Load / New: every Track stopped before the sounds change
         Read,

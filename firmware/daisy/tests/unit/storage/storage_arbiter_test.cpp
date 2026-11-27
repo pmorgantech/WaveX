@@ -16,7 +16,8 @@ TEST(StorageArbiterTest, OwnersAreDistinctBitsCoveringTheWholeSet) {
                              kProject,
                              kPatterns,
                              kLoader,
-                             kCardFormat};
+                             kCardFormat,
+                             kRecovery};
     Owners seen = 0;
     for (const Owners owner: owners) {
         EXPECT_EQ(owner & (owner - 1), 0) << "one bit each";
@@ -61,7 +62,21 @@ TEST(StorageArbiterTest, RecordingAndPatternFileWritesExcludeEachOther) {
 }
 
 TEST(StorageArbiterTest, LinkGatedOpsCheckOnlyWhatTheGateLetsThrough) {
-    EXPECT_EQ(Conflicts::kPatternFile, kRecording | kSampleLoad);
-    EXPECT_EQ(Conflicts::kVoiceOp, kVoicePreview | kRecording | kSampleLoad);
+    EXPECT_EQ(Conflicts::kPatternFile, kRecording | kSampleLoad | kRecovery);
+    EXPECT_EQ(Conflicts::kVoiceOp, kVoicePreview | kRecording | kSampleLoad | kRecovery);
+}
+
+// The mount-time recovery pass may move any save's files: every admission waits for it.
+TEST(StorageArbiterTest, MountRecoveryBlocksEveryAdmission) {
+    for (const Owners set: {Conflicts::kExclusive,
+                            Conflicts::kAnyJob,
+                            Conflicts::kRecording,
+                            Conflicts::kProject,
+                            Conflicts::kBank,
+                            Conflicts::kSequence,
+                            Conflicts::kScene,
+                            Conflicts::kPatternFile,
+                            Conflicts::kVoiceOp})
+        EXPECT_TRUE(Blocks(kRecovery, set)) << set;
 }
 }  // namespace

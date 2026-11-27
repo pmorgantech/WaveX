@@ -74,6 +74,7 @@ set(WAVEX_COLD_SOURCES
     src/storage/recording_save.cpp
     src/audio/recording_session.cpp
     src/storage/project_file_job.cpp
+    src/storage/save_recovery.cpp
     src/storage/project_session.cpp
     src/storage/project_patterns.cpp
     src/storage/project_songs.cpp
@@ -126,6 +127,7 @@ set(FIRMWARE_SOURCES
     src/storage/recording_save.cpp
     src/audio/recording_session.cpp
     src/storage/project_file_job.cpp
+    src/storage/save_recovery.cpp
     src/storage/project_session.cpp
     src/storage/project_patterns.cpp
     src/storage/project_songs.cpp

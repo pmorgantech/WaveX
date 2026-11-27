@@ -25,8 +25,9 @@ enum Owner : Owners {
     kPatterns = 1u << 8,       // PatternStore file job
     kLoader = 1u << 9,         // SfzLoader instrument load
     kCardFormat = 1u << 10,    // CardService format
+    kRecovery = 1u << 11,      // SaveRecovery mount-time pass
 };
-constexpr Owners kAllOwners = (1u << 11) - 1;
+constexpr Owners kAllOwners = (1u << 12) - 1;
 
 // Conflict sets: an admission is refused while any owner in its set is busy.
 // A set may include its own owner (the job then refuses a second request
@@ -53,9 +54,9 @@ constexpr Owners kSequence = kAllOwners & ~(kVoicePreview | Owner::kRecording | 
 constexpr Owners kScene = kAllOwners & ~(kVoicePreview | Owner::kBank | Owner::kProject);
 // Pattern file and Voice ops: the link gate already drops them while a Bank,
 // Project, sample file, USB or card format job runs, so only the rest count.
-// The PatternStore and the Loader check themselves.
-constexpr Owners kPatternFile = Owner::kRecording | kSampleLoad;
-constexpr Owners kVoiceOp = kVoicePreview | Owner::kRecording | kSampleLoad;
+// The PatternStore and the Loader check themselves. Mount recovery blocks them too.
+constexpr Owners kPatternFile = Owner::kRecording | kSampleLoad | Owner::kRecovery;
+constexpr Owners kVoiceOp = kVoicePreview | Owner::kRecording | kSampleLoad | Owner::kRecovery;
 }  // namespace Conflicts
 
 constexpr bool Blocks(Owners busy, Owners conflicts) {

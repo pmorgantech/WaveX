@@ -2259,6 +2259,19 @@ TEST_F(SfzLoaderTest, ProjectSaveOverwritesAtomicallyAndAFailedSaveLeavesThePrev
     EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set.wxp"), first_project);
     EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000004.tmp"), nullptr);
     EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SOUNDS);  // still unsaved
+    // The Project file is written in full before either Bank moves: one that cannot
+    // be written fails with nothing renamed, and leaves no temporary behind.
+    fs.renames.clear();
+    fs.write_limit = static_cast<int>(first_bank.size()) + 40;
+    ASSERT_TRUE(session.Request(ProjectRequest(40, PROJECT_SAVE, "Set")));
+    RunProject(session, exchange, transport);
+    EXPECT_NE(session.Status().error, PROJECT_OK);
+    fs.write_limit = -1;
+    EXPECT_TRUE(fs.renames.empty());
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set/sounds.wxb"), first_bank);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set.wxp"), first_project);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000028.tmp"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Set-00000028.tmp"), nullptr);
     // A rename that fails after the Bank moved aside puts the previous Bank back.
     fs.rename_result = FR_DISK_ERR;
     ASSERT_TRUE(session.Request(ProjectRequest(5, PROJECT_SAVE, "Set")));
@@ -2267,10 +2280,24 @@ TEST_F(SfzLoaderTest, ProjectSaveOverwritesAtomicallyAndAFailedSaveLeavesThePrev
     fs.rename_result = FR_OK;
     EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set/sounds.wxb"), first_bank);
     EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set.wxp"), first_project);
-    // The Save that succeeds replaces both files and leaves the Project clean.
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Set-00000005.tmp"), nullptr);
+    // The Save that succeeds replaces both files and leaves the Project clean. The
+    // Bank swaps first, and the Project file's rename commits the pair: mount
+    // recovery (save_recovery.hpp) rolls back any Save whose temporary survives.
+    fs.renames.clear();
     ASSERT_TRUE(session.Request(ProjectRequest(6, PROJECT_SAVE, "Set")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
+    using Rename = std::pair<std::string, std::string>;
+    EXPECT_EQ(
+        fs.renames,
+        (std::vector<Rename>{
+            {"0:/wavex/projects/Set/sounds.wxb", "0:/wavex/projects/Set/.sounds-00000006.old"},
+            {"0:/wavex/projects/Set/.sounds-00000006.tmp", "0:/wavex/projects/Set/sounds.wxb"},
+            {"0:/wavex/projects/Set.wxp", "0:/wavex/projects/Set.wxp.old"},
+            {"0:/wavex/projects/.Set-00000006.tmp", "0:/wavex/projects/Set.wxp"},
+        }));
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Set-00000006.tmp"), nullptr);
     EXPECT_NE(*fs.GetFile("0:/wavex/projects/Set/sounds.wxb"), first_bank);
     EXPECT_EQ(session.Dirty(), 0);
     EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000006.old"), nullptr);

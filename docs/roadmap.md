@@ -485,9 +485,16 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   the bypass.
 - **CC republishes the voice map:** every routed CC rebuilds and republishes
   the sequencer voice map. A CC stream turns that into main-loop churn.
-- **Save durability:** the `.wxp.old` rotation, the `sounds.wxb` write
-  order, the recording sidecar order and the temp-file sweep can each leave a
-  half-written state after a power cut.
+- **Save durability gaps** (the mount recovery pass covers the rest):
+  - Sample-copy and sidecar-edit temporaries beside WAVs outside
+    `0:/wavex/samples`, `/wavex/recordings` and `/wavex/edits` are not
+    swept.
+  - A Save As cut off before its `.wxp` was published leaves the Project
+    folder without a `.wxp`, and that name then answers EXISTS.
+  - Partial WAVs in a portable Bank's `banks/<name>/` folder are not
+    removed.
+  - Boot requests can briefly answer BUSY while the recovery pass runs. Measure
+    how long the pass takes on a full card.
 - **Retired PCM GC (needs a decision):** collection runs only when nothing
   sounds and the transport is stopped, so a long session of sample-editor
   Apply/Undo during playback fills SDRAM. Collecting during playback means

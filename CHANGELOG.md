@@ -13,6 +13,22 @@ versioning and release process.
 
 ### Fixed
 
+- Daisy saves now survive a power cut at any point:
+  - A Project Save writes its `.wxp` to a temporary in full before either Bank
+    moves. The rename of that `.wxp` commits the pair. Before, the
+    `sounds.wxb` swap ran before the Project file existed, so a cut could
+    leave a new Bank beside an old Project.
+  - Recordings and sample copies now publish the WAV before its sidecar. A cut
+    between the two renames leaves a playable WAV. Before, it left an orphan
+    `.wav.wxs` that blocked the name with EXISTS.
+  - A new recovery pass (`storage/save_recovery.hpp`) runs once per card
+    mount, one directory entry per main-loop pass. It holds every storage
+    admission while it runs. It rolls back an uncommitted Project Save (the old
+    `sounds.wxb` and `.wxp` come back), restores a `.wxp.old` that has no
+    `.wxp`, and drops the backups of a committed Save. It also removes
+    leftover request, recorder and sample-copy temporaries, and sidecars whose
+    WAV is missing. The pass logs `SAVE_RECOVERY` when it changes anything.
+
 - The Pool, Preset, Bank and Project sessions no longer block the Daisy main
   loop to stop Tracks either; `StopTracksAndWait` is gone. A Pool or Preset
   command, or a MIDI Program Change, whose stop is still pending waits with its
