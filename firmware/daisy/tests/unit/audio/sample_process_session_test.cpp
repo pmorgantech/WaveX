@@ -287,6 +287,24 @@ TEST_F(SampleProcessSessionTest, LinearCapturePublishesSavesAndUndoesWithoutChan
         EXPECT_EQ(session.Status().undo, 0);
     }
 }
+// A lease that cannot be taken fails the job: releasing one later that was
+// never taken would drop another holder's lease and retire the source early.
+TEST_F(SampleProcessSessionTest, UntakenSourceLeaseFailsTheJobAndFreesTheCandidate) {
+    pool.Find(original)->leases = UINT16_MAX;
+    wxsamp_stats_t before{};
+    memory.stats(&before);
+    const auto count = pool.Count();
+    Request(SAMPLE_PROCESS_NORMALIZE);
+    EXPECT_FALSE(session.Busy());
+    EXPECT_EQ(session.Status().error, SAMPLE_PROCESS_STALE);
+    EXPECT_EQ(pool.Find(original)->leases, UINT16_MAX);
+    EXPECT_EQ(pool.Count(), count);
+    wxsamp_stats_t after{};
+    memory.stats(&after);
+    EXPECT_EQ(after.largest_free_bytes, before.largest_free_bytes);
+    EXPECT_EQ(binding.zone.sample_id, original);
+}
+
 TEST(ResidentSampleRender, StereoReverseAndNormalizeAreChunkInvariant) {
     SampleMetadata m;
     m.total_frames = m.end_frame = m.loop_end = 1024;

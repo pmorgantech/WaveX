@@ -96,7 +96,12 @@ class SampleProcessSession {
                 Refresh();
                 return;
             }
-            pool_->Acquire(r.sample_id);
+            if (!pool_->Acquire(r.sample_id)) {
+                Storage::EditedSampleWriter().Cancel();
+                Complete(r, SAMPLE_PROCESS_STALE);
+                Refresh();
+                return;
+            }
             source_lease_ = r.sample_id;
             request_ = r;
             active_ = r.request_id;
@@ -139,7 +144,14 @@ class SampleProcessSession {
             Refresh();
             return;
         }
-        pool_->Acquire(r.sample_id);
+        // A lease not taken must not be released later: that would drop
+        // another holder's lease and retire the source early.
+        if (!pool_->Acquire(r.sample_id)) {
+            CancelCandidate();
+            Complete(r, SAMPLE_PROCESS_STALE);
+            Refresh();
+            return;
+        }
         source_lease_ = r.sample_id;
         if (!render_.Begin(plan,
                            static_cast<const int16_t*>(raw),
@@ -264,9 +276,11 @@ class SampleProcessSession {
     void CancelCandidate() {
         FreeWorkspace();
         if (auto* r = pool_->Find(candidate_)) {
-            if (r->payload.handle.len)
-                memory_->release(&r->payload.handle);
-            pool_->Remove(candidate_);
+            // Free the PCM only once the record is gone: a record Remove()
+            // refuses still points at it.
+            wxsamp_t handle = r->payload.handle;
+            if (pool_->Remove(candidate_) && handle.len)
+                memory_->release(&handle);
         }
         candidate_ = 0;
     }

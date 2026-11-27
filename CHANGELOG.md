@@ -23,6 +23,17 @@ versioning and release process.
 
 ### Fixed
 
+- Sample-editor and preview hardening on the Daisy:
+  - A sample-process request rejected as BUSY no longer closes the running
+    audition or cancels the envelope scan.
+  - A render or save fails STALE when the source lease cannot be taken,
+    instead of later releasing a lease it never held.
+  - A cancelled candidate's PCM is freed only after its record is removed.
+  - A preview USE with no preset session answers UNAVAILABLE instead of
+    faulting.
+  - The `STREAM` debug command no longer divides by zero.
+  - `UartLinkSend` no longer warns about `overflows` when `UART_LOGE`
+    compiles out.
 - Removed the dead `lfname` branches from the Daisy directory readers.
   libDaisy's FatFs returns the long name in `fname`, so those branches
   never compiled on the firmware. The FatFs test mock now matches the real

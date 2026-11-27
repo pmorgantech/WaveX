@@ -544,15 +544,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   - The song can cut notes.
   - A `memcpy` every callback.
   - The commit boundary is taken from Track 0.
-- **Engine control:**
-  - `OnSampleProcessOp` kills the audition on a rejected request.
-  - `Acquire` results are ignored.
-  - Candidate PCM leaks on STALE.
-  - The preset session lacks a null check.
-  - `DebugStreamState` can divide by zero.
-- **Comm:** `overflows` in `UartLinkSend` (`daisy_uart_link.cpp`) is set but
-  unused when `UART_LOGE` compiles out, so the firmware build warns
-  (`-Wunused-but-set-variable`).
 - **Structure:** split `audio_engine.cpp`, a file of more than 4,000 lines.
 
 ### Melodic follow-ups

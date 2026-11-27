@@ -522,6 +522,7 @@ int UartLinkSend(uint16_t msg_type, const void* payload, uint16_t len) {
                       "TX queue full (%lu overflows so far)",
                       static_cast<unsigned long>(overflows));
         }
+        (void)overflows;  // read only by UART_LOGE, which may compile out
         s_last_full_ms = now ? now : 1u;
         return -1;
     }

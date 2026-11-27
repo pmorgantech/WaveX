@@ -1273,6 +1273,8 @@ StreamDebugState DebugStreamState() {
     state.channels = static_cast<uint8_t>(s_wav.num_channels);
     state.bits = static_cast<uint8_t>(s_wav.bits_per_sample);
     const uint32_t bpf = s_wav.num_channels * (s_wav.bits_per_sample / 8u);
+    if (!bpf)
+        return state;
     state.start = (s_wav.region_start - s_wav.data_start) / bpf;
     state.end = (s_wav.region_end - s_wav.data_start) / bpf;
     state.loop_start = (s_wav.loop_start - s_wav.data_start) / bpf;
@@ -3578,8 +3580,11 @@ static bool UsbPlaybackIdle() {
 }
 void OnSampleProcessOp(const SampleProcessOpMessage& request) {
     auto& session = s_sample_process.Get();
+    // Only a job this request started owns the audition; a BUSY reject
+    // against a running job must leave it playing.
+    const bool was_busy = session.Busy();
     session.Request(request, StorageBusy(Storage::Conflicts::kExclusive));
-    if (session.Busy()) {
+    if (!was_busy && session.Busy()) {
         CloseWav();
         CancelEnvelopeJob();
     }
@@ -4197,6 +4202,10 @@ void OnVoicePreviewOp(const VoicePreviewOpMessage& m) {
         return;
     }
     if (m.op == VOICE_PREVIEW_USE) {
+        if (!s_preset_session.Get()) {
+            reply.error = VOICE_PREVIEW_UNAVAILABLE;
+            return;
+        }
         const auto selected = s_preview_selection;
         const auto* voices = SfzLoader::WorkingVoices();
         const auto* presets = SfzLoader::WorkingPresets();
