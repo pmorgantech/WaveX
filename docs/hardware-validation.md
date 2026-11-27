@@ -7782,10 +7782,14 @@ hashes and final state are recorded in `logs/voice-preview-20261018/final.json`.
 **Design:** [roadmap § Daisy backend audit](roadmap.md#daisy-backend-audit--2026-11-25).
 
 **Setup:** current paired images, loggers running, a recorded stereo output.
-For step 1, Track 1 plays the Quick Voice made from
-`/21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(10).wav` with its amp envelope
-at attack 400 ms, decay 500 ms, sustain 100 %, release 1500 ms. For the
-rebind, pick `VibratoAhsChr_C3.wav`, which is also resident.
+For step 1, Track 1 plays the Voice `HV053 Choir` (saved as
+`/wavex/voices/HV053 Choir.wxv`, from
+`/21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(10).wav`), with its amp
+envelope at attack 400 ms, decay 500 ms, sustain 100 %, release 1500 ms. The
+Preset `HV053 Vibrato` (`/wavex/voices/HV053 Vibrato.wxv`, from
+`VibratoAhsChr_C3.wav`) has the same envelope. Rebind with Presets: focus
+`HV053 Vibrato`, Assign, Track 1. Do not assign a bare sample: it makes a
+Quick Voice with the default 1 ms attack, which hides the fault.
 
 1. **Track rebind starts from silence.** Bind Track 1 to a Voice with a slow
    attack (around 200 ms) and a long sustain. Hold a note, then change Track 1's
