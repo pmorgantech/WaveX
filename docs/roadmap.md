@@ -350,7 +350,8 @@ brightness, browser and portable Bank checks remain in HV-018c, HV-034 and
 HV-038; full-Bank recovery and Voice portable saves remain in HV-016 and
 HV-036. Resident Program Change acceptance is HV-048 step 7. The
 2026-11-25 Daisy audit fixes passed their DWT and link checks; the rebind
-silence, cut-frame recovery and SD downgrade checks remain in HV-053.
+silence and cut-frame recovery checks remain in HV-053. The SD downgrade check
+is HV-054, deferred indefinitely: the bench has no CRC-prone card.
 
 MIDI clock out repays dropped ticks at double rate, at most one bar (96
 ticks; kept by decision 2026-11-26, so a longer stall leaves slaves behind

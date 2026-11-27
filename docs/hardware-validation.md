@@ -129,7 +129,8 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
 | HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8b host tests and firmware builds; selected two-board HIL passes (ROM waveforms, Clear all, Project files, navigation); panel navigation, listening and callback scan cost not run |
-| HV-053 | Daisy audit fixes needing physical checks (2026-11-25) | Partial | DWT and no-false-flush link checks passed 2026-11-27; rebind silence, UART cut-frame recovery and SD downgrade skip remain |
+| HV-053 | Daisy audit fixes needing physical checks (2026-11-25) | Partial | DWT and no-false-flush link checks passed 2026-11-27; rebind silence and UART cut-frame recovery remain |
+| HV-054 | SD downgrade skipped during a card job (2026-11-25) | Deferred | No CRC-error-prone card on the bench; deferred indefinitely 2026-11-27 |
 
 ### Cross-cutting validation inventory
 
@@ -7781,6 +7782,10 @@ hashes and final state are recorded in `logs/voice-preview-20261018/final.json`.
 **Design:** [roadmap § Daisy backend audit](roadmap.md#daisy-backend-audit--2026-11-25).
 
 **Setup:** current paired images, loggers running, a recorded stereo output.
+For step 1, Track 1 plays the Quick Voice made from
+`/21 - Vocals/8 Voice Aah Choir/8Voice AahChoir-(10).wav` with its amp envelope
+at attack 400 ms, decay 500 ms, sustain 100 %, release 1500 ms. For the
+rebind, pick `VibratoAhsChr_C3.wav`, which is also resident.
 
 1. **Track rebind starts from silence.** Bind Track 1 to a Voice with a slow
    attack (around 200 ms) and a long sustain. Hold a note, then change Track 1's
@@ -7793,11 +7798,21 @@ hashes and final state are recorded in `logs/voice-preview-20261018/final.json`.
    Daisy reboot: UI pages answer and the Daisy `UARTSTATS` `frames` count keeps
    rising. `sync` may rise by at most one per reset (a frame cut by the reset),
    and `crc` should stay flat.
-3. **SD downgrade is skipped while a card job runs.** Needs a card or wiring
-   that produces SDMMC CRC errors (a marginal card, or a long SD extension).
-   Start a Pattern or Project save, and audition a sample from the browser
-   while it writes. The Daisy log must not show a downgrade during the save,
-   the save must complete or fail cleanly, and the volume must not be reported
-   mounted after a failed downgrade. `SDIO` reports the first failed transfer.
 
-**Pass criteria:** all three as stated. Record both image hashes.
+**Pass criteria:** both as stated. Record both image hashes. The SD downgrade check moved to HV-054.
+
+## HV-054 — SD downgrade skipped during a card job (2026-11-25)
+
+**Status:** deferred indefinitely (2026-11-27). The bench has no card or wiring
+that produces SDMMC CRC errors, and there is no software way to inject one.
+Revisit if such a card turns up.
+**Design:** [roadmap § Daisy backend audit](roadmap.md#daisy-backend-audit--2026-11-25).
+
+1. With a card or wiring that produces SDMMC CRC errors (a marginal card, or a
+   long SD extension), start a Pattern or Project save and audition a sample
+   from the browser while it writes. The Daisy log must not show a downgrade
+   during the save, the save must complete or fail cleanly, and the volume must
+   not be reported mounted after a failed downgrade. `SDIO` reports the first
+   failed transfer.
+
+**Pass criteria:** as stated. Record both image hashes.
