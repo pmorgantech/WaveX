@@ -23,6 +23,21 @@ versioning and release process.
 
 ### Fixed
 
+- Sequencer timing and capture on the Daisy:
+  - `LIVE_ERASE` erases the step the held Track fires in the coming
+    block, taken from the playing Pattern's timing. Before, it aimed at the
+    nominal grid of the pending Pattern, so a step pulled early by its
+    micro offset slipped past, and an uncommitted length or scale edit
+    could aim it at the wrong step.
+  - With half-step quantize and swing, a note quantized onto a swung odd
+    step plays at that step's swung time instead of a further swing later.
+  - A save no longer fails while lock record is running. A live row edit
+    recopies only that row, so a continuous CC stream cannot keep
+    restarting the capture until it times out.
+  - Pending Pattern edits commit on the nominal step grid. Before, the
+    boundary followed Track 0's trigger, so Track 0's micro offset moved
+    the commit point for every Track.
+
 - Sample-editor and preview hardening on the Daisy:
   - A sample-process request rejected as BUSY no longer closes the running
     audition or cancels the envelope scan.

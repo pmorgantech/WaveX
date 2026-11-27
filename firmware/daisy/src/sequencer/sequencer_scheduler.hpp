@@ -177,6 +177,7 @@ class SequencerScheduler {
         playing_ = true;
         playhead_step_ = 0;
         playhead_loop_ = 0;
+        playhead_crossed_ = false;
         AdoptGeometry();
         for (uint8_t t = 0; t < kMaxTracks; ++t) {
             track_state_[t] = TrackState{};
@@ -199,6 +200,8 @@ class SequencerScheduler {
             static_cast<uint64_t>(std::max(0.0, tick_anchor_ - pattern_origin) / interval);
         playhead_step_ = static_cast<uint8_t>(grid % PatternLength());
         playhead_loop_ = static_cast<uint32_t>(grid / PatternLength());
+        // Swing can put this step's boundary after the seek point.
+        playhead_crossed_ = StepBoundaryTicks(playhead_step_, playhead_loop_) < tick_anchor_;
         for (uint8_t t = 0; t < kMaxTracks; ++t) {
             auto step = playhead_step_;
             auto loop = playhead_loop_;
@@ -269,6 +272,19 @@ class SequencerScheduler {
     // is being scheduled.
     bool ProcessedStepBoundary() const { return processed_step_boundary_; }
 
+    // The step `track` fires next, when that falls in the coming block.
+    bool StepDueThisBlock(uint8_t track, uint8_t& step) const {
+        if (!playing_ || !pattern_ || pattern_->length == 0 || track >= kMaxTracks)
+            return false;
+        const TrackState& ts = track_state_[track];
+        if (queued_pattern_ && StepBoundaryTicks(ts.step_index, ts.loop_count) >= queued_tick_)
+            return false;
+        if (TickToFrame(ts.next_trigger_tick) >= frame_counter_ + block_size_)
+            return false;
+        step = ts.step_index;
+        return true;
+    }
+
     // Advances by exactly one control tick (one audio block). Appends any
     // triggers that fall within this tick to `out_events` (capacity
     // `max_events`), sorted by frame (ties broken by track index for
@@ -321,6 +337,7 @@ class SequencerScheduler {
                 pattern_origin_tick_ = queued_tick_;
                 playhead_step_ = 0;
                 playhead_loop_ = 0;
+                playhead_crossed_ = false;
                 AdoptGeometry();
                 for (uint8_t t = 0; t < kMaxTracks; ++t)
                     RescheduleTrack(t, 0, 0);
@@ -364,11 +381,35 @@ class SequencerScheduler {
         uint8_t pending_retrig_step = 0;
     };
 
+    // The playhead and the edit hand-off follow the nominal grid (scale and
+    // swing, no micro offset), the same for every Track. They used to follow
+    // Track 0's trigger, so its micro offset moved every Track's commits.
+    WAVEX_ITCM_CODE_NAMED("scheduler.AdvancePlayhead")
+    void AdvancePlayhead(uint64_t block_end_frame) {
+        const uint8_t len = PatternLength();
+        for (int guard = 0; guard < 8; ++guard) {
+            uint8_t step = playhead_step_;
+            uint32_t loop = playhead_loop_;
+            if (playhead_crossed_ && ++step >= len) {
+                step = 0;
+                ++loop;
+            }
+            const double tick = StepBoundaryTicks(step, loop);
+            if ((queued_pattern_ && tick >= queued_tick_) || TickToFrame(tick) >= block_end_frame)
+                return;
+            playhead_step_ = step;
+            playhead_loop_ = loop;
+            playhead_crossed_ = true;
+            processed_step_boundary_ = true;
+        }
+    }
+
     WAVEX_ITCM_CODE_NAMED("scheduler.AppendRange")
     void AppendRange(TriggerEvent* local,
                      size_t& local_count,
                      uint64_t block_start_frame,
                      uint64_t block_end_frame) {
+        AdvancePlayhead(block_end_frame);
         for (uint8_t t = 0; t < kMaxTracks; ++t) {
             TrackState& ts = track_state_[t];
             const TrackSteps& track = pattern_->tracks[t];
@@ -420,14 +461,6 @@ class SequencerScheduler {
 
                 // Primary step boundary reached.
                 const Step& step = track.steps[ts.step_index];
-                // Track 0's grid crossings define the global playhead (all
-                // tracks share the grid and cross together). Capture the step
-                // being fired here, before advancing to the next one.
-                if (t == 0) {
-                    playhead_step_ = ts.step_index;
-                    playhead_loop_ = ts.loop_count;
-                    processed_step_boundary_ = true;
-                }
                 const uint8_t len = PatternLength();
                 uint8_t next_step = static_cast<uint8_t>(ts.step_index + 1);
                 uint32_t next_loop = ts.loop_count;
@@ -725,6 +758,7 @@ class SequencerScheduler {
     double frames_per_tick_ = 250.0;
     uint64_t frame_counter_ = 0;
     bool processed_step_boundary_ = false;
+    bool playhead_crossed_ = false;  // playhead_step_'s own boundary has passed
     bool playing_ = false;
     uint64_t seed_ = 0x9E3779B97F4A7C15ULL;
     uint64_t rng_state_ = 0x9E3779B97F4A7C15ULL;

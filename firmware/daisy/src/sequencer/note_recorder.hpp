@@ -101,9 +101,8 @@ class NoteRecorder {
             // on release.
             const bool empty_step = step.pad_mask == 0;
             if (empty_step && mode == 2)
-                step.micro_offset = static_cast<int16_t>(std::lround(
-                    std::fmod(capture_tick, interval) -
-                    (!quantize && step_ % 2 ? interval * (pattern.swing - 50) / 50.0 : 0.0)));
+                step.micro_offset = static_cast<int16_t>(
+                    std::lround(CaptureOffset(capture_tick, interval, quantize, pattern.swing)));
             step.SetPad(pad, velocity);
             step.on = true;
             key->step = step_;
@@ -127,15 +126,24 @@ class NoteRecorder {
             if (k.active && k.captured && k.step == step_ && k.lane == lane)
                 k.captured = false;
         if (empty && mode == 2)
-            step.micro_offset = static_cast<int16_t>(std::lround(
-                std::fmod(capture_tick, interval) -
-                (!quantize && step_ % 2 ? interval * (pattern.swing - 50) / 50.0 : 0.0)));
+            step.micro_offset = static_cast<int16_t>(
+                std::lround(CaptureOffset(capture_tick, interval, quantize, pattern.swing)));
         step.on = true;
         step.notes[lane] = {note, velocity, interval};
         key->captured = true;
         key->step = step_;
         key->lane = lane;
         return true;
+    }
+    // Micro offset for a note captured at `tick` on step_. Playback adds swing
+    // to odd steps, so the offset is measured from the swung step tick. The
+    // one exception is a note quantized onto the step itself: it takes the
+    // step's swung time, as quantize means.
+    double CaptureOffset(double tick, uint16_t interval, uint8_t quantize, uint8_t swing) const {
+        const double within = std::fmod(tick, interval);
+        if (quantize && within == 0.0)
+            return 0.0;
+        return within - (step_ % 2 ? interval * (swing - 50) / 50.0 : 0.0);
     }
     template <typename Released>
     void Prune(Released released) {

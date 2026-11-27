@@ -6,7 +6,8 @@ namespace WaveX {
 namespace Sequencer {
 // One exchange-owned buffer at a time: foreground fills an install or reads a
 // completed capture; the callback owns it only between request and completion.
-// Capture copies one row per block and retries if any intervening edit occurs.
+// Capture copies one row per block; a structure edit restarts it, a live row
+// edit recopies only that row.
 // Install/launch swap this buffer with the transport committed buffer. Both objects and
 // their original storage must have engine lifetime; neither may be moved.
 class PatternExchange {
@@ -36,7 +37,7 @@ class PatternExchange {
         if (state() != State::Idle)
             return false;
         stopped_only_ = stopped_only;
-        rows_ = 0;
+        copied_ = 0;
         ticks_ = 0;
         state_.store(State::Capture, std::memory_order_release);
         return true;
@@ -203,13 +204,36 @@ class PatternExchange {
             }
             if (!allow_capture)
                 return false;
-            const auto revision = transport.PatternRevision();
-            if (!rows_ || revision != revision_) {
-                rows_ = 0;
-                revision_ = revision;
+            // One row per block. A structure change restarts the copy; a
+            // live edit to one row only recopies that row, so a continuous
+            // lock-record CC stream cannot starve the save.
+            const auto structure = transport.StructureRevision();
+            if (!copied_ || structure != structure_revision_) {
+                copied_ = 0;
+                structure_revision_ = structure;
             }
-            transport.CopyPatternRow(*buffer_, rows_);
-            if (++rows_ == kMaxTracks) {
+            const auto stale = [&](uint8_t t) {
+                return !(copied_ & (1u << t)) || row_revisions_[t] != transport.RowRevision(t);
+            };
+            // Rows never copied come first, so one row under constant edits
+            // cannot hold the others back; then any row edited since its copy.
+            uint8_t row = 0;
+            while (row < kMaxTracks && (copied_ & (1u << row)))
+                ++row;
+            if (row == kMaxTracks) {
+                row = 0;
+                while (row < kMaxTracks && !stale(row))
+                    ++row;
+            }
+            if (row < kMaxTracks) {
+                row_revisions_[row] = transport.RowRevision(row);
+                transport.CopyPatternRow(*buffer_, row);
+                copied_ = static_cast<uint16_t>(copied_ | (1u << row));
+            }
+            row = 0;
+            while (row < kMaxTracks && !stale(row))
+                ++row;
+            if (row == kMaxTracks) {
                 settings_ = transport.SessionSettings();
                 state_.store(State::Captured, std::memory_order_release);
             }
@@ -230,9 +254,10 @@ class PatternExchange {
     Protocol::SeqTransportMessage settings_;
     bool install_settings_ = false, stopped_only_ = false;
     std::atomic<State> state_{State::Idle};
-    uint32_t revision_ = 0;
+    uint32_t structure_revision_ = 0;
+    uint32_t row_revisions_[kMaxTracks]{};
     uint16_t ticks_ = 0;
-    uint8_t rows_ = 0;
+    uint16_t copied_ = 0;  // rows copied at their current RowRevision
 };
 static_assert(std::atomic<PatternExchange::State>::is_always_lock_free,
               "callback exchange must be lock-free");

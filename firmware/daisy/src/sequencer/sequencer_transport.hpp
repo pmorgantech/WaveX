@@ -133,6 +133,13 @@ class SequencerTransport {
 
     uint32_t PatternEpoch() const { return active_epoch_; }
     uint32_t PatternRevision() const { return pattern_revision_; }
+    // A save's row-by-row capture uses these two: a structure change restarts
+    // it, a row-local live edit (note or lock record, live erase) only marks
+    // that row for another copy. PatternRevision moves on both.
+    uint32_t StructureRevision() const { return structure_revision_; }
+    uint32_t RowRevision(uint8_t track) const {
+        return track < kMaxTracks ? row_revision_[track] : 0;
+    }
     // Counts user edits to the working Pattern (step edits, recorded notes, recorded
     // locks, live erase) only; unlike PatternRevision it does not move when a Pattern
     // is swapped in or a Song advances. The Project's unsaved-changes digest reads it.
@@ -461,6 +468,7 @@ class SequencerTransport {
             default:
                 return;
         }
+        ++structure_revision_;
         ++pattern_revision_;
         ++edit_revision_;
     }
@@ -505,6 +513,7 @@ class SequencerTransport {
                                               tracks,
                                               drum_tracks_)) {
             row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
+            ++row_revision_[recorder_.Track()];
             ++pattern_revision_;
             ++edit_revision_;
         }
@@ -534,6 +543,7 @@ class SequencerTransport {
                          step_index);
         lock_dirty_steps_[control.channel][step_index / 32] |= 1u << (step_index % 32);
         lock_dirty_ = true;
+        ++row_revision_[control.channel];
         ++pattern_revision_;
         ++edit_revision_;
         return true;
@@ -658,21 +668,21 @@ class SequencerTransport {
         ServiceClockOutput();
         if (song_project_ && scheduler_.IsPlaying() && !scheduler_.HasQueuedPattern())
             ArmSongBoundary();
+        uint8_t erase_step = 0;
         if (!song_project_ && input_mode_ == Protocol::SEQ_INPUT_LIVE_ERASE &&
-            scheduler_.IsPlaying()) {
-            // Erase the upcoming nominal grid step before the scheduler reads it.
-            const auto interval = StepIntervalTicks(pending_pattern_->scale);
-            const auto step = static_cast<uint8_t>(
-                static_cast<uint64_t>((scheduler_.PatternPositionTicks() +
-                                       scheduler_.BlockEndTick() - scheduler_.PositionTicks()) /
-                                      interval) %
-                pending_pattern_->length);
+            scheduler_.StepDueThisBlock(recorder_.Track(), erase_step) &&
+            erase_step < pending_pattern_->length) {
+            // Erase the step this Track fires in the coming block, before the
+            // scheduler reads it. The playing Pattern's own timing (swing and
+            // micro offset included) picks it, so an uncommitted length or
+            // scale edit cannot aim it, and an early step is not missed.
             SyncPendingTrack(recorder_.Track());
             if (recorder_.Erase(
-                    *pending_pattern_, step, RowIsDrum(drum_tracks_, recorder_.Track()))) {
-                active_pattern_->tracks[recorder_.Track()].steps[step] =
-                    pending_pattern_->tracks[recorder_.Track()].steps[step];
+                    *pending_pattern_, erase_step, RowIsDrum(drum_tracks_, recorder_.Track()))) {
+                active_pattern_->tracks[recorder_.Track()].steps[erase_step] =
+                    pending_pattern_->tracks[recorder_.Track()].steps[erase_step];
                 row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
+                ++row_revision_[recorder_.Track()];
                 ++pattern_revision_;
                 ++edit_revision_;
             }
@@ -991,6 +1001,7 @@ class SequencerTransport {
 
     void InstallSongEntry() {
         active_slot_ = song_project_->songs[song_slot_].entries[song_entry_].pattern;
+        ++structure_revision_;
         ++pattern_revision_;
         AdvanceEpoch();
         ClearDirtyPattern();
@@ -1031,6 +1042,7 @@ class SequencerTransport {
         InvalidatePendingMirror();
         ClearDirtyPattern();
         AdvanceEpoch();
+        ++structure_revision_;
         ++pattern_revision_;
         scheduler_.SetPattern(active_pattern_);
     }
@@ -1185,6 +1197,8 @@ class SequencerTransport {
     bool lock_dirty_ = false;
     uint32_t lock_dirty_steps_[kMaxTracks][2]{};
     uint32_t pattern_revision_ = 0, edit_revision_ = 0, active_epoch_ = 1;
+    uint32_t structure_revision_ = 0;
+    uint32_t row_revision_[kMaxTracks]{};
     SequencerScheduler scheduler_;
     TempoFollower follower_;
 

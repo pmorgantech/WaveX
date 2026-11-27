@@ -1207,3 +1207,27 @@ TEST(SequencerTransportTest, LiveEraseOnAKitClearsOnlyTheHeldPad) {
     EXPECT_EQ(t.pattern().tracks[0].steps[0].pad_mask, 1);
     EXPECT_TRUE(t.pattern().tracks[0].steps[0].on);
 }
+
+TEST(SequencerTransportTest, LiveEraseCatchesAStepPulledEarlyByItsMicroOffset) {
+    auto t = MakeTransport();
+    t.SetDrumTracks(0);
+    auto& step = t.pattern().tracks[0].steps[1];
+    step.on = true;
+    step.notes[0] = {60, 100, 24};
+    step.micro_offset = -12;  // fires at tick 12, inside nominal step 0
+    t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 16, 0});
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_ERASE, 1, 12000, 0});
+    t.RecordInput(0, 60, 1, 100, 1);
+    RunTicks(t, 64);  // 12.29 ticks: step 1 has fired, nominal step 1 not reached
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].notes[0].velocity, 0);
+}
+
+TEST(SequencerTransportTest, HalfStepQuantizeKeepsSwungOddStepOnItsSwungTime) {
+    auto t = MakeTransport();
+    t.SetDrumTracks(0);
+    t.ApplyPatternOp({SEQ_OP_PATTERN_SWING, 0, 0, 75, 0, 0});  // odd steps +12 ticks
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 2, 12000, 0});
+    RunTicks(t, 187);  // 35.9 ticks, quantized to 36: step 1 as swing plays it
+    t.RecordInput(0, 60, 1, 100, 1);
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].micro_offset, 0);
+}

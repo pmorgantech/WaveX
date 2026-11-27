@@ -1319,3 +1319,32 @@ TEST(KitStepTest, FullStepsOnFourTracksFillTheEventBoundExactly) {
         }
     EXPECT_EQ(fifth, 1u);
 }
+
+TEST(SequencerSchedulerTest, StepBoundaryFollowsTheGridNotTrackZeroMicroOffset) {
+    auto boundaries = [](int16_t micro) {
+        Pattern pattern;
+        for (uint8_t s = 0; s < 4; ++s) {
+            pattern.tracks[0].steps[s].on = true;
+            pattern.tracks[0].steps[s].SetPad(0, 100);
+            pattern.tracks[0].steps[s].micro_offset = s ? micro : 0;
+        }
+        SequencerScheduler scheduler;
+        scheduler.Init(48000, 48);
+        scheduler.SetDrumTracks(0xffff);
+        scheduler.SetPattern(&pattern);
+        scheduler.Start();
+        std::vector<uint64_t> frames;
+        TriggerEvent events[64];
+        for (int block = 0; block < 500; ++block) {
+            const auto frame = scheduler.CurrentFrame();
+            scheduler.Process(events, 64);
+            if (scheduler.ProcessedStepBoundary())
+                frames.push_back(frame);
+        }
+        return frames;
+    };
+    const auto grid = boundaries(0);
+    ASSERT_EQ(grid.size(), 4u);
+    EXPECT_EQ(boundaries(10), grid);
+    EXPECT_EQ(boundaries(-10), grid);
+}

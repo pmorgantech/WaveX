@@ -538,12 +538,9 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
     WAV's root note is not read.
   - `RefreshOwnership` cost.
 - **Sequencer:**
-  - `LIVE_ERASE`.
-  - Swing at quantize=2.
-  - A failed lock-record save.
-  - The song can cut notes.
-  - A `memcpy` every callback.
-  - The commit boundary is taken from Track 0.
+  - The song can cut notes. This is a behaviour change and needs a decision.
+  - A `memcpy` every callback. Measure it with DWT on hardware before
+    changing it.
 - **Structure:** split `audio_engine.cpp`, a file of more than 4,000 lines.
 
 ### Melodic follow-ups

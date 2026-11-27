@@ -324,3 +324,21 @@ TEST(PatternExchangeTest, CaptureAndPageReadbackMergeStaleMirrorWithUnpublishedE
     EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[32].PadVelocity(2), 88);
     EXPECT_EQ(transport.PlaybackPattern().tracks[15].steps[63].notes[3].gate_ticks, 333);
 }
+
+TEST(PatternExchangeTest, ContinuousLockRecordDoesNotStarveCapture) {
+    SequencerTransport transport;
+    transport.Init(48000, 48);
+    transport.ApplyPatternOp({SEQ_OP_RECORD_TARGET, 2, 0, 0, 0, 0});
+    transport.ApplyTransport(
+        {SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    const auto epoch = transport.PatternEpoch();
+    PatternExchange exchange;
+    ASSERT_TRUE(exchange.Capture());
+    uint16_t value = 10000;
+    for (int i = 0; i < 64 && exchange.state() == PatternExchange::State::Capture; ++i) {
+        ASSERT_TRUE(transport.RecordControl({PARAM_FILTER_CUTOFF, 2, ++value}, epoch));
+        exchange.Process(transport);
+    }
+    ASSERT_EQ(exchange.state(), PatternExchange::State::Captured);
+    EXPECT_EQ(exchange.foreground().tracks[2].steps[0].param_locks[0].value, value);
+}
