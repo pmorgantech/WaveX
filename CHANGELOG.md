@@ -64,6 +64,9 @@ versioning and release process.
   play out of tune.
 - Sample ownership is rebuilt per Voice zone, not per Sample against every
   Voice. That scan ran up to 1024 × 128 × 32 times on each load and edit.
+- SFZ `#include` is followed, up to 4 deep, with paths relative to the
+  root `.sfz`. Before, it was rejected, so multi-file instruments could not
+  load. A missing or self-including file still fails the import.
 
 - Sequencer timing and capture on the Daisy:
   - `LIVE_ERASE` erases the step the held Track fires in the coming

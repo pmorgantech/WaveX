@@ -241,12 +241,27 @@ TEST(SfzParserTest, BlockCommentsSpanLines) {
     EXPECT_FALSE(doc.regions[1].lovel.present);
 }
 
-TEST(SfzParserTest, IncludeIsRejectedRatherThanLoadedIncomplete) {
+// #include hands the path (macros expanded) to the caller, once, and the
+// parse carries on; a malformed directive still fails the import.
+TEST(SfzParserTest, IncludeHandsItsPathToTheCaller) {
     Parser parser;
     parser.Reset();
-    EXPECT_FALSE(parser.FeedLine("#include \"regions.sfz\"", 3));
-    EXPECT_EQ(parser.GetStatus().error, Error::UnsupportedInclude);
-    EXPECT_EQ(parser.GetStatus().line, 3u);
+    ASSERT_TRUE(parser.FeedLine("#define $DIR inc", 1));
+    ASSERT_TRUE(parser.FeedLine("#include \"$DIR/regions.sfz\" // the regions", 2));
+    const char* include = parser.TakeInclude();
+    ASSERT_NE(include, nullptr);
+    EXPECT_STREQ(include, "inc/regions.sfz");
+    EXPECT_EQ(parser.TakeInclude(), nullptr);
+    ASSERT_TRUE(parser.FeedLine("<region> sample=a.wav", 3));
+    EXPECT_EQ(parser.TakeInclude(), nullptr);
+
+    for (const char* bad:
+         {"#include regions.sfz", "#include \"\"", "#include \"a.sfz", "#include \"a.sfz\" x"}) {
+        Parser p;
+        p.Reset();
+        EXPECT_FALSE(p.FeedLine(bad, 4)) << bad;
+        EXPECT_EQ(p.GetStatus().error, Error::InvalidValue) << bad;
+    }
 }
 
 TEST(SfzParserTest, KeyMinusOneRegionsAreSkipped) {

@@ -49,9 +49,6 @@ enum class Error : uint8_t {
     TooManyMacros,
     SampleTooLarge,
     BudgetExceeded,
-    // #include: the import reads one file, and an instrument with its
-    // regions in another would load silently incomplete.
-    UnsupportedInclude,
 };
 
 struct Status {
@@ -472,6 +469,7 @@ class Parser {
         region_active_ = false;
         in_comment_ = false;
         macro_count_ = 0;
+        has_include_ = false;
         status_ = Status{};
     }
 
@@ -493,7 +491,7 @@ class Parser {
         }
         if (std::strncmp(p, "#include", 8) == 0 &&
             (p[8] == '\0' || p[8] == '"' || detail::IsSpace(p[8]))) {
-            return Fail(Error::UnsupportedInclude, line_number);
+            return ParseInclude(p + 8, line_number);
         }
 
         while (p && *p != '\0') {
@@ -592,6 +590,16 @@ class Parser {
 
     const Document& GetDocument() const { return document_; }
     const Status& GetStatus() const { return status_; }
+
+    // The path an #include on the line just fed named (macros expanded, not
+    // yet resolved), once; nullptr when the line had none. The caller feeds
+    // that file's lines next, then resumes after the #include line.
+    const char* TakeInclude() {
+        if (!has_include_)
+            return nullptr;
+        has_include_ = false;
+        return include_;
+    }
 
    private:
     enum class Scope : uint8_t { Ignore, Global, Master, Group, Region, Control };
@@ -711,6 +719,23 @@ class Parser {
             !detail::Copy(macro.value, sizeof(macro.value), value)) {
             return Fail(Error::InvalidValue, line);
         }
+        return true;
+    }
+
+    // #include "file": the path must be quoted. Macros defined so far expand
+    // in it, as they do in opcode values.
+    bool ParseInclude(const char* text, uint32_t line) {
+        text = detail::SkipSpace(text);
+        const char* close = *text == '"' ? std::strchr(text + 1, '"') : nullptr;
+        if (!close || close == text + 1 || *detail::SkipSpace(close + 1) != '\0') {
+            return Fail(Error::InvalidValue, line);
+        }
+        char raw[kMaxPath];
+        if (!detail::Copy(raw, sizeof(raw), text + 1, static_cast<size_t>(close - text - 1)) ||
+            !ExpandMacro(raw, include_, sizeof(include_))) {
+            return Fail(Error::PathTooLong, line);
+        }
+        has_include_ = true;
         return true;
     }
 
@@ -969,6 +994,8 @@ class Parser {
     size_t macro_count_ = 0;
     Status status_{};
     char work_[kMaxLine]{};
+    char include_[kMaxPath]{};
+    bool has_include_ = false;
 };
 
 struct MappedVoice {

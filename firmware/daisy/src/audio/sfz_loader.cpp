@@ -324,6 +324,18 @@ static bool s_bank_snapshot = false;
 static uint8_t s_snapshot_error = VOICE_ERROR_NONE;
 static char s_snapshot_path[Protocol::BROWSE_PATH_MAX]{};
 static uint32_t s_line_number = 0;
+// #include nesting. The one FIL reads one file at a time: the including
+// file is closed at its next line and reopened there once the include ends.
+// A file that includes itself runs into the depth limit.
+static constexpr uint8_t kMaxIncludeDepth = 4;
+struct IncludeResume {
+    FSIZE_t offset = 0;  // the line after the #include
+    uint32_t line = 0;
+    bool cr = false;  // that line ended at '\r': drop a leading '\n'
+};
+static IncludeResume s_include_resume[kMaxIncludeDepth];
+static char s_include_paths[kMaxIncludeDepth][Sfz::kMaxPath];
+static uint8_t s_include_depth = 0;
 static uint8_t s_index = 0;
 static uint8_t s_allocated = 0;
 static uint32_t s_total_bytes = 0;
@@ -584,6 +596,59 @@ LineRead ReadLine() {
             return LineRead::TooLong;
         s_line[length++] = c == '\0' ? ' ' : c;
     }
+}
+
+// The file ReadLine is reading: the .sfz itself or the innermost include.
+const char* ParsePath() {
+    return s_include_depth ? s_include_paths[s_include_depth - 1] : s_request.path;
+}
+
+void RestartLineRead(uint32_t line, bool cr) {
+    s_line_number = line;
+    s_read_pos = s_read_len = 0;
+    s_read_cr = cr;
+}
+
+// Suspends the file being read after its #include line and opens
+// `include`, resolved against the root .sfz's folder as sample paths are.
+bool EnterInclude(const char* include) {
+    if (s_include_depth >= kMaxIncludeDepth) {
+        WaveX::Log::PrintLine(
+            "SFZ: #include nested deeper than %u at '%s'", (unsigned)kMaxIncludeDepth, include);
+        return false;
+    }
+    char* child = s_include_paths[s_include_depth];
+    if (!Sfz::detail::ResolvePath(s_request.path, nullptr, include, child, Sfz::kMaxPath)) {
+        WaveX::Log::PrintLine("SFZ: #include path too long: '%s'", include);
+        return false;
+    }
+    IncludeResume& resume = s_include_resume[s_include_depth];
+    resume.offset = f_tell(&s_file) - (s_read_len - s_read_pos);
+    resume.line = s_line_number;
+    resume.cr = s_read_cr;
+    CloseFile();
+    if (f_open(&s_file, child, FA_READ) != FR_OK) {
+        WaveX::Log::PrintLine("SFZ: #include file missing: '%s'", child);
+        return false;
+    }
+    s_file_open = true;
+    ++s_include_depth;
+    RestartLineRead(0, false);
+    return true;
+}
+
+// The include at the top of the stack ended: reopen its parent where it left off.
+bool LeaveInclude() {
+    CloseFile();
+    --s_include_depth;
+    const IncludeResume& resume = s_include_resume[s_include_depth];
+    if (f_open(&s_file, ParsePath(), FA_READ) != FR_OK)
+        return false;
+    s_file_open = true;
+    if (f_lseek(&s_file, resume.offset) != FR_OK)
+        return false;
+    RestartLineRead(resume.line, resume.cr);
+    return true;
 }
 
 // Whether the largest sample still to allocate fits one free extent: the
@@ -2050,6 +2115,7 @@ bool Begin(const VoiceOpMessage& request) {
     s_line_number = 0;
     s_read_pos = s_read_len = 0;
     s_read_cr = false;
+    s_include_depth = 0;
     s_index = 0;
     s_allocated = 0;
     s_total_bytes = 0;
@@ -2867,15 +2933,30 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
             if (read == LineRead::Line || read == LineRead::TooLong) {
                 ++s_line_number;
                 if (read == LineRead::TooLong || !s_parser.FeedLine(s_line, s_line_number)) {
+                    WaveX::Log::PrintLine("SFZ: parse failed at line %u of '%s'",
+                                          (unsigned)s_line_number,
+                                          ParsePath());
                     Fail(&pool,
                          &memory,
                          s_parser.GetStatus().error == Sfz::Error::TooManyRegions
                              ? VOICE_ERROR_TOO_MANY_REGIONS
                              : VOICE_ERROR_BAD_FILE);
+                    return;
+                }
+                if (const char* include = s_parser.TakeInclude()) {
+                    if (!EnterInclude(include)) {
+                        Fail(&pool, &memory, VOICE_ERROR_BAD_FILE);
+                        return;
+                    }
                 }
             } else {
                 if (read == LineRead::Error) {
                     Fail(&pool, &memory, VOICE_ERROR_IO);
+                    return;
+                }
+                if (s_include_depth) {
+                    if (!LeaveInclude())
+                        Fail(&pool, &memory, VOICE_ERROR_IO);
                     return;
                 }
                 CloseFile();

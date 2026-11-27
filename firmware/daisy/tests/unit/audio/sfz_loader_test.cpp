@@ -661,6 +661,47 @@ TEST_F(SfzLoaderTest, ProbeFlagsASampleNoFreeExtentHolds) {
         memory_.release(&held[i]);
 }
 
+// #include reads the named file's lines in place, resolved against the root
+// .sfz's folder (as its sample paths are), and resumes the including file
+// on the next line, across a CRLF line end and a nested include.
+TEST_F(SfzLoaderTest, IncludeIsFollowedRelativeToTheRootFile) {
+    auto& fs = MockFatFS::Instance();
+    const char root[] =
+        "<group> lovel=1\r\n#include \"parts/low.sfz\"\r\n<region> sample=b.wav key=64\r\n";
+    const char low[] = "<region> sample=a.wav key=60\n#include \"parts/mid.sfz\"";
+    const char mid[] = "<region> sample=a.wav key=62\n";
+    fs.AddFile("/kits/inc.sfz", {root, root + std::strlen(root)});
+    fs.AddFile("/kits/parts/low.sfz", {low, low + std::strlen(low)});
+    fs.AddFile("/kits/parts/mid.sfz", {mid, mid + std::strlen(mid)});
+    ASSERT_TRUE(SfzLoader::Load(
+        "/kits/inc.sfz", 0, pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size())));
+    const auto* voice = SfzLoader::WorkingVoices()->Find(SfzLoader::TrackVoiceId(0));
+    ASSERT_NE(voice, nullptr);
+    const auto& zones = voice->sound.osc.zones;
+    EXPECT_EQ(zones[0].root_note, 60);
+    EXPECT_EQ(zones[1].root_note, 62);
+    EXPECT_EQ(zones[2].root_note, 64);
+    EXPECT_FALSE(zones[3].in_use);
+    EXPECT_NE(pool_.FindByPath("/kits/a.wav"), nullptr);
+}
+
+// A missing include, or one that includes itself, fails the import rather
+// than loading the instrument incomplete.
+TEST_F(SfzLoaderTest, MissingOrRecursiveIncludeFailsTheImport) {
+    auto& fs = MockFatFS::Instance();
+    const char missing[] = "<region> sample=a.wav key=60\n#include \"gone.sfz\"\n";
+    const char self[] = "<region> sample=a.wav key=60\n#include \"self.sfz\"\n";
+    fs.AddFile("/kits/missing.sfz", {missing, missing + std::strlen(missing)});
+    fs.AddFile("/kits/self.sfz", {self, self + std::strlen(self)});
+    for (const char* path: {"/kits/missing.sfz", "/kits/self.sfz"}) {
+        EXPECT_FALSE(
+            SfzLoader::Load(path, 0, pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size())))
+            << path;
+        EXPECT_FALSE(SfzLoader::TrackLoaded(0)) << path;
+        EXPECT_EQ(pool_.Count(), 0u) << path;
+    }
+}
+
 // pitch_keycenter=sample takes the WAV's smpl unity note (written after the
 // payload, as most editors do); a WAV without one keeps the mapped root.
 TEST_F(SfzLoaderTest, SampleKeycenterReadsTheWavSmplRoot) {

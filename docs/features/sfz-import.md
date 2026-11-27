@@ -52,7 +52,7 @@ Line-oriented, not a real grammar — SFZ has no nesting beyond header→opcodes
 - `opcode=value` pairs, whitespace- or newline-separated, multiple per line.
 - `//` line comments (the rest of the line) and `/* */` block comments, which may span lines.
 - Lines end at LF, CR or CRLF. A NUL byte reads as a space.
-- `#include` fails the import (`BAD_FILE`, `Error::UnsupportedInclude`). Importing without the included file would leave the instrument silently incomplete.
+- `#include "file"` is followed. The named file's lines are read in place, then the including file resumes on its next line. The path is resolved against the root `.sfz`'s folder, as sample paths in included files are. `#define` macros expand in it and carry across files. Includes nest up to 4 deep, so a file that includes itself fails there. A missing include, an unquoted path or a too-deep nesting fails the import (`BAD_FILE`), so the instrument never loads silently incomplete.
 - Regions with `key=-1` or `hikey=-1` are skipped and counted, since no key triggers them.
 - `pitch_keycenter=sample` takes the root from the WAV's `smpl` chunk (its MIDI unity note). The probe reads it only for samples a region asks it of. A WAV without one keeps the root derived from `key`, `lokey` or 60. The `smpl` pitch fraction is ignored.
 - Sample paths that differ only in case are one sample, because FAT ignores case.
