@@ -41,9 +41,6 @@ typedef enum {
 #define AM_DIR 0x10  // Directory
 #define AM_ARC 0x20  // Archive
 
-// Enable LFN support for tests
-#define FF_USE_LFN 1
-
 // Mock DIR structure
 typedef struct {
     void* handle;  // Internal handle for mock
@@ -55,11 +52,10 @@ typedef struct {
     uint16_t fdate;   // Date
     uint16_t ftime;   // Time
     uint8_t fattrib;  // File attribute
-    char fname[13];   // Short file name (8.3 format)
-#if FF_USE_LFN
-    char* lfname;     // Long file name pointer
-    uint32_t lfsize;  // Size of lfname buffer
-#endif
+    // libDaisy builds FatFs with _USE_LFN 1 and _MAX_LFN 255: fname holds
+    // the long name and there is no lfname pointer.
+    char altname[13];  // Short file name (8.3 format)
+    char fname[256];   // Primary (long) file name
 } FILINFO;
 
 using UINT = unsigned int;

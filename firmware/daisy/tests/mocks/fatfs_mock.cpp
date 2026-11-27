@@ -1,6 +1,7 @@
 #include "fatfs_mock.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 extern "C" {
@@ -134,11 +135,7 @@ FRESULT f_readdir(DIR* dp, FILINFO* fno) {
     if (!fs.GetNextEntry(dp->handle, entry)) {
         // End of directory
         fno->fname[0] = '\0';
-#if FF_USE_LFN
-        if (fno->lfname) {
-            fno->lfname[0] = '\0';
-        }
-#endif
+        fno->altname[0] = '\0';
         return FR_OK;  // FR_OK indicates end of directory
     }
 
@@ -147,25 +144,8 @@ FRESULT f_readdir(DIR* dp, FILINFO* fno) {
     fno->fsize = entry.size;
 
     // Copy filename
-    if (entry.is_lfn && fno->lfname && fno->lfsize > 0) {
-        // Use long filename
-        size_t copy_len =
-            (entry.name.length() < fno->lfsize - 1) ? entry.name.length() : fno->lfsize - 1;
-        std::strncpy(fno->lfname, entry.name.c_str(), copy_len);
-        fno->lfname[copy_len] = '\0';
-        // Set short name to empty or first 8 chars
-        std::strncpy(fno->fname, entry.name.c_str(), 12);
-        fno->fname[12] = '\0';
-    } else {
-        // Use short filename
-        std::strncpy(fno->fname, entry.name.c_str(), 12);
-        fno->fname[12] = '\0';
-#if FF_USE_LFN
-        if (fno->lfname) {
-            fno->lfname[0] = '\0';
-        }
-#endif
-    }
+    std::snprintf(fno->fname, sizeof(fno->fname), "%s", entry.name.c_str());
+    std::snprintf(fno->altname, sizeof(fno->altname), "%.12s", entry.name.c_str());
 
     return FR_OK;
 }

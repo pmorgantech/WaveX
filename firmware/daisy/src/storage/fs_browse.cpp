@@ -29,11 +29,6 @@ bool ListDir(const char* path,
 
     DIR dir;
     FILINFO fno;
-#if defined(FF_USE_LFN) && FF_USE_LFN
-    char lfn_buf[256];
-    fno.lfname = lfn_buf;
-    fno.lfsize = sizeof(lfn_buf);
-#endif
 
     FRESULT fr = f_opendir(&dir, path);
     if (fr != FR_OK) {
@@ -70,11 +65,7 @@ bool ListDir(const char* path,
         }
         if (!fno.fname[0])
             break;
-#if defined(FF_USE_LFN) && FF_USE_LFN
-        const char* name = (fno.lfname && fno.lfname[0]) ? fno.lfname : fno.fname;
-#else
         const char* name = fno.fname;
-#endif
         if (is_dot_entry(name))
             continue;
 

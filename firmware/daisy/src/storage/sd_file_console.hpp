@@ -27,11 +27,6 @@ class SdFileConsole {
                 return;
             }
             info_ = {};
-#if defined(FF_USE_LFN) && FF_USE_LFN
-            info_.lfname = name_;
-            info_.lfsize = sizeof(name_);
-            name_[0] = 0;
-#endif
             const auto result = f_readdir(&directory_, &info_);
             ready_ = result == FR_OK && info_.fname[0];
             if (!ready_) {
@@ -43,12 +38,7 @@ class SdFileConsole {
                               unsigned(result == FR_OK ? closed : result));
                 return;
             }
-#if defined(FF_USE_LFN) && FF_USE_LFN
-            if (!name_[0])
-                std::snprintf(name_, sizeof(name_), "%s", info_.fname);
-#else
             std::snprintf(name_, sizeof(name_), "%s", info_.fname);
-#endif
             char hex[161];
             NameChunk(0, hex);
             std::snprintf(out,

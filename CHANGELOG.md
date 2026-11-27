@@ -23,6 +23,11 @@ versioning and release process.
 
 ### Fixed
 
+- Removed the dead `lfname` branches from the Daisy directory readers.
+  libDaisy's FatFs returns the long name in `fname`, so those branches
+  never compiled on the firmware. The FatFs test mock now matches the real
+  `FILINFO`, so host tests read directories the way the firmware does.
+  Daisy SRAM is down 256 B.
 - SFZ import follows more of the format:
   - `<master>` sits between `<global>` and `<group>`.
   - `<curve>`/`<effect>` no longer end the group they appear in.

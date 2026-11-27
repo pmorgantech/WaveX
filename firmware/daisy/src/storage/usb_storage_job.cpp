@@ -144,11 +144,6 @@ void UsbStorageJob::Pump(uint32_t now, bool idle_lease) {
             break;
         case Phase::Scan: {
             FILINFO info{};
-#if defined(FF_USE_LFN) && FF_USE_LFN
-            char lfn[256]{};
-            info.lfname = lfn;
-            info.lfsize = sizeof(lfn);
-#endif
             if (f_readdir(&directory_, &info) != FR_OK) {
                 Finish(USB_STORAGE_IO);
                 break;
@@ -158,10 +153,6 @@ void UsbStorageJob::Pump(uint32_t now, bool idle_lease) {
                 break;
             }
             const char* name = info.fname;
-#if defined(FF_USE_LFN) && FF_USE_LFN
-            if (lfn[0])
-                name = lfn;
-#endif
             const bool folder = info.fattrib & AM_DIR;
             if (!UsbStorageName(name, 64, !folder))
                 break;

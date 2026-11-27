@@ -537,7 +537,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   - `pitch_keycenter=sample` falls back to the mapped root, because the
     WAV's root note is not read.
   - `RefreshOwnership` cost.
-  - Dead LFN code.
 - **Sequencer:**
   - `LIVE_ERASE`.
   - Swing at quantize=2.

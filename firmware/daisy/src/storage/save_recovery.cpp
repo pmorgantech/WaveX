@@ -93,18 +93,6 @@ void SaveRecovery::Pump() {
     if (!Busy())
         return;
     FILINFO info{};
-#if defined(FF_USE_LFN) && FF_USE_LFN
-    lfn_[0] = '\0';
-    info.lfname = lfn_;
-    info.lfsize = sizeof(lfn_);
-#endif
-    const auto name_of = [&]() -> const char* {
-#if defined(FF_USE_LFN) && FF_USE_LFN
-        if (lfn_[0])
-            return lfn_;
-#endif
-        return info.fname;
-    };
     if (folder_open_) {
         const auto read = f_readdir(&folder_, &info);
         if (read != FR_OK || !info.fname[0]) {
@@ -115,7 +103,7 @@ void SaveRecovery::Pump() {
             return;
         }
         if (!(info.fattrib & AM_DIR))
-            FolderEntry(name_of());
+            FolderEntry(info.fname);
         return;
     }
     if (!dir_open_) {
@@ -136,7 +124,7 @@ void SaveRecovery::Pump() {
         NextStage();
         return;
     }
-    Entry(name_of(), info.fattrib & AM_DIR);
+    Entry(info.fname, info.fattrib & AM_DIR);
 }
 void SaveRecovery::Entry(const char* name, bool folder) {
     const Scan& scan = kScans[stage_];

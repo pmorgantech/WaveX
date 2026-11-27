@@ -758,11 +758,6 @@ bool StepFallbackSearch() {
     auto& s = s_search;
     const char* base = Basename(s.missing);
     FILINFO fno;
-#if defined(FF_USE_LFN) && FF_USE_LFN
-    char lfn_buf[Sfz::kMaxPath];
-    fno.lfname = lfn_buf;
-    fno.lfsize = sizeof(lfn_buf);
-#endif
     for (uint8_t budget = kFallbackEntriesPerPass; budget > 0; --budget) {
         if (!s.dir_open) {
             if (!NextSearchDir())
@@ -773,11 +768,7 @@ bool StepFallbackSearch() {
             CloseSearchDir();
             continue;
         }
-#if defined(FF_USE_LFN) && FF_USE_LFN
-        const char* name = (fno.lfname && fno.lfname[0]) ? fno.lfname : fno.fname;
-#else
         const char* name = fno.fname;
-#endif
         if (fno.fattrib & AM_DIR) {
             if (s.level < kFallbackSearchDepth && name[0] != '.') {
                 uint8_t& n = s.count[s.level];

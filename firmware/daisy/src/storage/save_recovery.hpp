@@ -47,7 +47,6 @@ class SaveRecovery {
     void Restore(const char* from, const char* to);
     static bool Join(char* out, size_t size, const char* directory, const char* name);
     DIR dir_{}, folder_{};
-    char lfn_[256]{};
     char folder_path_[128]{};
     char path_[192]{}, other_[192]{}, bank_[192]{};
     uint8_t stage_ = kStageCount;
