@@ -523,9 +523,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 - **SFZ:**
   - `#include` is rejected, not followed. Following it needs the loader to
     read nested files.
-  - `pitch_keycenter=sample` falls back to the mapped root, because the
-    WAV's root note is not read.
-  - `RefreshOwnership` cost.
 - **Sequencer:**
   - The song can cut notes. This is a behaviour change and needs a decision.
   - A `memcpy` every callback. Measure it with DWT on hardware before

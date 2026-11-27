@@ -51,6 +51,7 @@ struct LoadedSample {
     uint16_t pool_id = 0;
     bool hit = false;       // already resident before this load
     bool admitted = false;  // a fresh Pool record this load must clean up on failure
+    int8_t smpl_root = -1;  // the WAV's smpl unity note, read only when a zone asks
 };
 
 enum class Phase : uint8_t {
@@ -464,18 +465,26 @@ bool PresetsFitVoice(uint32_t voice_id) {
 }
 // Derived Sample usage is rebuilt by the foreground owner. Slot bits retain
 // unassigned sounds; Track bits describe routing only, never Sample lifetime.
+// Walks each Voice's zones once and finds their Samples by id: the
+// per-Sample scan of every Voice was Samples x slots x zones (up to
+// 1024 x 128 x 32) on every load, commit and edit.
 void RefreshOwnership(SamplePool& pool) {
-    pool.ForEach([&](SamplePool::Record& sample) {
+    pool.ForEach([](SamplePool::Record& sample) {
         sample.voice_owners.Clear();
         sample.used_by = 0;
-        for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot) {
-            const auto& record = s_bank->Voices().At(slot);
-            if (record.id && KitEdit::Uses(record.sound, sample.sample_id)) {
-                sample.voice_owners.Set(slot);
-                sample.used_by |= s_bank->References(record.id);
-            }
-        }
     });
+    for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot) {
+        const auto& record = s_bank->Voices().At(slot);
+        if (!record.id)
+            continue;
+        const uint16_t tracks = s_bank->References(record.id);
+        KitEdit::ForEachSample(record.sound, [&](uint16_t sample_id) {
+            if (SamplePool::Record* sample = pool.Find(sample_id)) {
+                sample->voice_owners.Set(slot);
+                sample->used_by |= tracks;
+            }
+        });
+    }
 }
 void ReleaseTrack(SamplePool& pool, SampleMemMgr&, uint8_t track, uint16_t = 0) {
     s_bank->BindVoice(track, 0);
@@ -830,10 +839,20 @@ bool ReadVoiceSampleInfo(uint16_t sample_id, ResidentSampleInfo& resident, uint3
     return true;
 }
 
+// Whether any zone playing plan sample `sample_id` takes its root from the WAV.
+bool WantsSmplRoot(uint16_t sample_id) {
+    for (uint8_t z = 0; z < s_mapped.zone_count && z < kMaxZones; ++z)
+        if (s_mapped.root_from_sample[z] && s_mapped.voice.osc.zones[z].in_use &&
+            s_mapped.voice.osc.zones[z].sample_id == sample_id)
+            return true;
+    return false;
+}
+
 ProbeResult ProbeCurrent(SamplePool& pool) {
     char* path = s_mapped.sample_paths[s_plan.entries[s_index].path_zone];
     ResidentSampleInfo resident;
     uint32_t data_offset = 0;
+    int8_t smpl_root = -1;
     bool valid;
     if (WaveX::Audio::RomWaveforms::IsRomPath(path)) {
         // A ROM waveform is a flash table, never a card file (Stage 8b): the
@@ -879,6 +898,15 @@ ProbeResult ProbeCurrent(SamplePool& pool) {
         }
         s_file_open = true;
         valid = ReadVoiceSampleInfo(s_plan.entries[s_index].sample_id, resident, data_offset);
+        if (valid && WantsSmplRoot(s_plan.entries[s_index].sample_id)) {
+            // Seeks past the payload, so only paid for pitch_keycenter=sample.
+            WaveX::Storage::FatFsWavReader reader(s_file);
+            smpl_root = static_cast<int8_t>(WaveX::Wav::FindSmplUnityNote(reader));
+            if (smpl_root < 0)
+                WaveX::Log::PrintLine(
+                    "SFZ_PROBE: sample %u has no smpl root; keeping the mapped one",
+                    (unsigned)s_index);
+        }
         CloseFile();
     }
     if (!valid) {
@@ -888,6 +916,7 @@ ProbeResult ProbeCurrent(SamplePool& pool) {
     LoadedSample& ls = s_loaded_samples[s_index];
     ls.resident = resident;
     ls.data_offset = data_offset;
+    ls.smpl_root = smpl_root;
     // Already in the Pool (the user loaded it, or another import did): a
     // hit costs no memory and no SD read, and its bytes are not counted
     // against what this load needs.
@@ -3121,11 +3150,15 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                     ReleaseTrack(pool, memory, s_request.slot);
                 Voice& ins = created->sound;
                 ins = s_mapped.voice;
-                for (auto& zone: ins.osc.zones) {
+                for (uint8_t z = 0; z < kMaxZones; ++z) {
+                    Zone& zone = ins.osc.zones[z];
                     if (!zone.in_use || zone.sample_id == 0 || zone.sample_id > s_plan.count) {
                         continue;
                     }
-                    zone.sample_id = s_loaded_samples[zone.sample_id - 1].pool_id;
+                    const LoadedSample& loaded = s_loaded_samples[zone.sample_id - 1];
+                    if (s_mapped.root_from_sample[z] && loaded.smpl_root >= 0)
+                        zone.root_note = static_cast<uint8_t>(loaded.smpl_root);
+                    zone.sample_id = loaded.pool_id;
                     pool.SetUsedBy(zone.sample_id, s_request.slot, true);
                 }
                 // The mapper knows zones, not where the document came from, so the

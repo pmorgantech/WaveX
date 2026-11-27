@@ -413,3 +413,59 @@ TEST(WavDurationTest, ReturnsZeroWhenFormatIsUnknown) {
     info.bits_per_sample = 4;  // below one whole byte per sample
     EXPECT_EQ(WaveX::Wav::DurationMs(info), 0u);
 }
+
+// --- FindSmplUnityNote (SFZ pitch_keycenter=sample) ---------------------
+
+namespace {
+void PushSmpl(std::vector<uint8_t>& v, uint32_t unity_note) {
+    PushTag(v, "smpl");
+    PushLe32(v, 36);
+    PushLe32(v, 0);      // manufacturer
+    PushLe32(v, 0);      // product
+    PushLe32(v, 20833);  // sample period (ns)
+    PushLe32(v, unity_note);
+    for (int i = 0; i < 5; ++i)
+        PushLe32(v, 0);  // pitch fraction, SMPTE, loop count, sampler data
+}
+}  // namespace
+
+// Writers put smpl after the payload; an odd data chunk's pad byte must be
+// skipped to reach it.
+TEST(WavSmplTest, UnityNoteAfterOddDataChunkIsFound) {
+    auto wav = RiffHeader();
+    PushFmt(wav, 1, 1, 48000, 8);
+    PushChunk(wav, "data", 7);
+    PushSmpl(wav, 64);
+    MemReader r(wav.data(), wav.size());
+    EXPECT_EQ(FindSmplUnityNote(r), 64);
+}
+
+TEST(WavSmplTest, UnityNoteBeforeDataIsFound) {
+    auto wav = RiffHeader();
+    PushFmt(wav);
+    PushSmpl(wav, 36);
+    PushData(wav, 8);
+    MemReader r(wav.data(), wav.size());
+    EXPECT_EQ(FindSmplUnityNote(r), 36);
+}
+
+TEST(WavSmplTest, MissingOrOutOfRangeNoteIsMinusOne) {
+    auto wav = RiffHeader();
+    PushFmt(wav);
+    PushData(wav, 8);
+    MemReader none(wav.data(), wav.size());
+    EXPECT_EQ(FindSmplUnityNote(none), -1);
+
+    PushSmpl(wav, 128);
+    MemReader high(wav.data(), wav.size());
+    EXPECT_EQ(FindSmplUnityNote(high), -1);
+
+    auto truncated = RiffHeader();
+    PushFmt(truncated);
+    PushTag(truncated, "smpl");
+    PushLe32(truncated, 8);
+    PushLe32(truncated, 0);
+    PushLe32(truncated, 0);
+    MemReader short_chunk(truncated.data(), truncated.size());
+    EXPECT_EQ(FindSmplUnityNote(short_chunk), -1);
+}

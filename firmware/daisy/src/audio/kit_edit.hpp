@@ -137,11 +137,18 @@ inline bool SetSound(Voice& ins, const Protocol::VoicePadSoundOpMessage& m) {
     }
     return true;
 }
-inline bool Uses(const Voice& ins, uint16_t sample) {
+// The Sample ids a Voice plays (repeats included). Uses and the loader's
+// RefreshOwnership both read references through here, so they agree.
+template <typename Fn>
+inline void ForEachSample(const Voice& ins, Fn fn) {
     for (const auto& z: ins.osc.zones)
-        if (z.in_use && z.sample_id == sample)
-            return true;
-    return false;
+        if (z.in_use && z.sample_id)
+            fn(z.sample_id);
+}
+inline bool Uses(const Voice& ins, uint16_t sample) {
+    bool used = false;
+    ForEachSample(ins, [&](uint16_t id) { used = used || id == sample; });
+    return used;
 }
 }  // namespace KitEdit
 }  // namespace AudioEngine

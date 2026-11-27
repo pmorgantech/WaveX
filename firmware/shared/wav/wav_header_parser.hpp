@@ -159,6 +159,44 @@ ParseResult ParseWavHeader(Reader& r, WavInfo& out) {
     return data_found ? ParseResult::Ok : ParseResult::NoDataChunk;
 }
 
+// The `smpl` chunk's MIDI unity note (dwMIDIUnityNote), for SFZ
+// pitch_keycenter=sample. Walks the whole chunk list, seeking past `data`:
+// writers usually put `smpl` after the payload, so ParseWavHeader, which
+// stops at `data`, never sees it. -1 when the file has no `smpl` chunk, the
+// walk fails, or the note is outside MIDI's 0..127.
+template <typename Reader>
+int FindSmplUnityNote(Reader& r) {
+    uint8_t hdr[12];
+    if (!r.Seek(0) || r.Read(hdr, sizeof(hdr)) != sizeof(hdr) ||
+        std::memcmp(hdr + 0, "RIFF", 4) != 0 || std::memcmp(hdr + 8, "WAVE", 4) != 0) {
+        return -1;
+    }
+    for (int guard = 0; guard < 64; ++guard) {
+        uint8_t chunk_hdr[8];
+        if (r.Read(chunk_hdr, sizeof(chunk_hdr)) != sizeof(chunk_hdr)) {
+            return -1;
+        }
+        const uint32_t csz = detail::le32(chunk_hdr + 4);
+        const uint64_t chunk_end = static_cast<uint64_t>(r.Tell()) + csz + (csz & 1u);
+        if (chunk_end > UINT32_MAX) {
+            return -1;
+        }
+        if (std::memcmp(chunk_hdr, "smpl", 4) == 0) {
+            // manufacturer, product, sample period, then the unity note.
+            uint8_t head[16];
+            if (csz < sizeof(head) || r.Read(head, sizeof(head)) != sizeof(head)) {
+                return -1;
+            }
+            const uint32_t note = detail::le32(head + 12);
+            return note <= 127u ? static_cast<int>(note) : -1;
+        }
+        if (!r.Seek(static_cast<uint32_t>(chunk_end))) {
+            return -1;
+        }
+    }
+    return -1;
+}
+
 // Reader over an in-memory buffer (header probes, host tests).
 class MemReader {
    public:

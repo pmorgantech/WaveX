@@ -59,6 +59,11 @@ versioning and release process.
   before, a failed save was invisible.
 - WAV audition's 20 ms SD retry back-off survives the millisecond tick
   wrap; a failure just before the wrap stalled the refill for ~49 days.
+- SFZ `pitch_keycenter=sample` reads the root note from the WAV's `smpl`
+  chunk. Before, it fell back to the region's key, so such instruments could
+  play out of tune.
+- Sample ownership is rebuilt per Voice zone, not per Sample against every
+  Voice. That scan ran up to 1024 × 128 × 32 times on each load and edit.
 
 - Sequencer timing and capture on the Daisy:
   - `LIVE_ERASE` erases the step the held Track fires in the coming

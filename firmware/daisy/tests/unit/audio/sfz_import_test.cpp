@@ -260,12 +260,19 @@ TEST(SfzParserTest, KeyMinusOneRegionsAreSkipped) {
     EXPECT_EQ(parser.GetStatus().skipped_regions, 2);
 }
 
+// The mapper keeps its derived root as the fallback and flags the zone; the
+// loader replaces the root with the WAV's smpl note when the file has one.
 TEST(SfzParserTest, SampleKeycenterFallsBackToTheMappedRoot) {
-    MappedVoice mapped =
-        ParseAndMap({"<region> key=62 pitch_keycenter=sample sample=a.wav",
-                     "<region> lokey=40 hikey=50 pitch_keycenter=sample sample=b.wav"});
+    MappedVoice mapped = ParseAndMap({"<group> pitch_keycenter=sample",
+                                      "<region> key=62 sample=a.wav",
+                                      "<region> lokey=40 hikey=50 sample=b.wav",
+                                      "<region> key=70 pitch_keycenter=72 sample=c.wav"});
     EXPECT_EQ(mapped.voice.osc.zones[0].root_note, 62);
     EXPECT_EQ(mapped.voice.osc.zones[1].root_note, 40);
+    EXPECT_EQ(mapped.voice.osc.zones[2].root_note, 72);
+    EXPECT_TRUE(mapped.root_from_sample[0]);
+    EXPECT_TRUE(mapped.root_from_sample[1]);
+    EXPECT_FALSE(mapped.root_from_sample[2]) << "a numeric keycenter overrides the group's";
 }
 
 TEST(SfzParserTest, SamplePathSkipsLeadingSpace) {

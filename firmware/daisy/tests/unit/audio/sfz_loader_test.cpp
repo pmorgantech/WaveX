@@ -661,6 +661,29 @@ TEST_F(SfzLoaderTest, ProbeFlagsASampleNoFreeExtentHolds) {
         memory_.release(&held[i]);
 }
 
+// pitch_keycenter=sample takes the WAV's smpl unity note (written after the
+// payload, as most editors do); a WAV without one keeps the mapped root.
+TEST_F(SfzLoaderTest, SampleKeycenterReadsTheWavSmplRoot) {
+    auto& fs = MockFatFS::Instance();
+    const char sfz[] =
+        "<region> sample=s.wav key=60 pitch_keycenter=sample\n"
+        "<region> sample=b.wav key=61 pitch_keycenter=sample\n";
+    fs.AddFile("/kits/smpl.sfz", {sfz, sfz + std::strlen(sfz)});
+    auto wave = PcmWave();
+    const uint8_t smpl[] = {'s', 'm', 'p', 'l', 36, 0, 0, 0};
+    wave.insert(wave.end(), std::begin(smpl), std::end(smpl));
+    const size_t body = wave.size();
+    wave.resize(body + 36, 0);
+    wave[body + 12] = 67;  // dwMIDIUnityNote
+    fs.AddFile("/kits/s.wav", wave);
+    ASSERT_TRUE(SfzLoader::Load(
+        "/kits/smpl.sfz", 0, pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size())));
+    const auto* voice = SfzLoader::WorkingVoices()->Find(SfzLoader::TrackVoiceId(0));
+    ASSERT_NE(voice, nullptr);
+    EXPECT_EQ(voice->sound.osc.zones[0].root_note, 67);
+    EXPECT_EQ(voice->sound.osc.zones[1].root_note, 61);
+}
+
 // A pack whose Samples/ folder was renamed: velocity layers kept in
 // same-named files under soft/ and hard/ must each resolve to their own
 // folder, not collapse onto the first c4.wav the search meets.

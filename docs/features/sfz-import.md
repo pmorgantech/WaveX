@@ -54,7 +54,7 @@ Line-oriented, not a real grammar — SFZ has no nesting beyond header→opcodes
 - Lines end at LF, CR or CRLF. A NUL byte reads as a space.
 - `#include` fails the import (`BAD_FILE`, `Error::UnsupportedInclude`). Importing without the included file would leave the instrument silently incomplete.
 - Regions with `key=-1` or `hikey=-1` are skipped and counted, since no key triggers them.
-- `pitch_keycenter=sample` is treated as absent: the WAV's own root note is not read.
+- `pitch_keycenter=sample` takes the root from the WAV's `smpl` chunk (its MIDI unity note). The probe reads it only for samples a region asks it of. A WAV without one keeps the root derived from `key`, `lokey` or 60. The `smpl` pitch fraction is ignored.
 - Sample paths that differ only in case are one sample, because FAT ignores case.
 - Quoted values are **not** standard SFZ (values run to next whitespace), but sample paths may contain spaces — SFZ handles this by treating everything up to the next recognized `opcode=` token as part of the value. A pragmatic approach: since `sample=` is almost always the last opcode on its line in real-world files, special-case it to consume the rest of the line. Document this as a known limitation rather than writing a full tokenizer with opcode-name lookahead.
 - `#define $VAR value` macros (very common — many libraries parameterize velocity layers this way) with `$VAR` substitution in later opcode values. Simple text substitution before/during tokenizing is sufficient; no recursive macros needed.
@@ -74,14 +74,14 @@ Line-oriented, not a real grammar — SFZ has no nesting beyond header→opcodes
 | `sample_id` | `sample=` | Path resolved per §3; loaded via §6, id assigned after load |
 | `key_lo`, `key_hi` | `lokey=`, `hikey=`, or `key=` (sets both) | Accept numeric (0-127) or note-name (`c4`, `f#3`) — see note-name convention below |
 | `vel_lo`, `vel_hi` | `lovel=`, `hivel=` | Default 1/127 if absent, matching `Zone`'s defaults |
-| `root_note` | `pitch_keycenter=`, or `key=` if `pitch_keycenter` absent | Falls back to `lokey` per SFZ spec if neither is given |
+| `root_note` | `pitch_keycenter=`, or `key=` if `pitch_keycenter` absent | Falls back to `lokey` per SFZ spec if neither is given; `pitch_keycenter=sample` reads the WAV's `smpl` unity note |
 | `coarse_tune` | `transpose=` (semitones) | Direct |
 | `fine_tune` | `tune=` (cents, -100..100) | Direct |
 | `gain` | `volume=` (dB) | `gain = powf(10.0f, db / 20.0f)` |
 | `pan` | `pan=` (-100..100) | `pan = (sfz_pan + 100.0f) / 200.0f` → 0..1 |
 | `start_frame` | `offset=` (frames) | Direct |
 | `end_frame` | `end=` (frames) | Direct; `end=-1` in SFZ means "disabled region" — treat as skip-this-region, not zero |
-| `loop_start`, `loop_end` | `loop_start=`, `loop_end=` | The current shared WAV parser does not read `smpl` chunks, so absent SFZ loop points remain absent in v1; embedded-loop fallback is follow-up work rather than assumed behavior. |
+| `loop_start`, `loop_end` | `loop_start=`, `loop_end=` | The shared WAV parser reads only the `smpl` unity note (for `pitch_keycenter=sample`), not its loops, so absent SFZ loop points remain absent in v1; embedded-loop fallback is follow-up work rather than assumed behavior. |
 | `loop_mode` | `loop_mode=` (`no_loop`, `one_shot`, `loop_continuous`, `loop_sustain`) | Map `loop_continuous`/`loop_sustain` → `1`, else `0`. `one_shot` should also set `ZoneFlags::ZONE_FLAG_ONE_SHOT` |
 | `choke_group`, `choked_by` | `group=` + `off_by=` | A region with `off_by=N` stops when a region with `group=N` starts. See §5.1 |
 | `seq_length`, `seq_position` | `seq_length=`, `seq_position=` | Round robin. Each is clamped to 1..100 |

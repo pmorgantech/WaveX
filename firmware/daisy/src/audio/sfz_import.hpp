@@ -90,6 +90,9 @@ struct RegionOpcodes {
     OptionalValue<int32_t> lovel;
     OptionalValue<int32_t> hivel;
     OptionalValue<int32_t> pitch_keycenter;
+    // pitch_keycenter=sample: the root is the WAV's `smpl` unity note,
+    // read by the loader's probe; the mapper's derived root is the fallback.
+    bool keycenter_from_sample = false;
     OptionalValue<int32_t> transpose;
     OptionalValue<int32_t> tune;
     OptionalValue<float> volume_db;
@@ -862,9 +865,9 @@ class Parser {
         } else if (detail::Equal(key, "hivel")) {
             valid = detail::SetInt(target->hivel, value);
         } else if (detail::Equal(key, "pitch_keycenter")) {
-            // "sample" reads the root from the WAV, which is not parsed:
-            // fall back to the root this mapper derives without one.
-            if (detail::Equal(value, "sample"))
+            // "sample" defers the root to the WAV (MappedVoice::root_from_sample).
+            target->keycenter_from_sample = detail::Equal(value, "sample");
+            if (target->keycenter_from_sample)
                 target->pitch_keycenter = {};
             else
                 valid = detail::SetInt(target->pitch_keycenter, value, true);
@@ -971,6 +974,9 @@ class Parser {
 struct MappedVoice {
     Voice voice;
     char sample_paths[kMaxZones][kMaxPath] = {};
+    // Zones whose root_note the loader replaces with the WAV's `smpl` unity
+    // note when it has one (pitch_keycenter=sample).
+    bool root_from_sample[kMaxZones] = {};
     uint8_t zone_count = 0;
 };
 
@@ -1137,6 +1143,7 @@ inline bool MapDocument(const Document& document,
             return false;
         }
         out.voice.osc.zones[destination] = zone;
+        out.root_from_sample[destination] = source.keycenter_from_sample;
         ++out.zone_count;
     }
     return true;
