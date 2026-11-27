@@ -187,6 +187,104 @@ TEST(SfzParserTest, IgnoredHeadersDoNotLeakThePreviousGroupDefaults) {
     EXPECT_FALSE(parser.GetDocument().regions[1].lovel.present);
 }
 
+TEST(SfzParserTest, MasterSitsBetweenGlobalAndGroup) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser,
+                     {"<global> volume=-3",
+                      "<master> lovel=10",
+                      "<group> hivel=90",
+                      "<region> sample=a.wav",
+                      "<region> sample=b.wav",
+                      "<master> pan=20",
+                      "<region> sample=c.wav"}));
+    const auto& doc = parser.GetDocument();
+    ASSERT_EQ(doc.stored_regions, 3);
+    EXPECT_TRUE(doc.regions[0].volume_db.present);
+    EXPECT_EQ(doc.regions[0].lovel.value, 10);
+    EXPECT_EQ(doc.regions[1].hivel.value, 90);
+    EXPECT_TRUE(doc.regions[2].pan.present);        // the new master
+    EXPECT_TRUE(doc.regions[2].volume_db.present);  // and the global above it
+    EXPECT_FALSE(doc.regions[2].lovel.present);     // not the old master
+    EXPECT_FALSE(doc.regions[2].hivel.present);     // nor its group
+}
+
+TEST(SfzParserTest, OtherHeadersDoNotEndTheGroup) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser,
+                     {"<group> lovel=64",
+                      "<curve> curve_index=7 v000=0",
+                      "<region> sample=a.wav",
+                      "<effect> type=reverb",
+                      "<region> sample=b.wav"}));
+    const auto& doc = parser.GetDocument();
+    ASSERT_EQ(doc.stored_regions, 2);
+    EXPECT_EQ(doc.regions[0].lovel.value, 64);
+    EXPECT_EQ(doc.regions[1].lovel.value, 64);
+}
+
+TEST(SfzParserTest, BlockCommentsSpanLines) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser,
+                     {"<region> sample=a.wav /* lovel=99",
+                      "<region> sample=ghost.wav",
+                      "still comment */ hivel=80",
+                      "<region>/**/sample=b.wav // lovel=5"}));
+    const auto& doc = parser.GetDocument();
+    ASSERT_EQ(doc.stored_regions, 2);
+    EXPECT_STREQ(doc.regions[0].sample, "a.wav");
+    EXPECT_FALSE(doc.regions[0].lovel.present);
+    EXPECT_EQ(doc.regions[0].hivel.value, 80);
+    EXPECT_STREQ(doc.regions[1].sample, "b.wav");
+    EXPECT_FALSE(doc.regions[1].lovel.present);
+}
+
+TEST(SfzParserTest, IncludeIsRejectedRatherThanLoadedIncomplete) {
+    Parser parser;
+    parser.Reset();
+    EXPECT_FALSE(parser.FeedLine("#include \"regions.sfz\"", 3));
+    EXPECT_EQ(parser.GetStatus().error, Error::UnsupportedInclude);
+    EXPECT_EQ(parser.GetStatus().line, 3u);
+}
+
+TEST(SfzParserTest, KeyMinusOneRegionsAreSkipped) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser,
+                     {"<region> key=-1 sample=cc.wav",
+                      "<region> lokey=40 hikey=-1 sample=cc2.wav",
+                      "<region> key=60 sample=a.wav"}));
+    EXPECT_EQ(parser.GetDocument().stored_regions, 1);
+    EXPECT_EQ(parser.GetStatus().skipped_regions, 2);
+}
+
+TEST(SfzParserTest, SampleKeycenterFallsBackToTheMappedRoot) {
+    MappedVoice mapped =
+        ParseAndMap({"<region> key=62 pitch_keycenter=sample sample=a.wav",
+                     "<region> lokey=40 hikey=50 pitch_keycenter=sample sample=b.wav"});
+    EXPECT_EQ(mapped.voice.osc.zones[0].root_note, 62);
+    EXPECT_EQ(mapped.voice.osc.zones[1].root_note, 40);
+}
+
+TEST(SfzParserTest, SamplePathSkipsLeadingSpace) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser, {"<region> sample=   a b.wav key=60"}));
+    EXPECT_STREQ(parser.GetDocument().regions[0].sample, "a b.wav");
+}
+
+TEST(SfzParserTest, RegionCountSaturatesInsteadOfWrapping) {
+    Parser parser;
+    parser.Reset();
+    for (uint32_t i = 0; i < 65536u + 5u; ++i)
+        ASSERT_TRUE(parser.FeedLine("<region> sample=x.wav", i + 1));
+    EXPECT_FALSE(parser.Finish());
+    EXPECT_EQ(parser.GetStatus().error, Error::TooManyRegions);
+    EXPECT_EQ(parser.GetStatus().region_count, 65535);
+}
+
 TEST(SfzParserTest, RejectsInvalidRecognizedValues) {
     Parser parser;
     parser.Reset();
@@ -418,6 +516,16 @@ TEST(SfzSamplePlanTest, DeduplicatesPathsAndAssignsStableIds) {
     EXPECT_EQ(mapped.voice.osc.zones[0].sample_id, 1);
     EXPECT_EQ(mapped.voice.osc.zones[1].sample_id, 1);
     EXPECT_EQ(mapped.voice.osc.zones[2].sample_id, 2);
+}
+
+// FAT ignores case: two spellings of one file are one sample.
+TEST(SfzSamplePlanTest, DeduplicatesPathsIgnoringCase) {
+    MappedVoice mapped =
+        ParseAndMap({"<region> key=60 sample=Kick.wav", "<region> key=61 sample=KICK.WAV"});
+    SamplePlan plan;
+    Status status;
+    ASSERT_TRUE(BuildSamplePlan(mapped, plan, status));
+    EXPECT_EQ(plan.count, 1);
 }
 
 TEST(SfzSamplePlanTest, BudgetGuardReservesRamAndCapsEachSample) {

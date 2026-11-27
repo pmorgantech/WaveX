@@ -49,6 +49,9 @@ enum class Error : uint8_t {
     TooManyMacros,
     SampleTooLarge,
     BudgetExceeded,
+    // #include: the import reads one file, and an instrument with its
+    // regions in another would load silently incomplete.
+    UnsupportedInclude,
 };
 
 struct Status {
@@ -138,6 +141,15 @@ inline char Lower(char c) {
 
 inline bool Equal(const char* a, const char* b) {
     return a && b && std::strcmp(a, b) == 0;
+}
+
+// FAT ignores case, so two spellings of one path are one file.
+inline bool EqualPath(const char* a, const char* b) {
+    if (!a || !b)
+        return false;
+    for (; *a && Lower(*a) == Lower(*b); ++a, ++b) {
+    }
+    return Lower(*a) == Lower(*b);
 }
 
 inline bool Copy(char* dst, size_t capacity, const char* src, size_t length) {
@@ -449,10 +461,13 @@ class Parser {
         WaveX::ReconstructInPlace(document_);
         global_ = RegionOpcodes{};
         group_ = RegionOpcodes{};
+        master_ = RegionOpcodes{};
         current_ = RegionOpcodes{};
         scope_ = Scope::Ignore;
+        master_active_ = false;
         group_active_ = false;
         region_active_ = false;
+        in_comment_ = false;
         macro_count_ = 0;
         status_ = Status{};
     }
@@ -466,15 +481,16 @@ class Parser {
             return Fail(Error::LineTooLong, line_number);
         }
         detail::Copy(work_, sizeof(work_), line, length);
-        char* comment = std::strstr(work_, "//");
-        if (comment) {
-            *comment = '\0';
-        }
+        StripComments(work_);
         TrimRight(work_);
 
         const char* p = detail::SkipSpace(work_);
         if (std::strncmp(p, "#define", 7) == 0 && detail::IsSpace(p[7])) {
             return ParseDefine(p + 7, line_number);
+        }
+        if (std::strncmp(p, "#include", 8) == 0 &&
+            (p[8] == '\0' || p[8] == '"' || detail::IsSpace(p[8]))) {
+            return Fail(Error::UnsupportedInclude, line_number);
         }
 
         while (p && *p != '\0') {
@@ -519,6 +535,9 @@ class Parser {
             Lowercase(key);
             p += key_length + 1;
 
+            if (detail::Equal(key, "sample")) {
+                p = detail::SkipSpace(p);  // "sample= x.wav" names x.wav
+            }
             const char* value_start = p;
             const char* value_end = p;
             if (detail::Equal(key, "sample")) {
@@ -572,7 +591,7 @@ class Parser {
     const Status& GetStatus() const { return status_; }
 
    private:
-    enum class Scope : uint8_t { Ignore, Global, Group, Region, Control };
+    enum class Scope : uint8_t { Ignore, Global, Master, Group, Region, Control };
 
     struct Macro {
         char name[kMaxMacroName] = {};
@@ -592,6 +611,32 @@ class Parser {
         for (; text && *text; ++text) {
             *text = detail::Lower(*text);
         }
+    }
+
+    // Blanks // line comments and /* */ block comments, which may span
+    // lines. Each comment becomes one space so the tokens either side stay
+    // apart.
+    void StripComments(char* text) {
+        char* out = text;
+        for (const char* in = text; *in;) {
+            if (in_comment_) {
+                if (in[0] == '*' && in[1] == '/') {
+                    in_comment_ = false;
+                    in += 2;
+                    *out++ = ' ';
+                } else {
+                    ++in;
+                }
+            } else if (in[0] == '/' && in[1] == '/') {
+                break;
+            } else if (in[0] == '/' && in[1] == '*') {
+                in_comment_ = true;
+                in += 2;
+            } else {
+                *out++ = *in++;
+            }
+        }
+        *out = '\0';
     }
 
     static void TrimRight(char* text) {
@@ -708,23 +753,32 @@ class Parser {
         if (!CommitRegion(line)) {
             return false;
         }
+        // SFZ inheritance: <global> > <master> > <group> > <region>.
         if (detail::Equal(header, "global")) {
             scope_ = Scope::Global;
+            master_active_ = false;
+            group_active_ = false;
+        } else if (detail::Equal(header, "master")) {
+            master_ = global_;
+            scope_ = Scope::Master;
+            master_active_ = true;
             group_active_ = false;
         } else if (detail::Equal(header, "group")) {
-            group_ = global_;
+            group_ = master_active_ ? master_ : global_;
             scope_ = Scope::Group;
             group_active_ = true;
         } else if (detail::Equal(header, "region")) {
-            current_ = group_active_ ? group_ : global_;
+            current_ = group_active_ ? group_ : (master_active_ ? master_ : global_);
             scope_ = Scope::Region;
             region_active_ = true;
         } else if (detail::Equal(header, "control")) {
             scope_ = Scope::Control;
+            master_active_ = false;
             group_active_ = false;
         } else {
+            // <curve>, <effect>, <midi>, <sample>: their opcodes are not
+            // region opcodes, and they do not end the enclosing group.
             scope_ = Scope::Ignore;
-            group_active_ = false;
         }
         return true;
     }
@@ -739,7 +793,8 @@ class Parser {
             ++document_.skipped_regions;
             return true;
         }
-        ++document_.total_regions;
+        if (document_.total_regions < UINT16_MAX)
+            ++document_.total_regions;  // saturates: a wrap would pass the kMaxZones check
         if (document_.stored_regions < kMaxZones) {
             document_.regions[document_.stored_regions++] = current_;
         }
@@ -749,6 +804,11 @@ class Parser {
     // Whether this import can play `region` (Status::skipped_regions).
     bool Playable(const RegionOpcodes& region) {
         if (region.trigger != Trigger::Attack || region.sw_held)
+            return false;
+        // key=-1 / hikey=-1: no key triggers the region (it would sound
+        // only from CC triggers, which are not supported).
+        if ((region.key.present && region.key.value < 0) ||
+            (region.hikey.present && region.hikey.value < 0))
             return false;
         auto& keyswitch = document_.keyswitch;
         if (!keyswitch.present && region.sw_default.present)
@@ -764,6 +824,8 @@ class Parser {
         switch (scope_) {
             case Scope::Global:
                 return &global_;
+            case Scope::Master:
+                return &master_;
             case Scope::Group:
                 return &group_;
             case Scope::Region:
@@ -800,7 +862,12 @@ class Parser {
         } else if (detail::Equal(key, "hivel")) {
             valid = detail::SetInt(target->hivel, value);
         } else if (detail::Equal(key, "pitch_keycenter")) {
-            valid = detail::SetInt(target->pitch_keycenter, value, true);
+            // "sample" reads the root from the WAV, which is not parsed:
+            // fall back to the root this mapper derives without one.
+            if (detail::Equal(value, "sample"))
+                target->pitch_keycenter = {};
+            else
+                valid = detail::SetInt(target->pitch_keycenter, value, true);
         } else if (detail::Equal(key, "transpose")) {
             valid = detail::SetInt(target->transpose, value);
         } else if (detail::Equal(key, "tune")) {
@@ -887,10 +954,13 @@ class Parser {
 
     Document document_{};
     RegionOpcodes global_{};
+    RegionOpcodes master_{};
     RegionOpcodes group_{};
     RegionOpcodes current_{};
     Scope scope_ = Scope::Ignore;
+    bool master_active_ = false;
     bool group_active_ = false;
+    bool in_comment_ = false;  // inside a /* */ that has not closed yet
     bool region_active_ = false;
     Macro macros_[kMaxMacros]{};
     size_t macro_count_ = 0;
@@ -1096,8 +1166,8 @@ inline bool BuildSamplePlan(MappedVoice& mapped, SamplePlan& plan, Status& statu
             continue;
         uint8_t entry_index = 0;
         for (; entry_index < plan.count; ++entry_index) {
-            if (detail::Equal(mapped.sample_paths[plan.entries[entry_index].path_zone],
-                              mapped.sample_paths[zone_index])) {
+            if (detail::EqualPath(mapped.sample_paths[plan.entries[entry_index].path_zone],
+                                  mapped.sample_paths[zone_index])) {
                 break;
             }
         }

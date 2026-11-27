@@ -23,6 +23,22 @@ versioning and release process.
 
 ### Fixed
 
+- SFZ import follows more of the format:
+  - `<master>` sits between `<global>` and `<group>`.
+  - `<curve>`/`<effect>` no longer end the group they appear in.
+  - `/* */` block comments are stripped.
+  - CR-only line endings load; before, the file read as one over-long line.
+  - `key=-1` regions are skipped, where before they played on note 0 or
+    failed the import.
+  - `pitch_keycenter=sample` no longer fails the import.
+  - `sample=` values lose leading spaces.
+  - Paths that differ only in case load once.
+  - `#include` now fails the import with `BAD_FILE` rather than loading it
+    silently incomplete.
+  - A region count past 65535 can no longer wrap below the 32-region limit.
+  - A probe now flags `EXCEEDS_MEMORY` when the largest sample fits no
+    single free extent. Before, the byte total passed on a fragmented arena
+    and the load stopped the Tracks before failing.
 - The SFZ missing-sample search no longer blocks the Daisy main loop. It reads
   at most 32 directory entries per pass and resumes on the next one. It also
   no longer collapses velocity layers: before, it matched a file name alone,

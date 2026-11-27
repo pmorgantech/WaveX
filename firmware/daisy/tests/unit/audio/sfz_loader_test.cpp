@@ -619,6 +619,48 @@ TEST_F(SfzLoaderTest, MissingSampleProbeLeavesOriginalTrackAndMemoryIntact) {
     EXPECT_EQ(pool_.Count(), 2u);
 }
 
+// f_gets ended lines only at '\n', so a CR-only file read as one long line.
+TEST_F(SfzLoaderTest, LoadsFilesWithCrOrCrLfLineEndings) {
+    const char cr[] = "<region> sample=a.wav key=60\r<region> sample=b.wav key=61\r";
+    MockFatFS::Instance().AddFile("/kits/cr.sfz", {cr, cr + std::strlen(cr)});
+    ASSERT_TRUE(SfzLoader::Load(
+        "/kits/cr.sfz", 0, pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size())));
+    EXPECT_EQ(pool_.Count(), 2u);
+    const char crlf[] = "<region> sample=a.wav key=60\r\n\r\n<region> sample=b.wav key=61";
+    MockFatFS::Instance().AddFile("/kits/crlf.sfz", {crlf, crlf + std::strlen(crlf)});
+    ASSERT_TRUE(SfzLoader::Load(
+        "/kits/crlf.sfz", 1, pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size())));
+    EXPECT_EQ(pool_.Count(), 2u);
+}
+
+// Enough free bytes in total, but no single extent holds the sample: the
+// probe must say so before a load stops the Tracks for an alloc that fails.
+TEST_F(SfzLoaderTest, ProbeFlagsASampleNoFreeExtentHolds) {
+    std::vector<wxsamp_t> held;
+    for (;;) {
+        wxsamp_t h{};
+        if (!memory_.alloc(16 * 1024, &h))
+            break;
+        held.push_back(h);
+    }
+    for (size_t i = 0; i < held.size(); i += 2)
+        memory_.release(&held[i]);
+    const char sfz[] = "<region> sample=big.wav key=60\n";
+    MockFatFS::Instance().AddFile("/kits/big.sfz", {sfz, sfz + std::strlen(sfz)});
+    MockFatFS::Instance().AddFile("/kits/big.wav", PcmWave(64 * 1024));
+    SfzLoader::Begin(VoiceOpMessage(++next_request_, 0, VOICE_OP_SFZ_PROBE, "/kits/big.sfz"));
+    for (int i = 0; i < 1000 && SfzLoader::Busy(); ++i)
+        SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
+    SfzLoader::PumpEditorReply();
+    ASSERT_FALSE(WaveX::Comm::voice_status_replies.empty());
+    const auto& reply = WaveX::Comm::voice_status_replies.back();
+    EXPECT_EQ(reply.state, VOICE_STATUS_PROBE_COMPLETE);
+    EXPECT_LT(reply.total_bytes, reply.available_bytes);
+    EXPECT_NE(reply.flags & VOICE_STATUS_EXCEEDS_MEMORY, 0);
+    for (size_t i = 1; i < held.size(); i += 2)
+        memory_.release(&held[i]);
+}
+
 // A pack whose Samples/ folder was renamed: velocity layers kept in
 // same-named files under soft/ and hard/ must each resolve to their own
 // folder, not collapse onto the first c4.wav the search meets.

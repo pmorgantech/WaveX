@@ -297,6 +297,15 @@ static Sfz::MappedVoice& s_mapped = s_mapped_storage.Get();
 static Sfz::SamplePlan s_plan;
 static Sfz::SampleProbe s_probes[kMaxZones];
 static char s_line[Sfz::kMaxLine];
+// The .sfz is split into lines here, not by f_gets, which ends a line only
+// at '\n': a file saved with CR-only line endings read as one over-long
+// line. Under one sector, so FatFs copies into it from the volume window
+// and never DMAs into it.
+static constexpr UINT kLineReadBytes = 256;
+static char s_read_buf[kLineReadBytes];
+static UINT s_read_pos = 0;
+static UINT s_read_len = 0;
+static bool s_read_cr = false;  // the last line ended at '\r': drop one '\n' next
 static FIL s_file;
 static bool s_file_open = false;
 // The write end of a "Save with samples" copy, open beside s_file (the read
@@ -529,6 +538,59 @@ uint32_t AvailableBytes(SamplePool& pool, SampleMemMgr& memory, uint8_t track) {
         return 0;
     free_bytes -= WAVEX_VOICE_LOAD_RESERVE_BYTES;
     return free_bytes > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(free_bytes);
+}
+
+enum class LineRead : uint8_t { Line, End, TooLong, Error };
+
+// The next line of s_file into s_line, ended by '\n', '\r' or "\r\n". A
+// NUL byte reads as a space, so it cannot cut the line short.
+LineRead ReadLine() {
+    size_t length = 0;
+    bool any = false;
+    for (;;) {
+        if (s_read_pos == s_read_len) {
+            UINT got = 0;
+            if (f_read(&s_file, s_read_buf, kLineReadBytes, &got) != FR_OK)
+                return LineRead::Error;
+            s_read_pos = 0;
+            s_read_len = got;
+            if (got == 0) {
+                s_line[length] = '\0';
+                return any ? LineRead::Line : LineRead::End;
+            }
+        }
+        const char c = s_read_buf[s_read_pos++];
+        if (s_read_cr) {
+            s_read_cr = false;
+            if (c == '\n')
+                continue;
+        }
+        if (c == '\n' || c == '\r') {
+            s_read_cr = c == '\r';
+            s_line[length] = '\0';
+            return LineRead::Line;
+        }
+        any = true;
+        if (length + 1 >= sizeof(s_line))
+            return LineRead::TooLong;
+        s_line[length++] = c == '\0' ? ' ' : c;
+    }
+}
+
+// Whether the largest sample still to allocate fits one free extent: the
+// byte total can pass on a fragmented arena whose allocation would then
+// fail after the Tracks were stopped. Slab-sized samples fall back to an
+// extent, so they cannot fail this way.
+bool LargestSampleFits(SampleMemMgr& memory) {
+    uint32_t largest = 0;
+    for (uint8_t i = 0; i < s_plan.count; ++i)
+        if (s_probes[i].bytes > largest)
+            largest = s_probes[i].bytes;
+    if (largest <= 1024u)
+        return true;
+    wxsamp_stats_t stats{};
+    memory.stats(&stats);
+    return largest <= stats.largest_free_bytes;
 }
 
 // Pending: a fallback search is under way; probe the same entry next pass.
@@ -1966,6 +2028,8 @@ bool Begin(const VoiceOpMessage& request) {
         ls = LoadedSample{};
     }
     s_line_number = 0;
+    s_read_pos = s_read_len = 0;
+    s_read_cr = false;
     s_index = 0;
     s_allocated = 0;
     s_total_bytes = 0;
@@ -2779,12 +2843,10 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
         } break;
 
         case Phase::ParseLine: {
-            if (f_gets(s_line, static_cast<int>(sizeof(s_line)), &s_file) != nullptr) {
+            const LineRead read = ReadLine();
+            if (read == LineRead::Line || read == LineRead::TooLong) {
                 ++s_line_number;
-                const size_t length = std::strlen(s_line);
-                if ((length + 1 == sizeof(s_line) && s_line[length - 1] != '\n' &&
-                     !f_eof(&s_file)) ||
-                    !s_parser.FeedLine(s_line, s_line_number)) {
+                if (read == LineRead::TooLong || !s_parser.FeedLine(s_line, s_line_number)) {
                     Fail(&pool,
                          &memory,
                          s_parser.GetStatus().error == Sfz::Error::TooManyRegions
@@ -2792,7 +2854,7 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                              : VOICE_ERROR_BAD_FILE);
                 }
             } else {
-                if (f_error(&s_file) != 0) {
+                if (read == LineRead::Error) {
                     Fail(&pool, &memory, VOICE_ERROR_IO);
                     return;
                 }
@@ -2838,7 +2900,7 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
             }
             s_status.total_bytes = s_total_bytes;
             s_status.available_bytes = AvailableBytes(pool, memory, s_request.slot);
-            if (s_total_bytes > s_status.available_bytes) {
+            if (s_total_bytes > s_status.available_bytes || !LargestSampleFits(memory)) {
                 s_status.flags |= VOICE_STATUS_EXCEEDS_MEMORY;
             }
             if (s_request.op == VOICE_OP_SFZ_PROBE) {

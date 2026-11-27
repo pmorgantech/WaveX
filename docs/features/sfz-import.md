@@ -48,9 +48,14 @@ V1 convention (selected and implemented):
 Line-oriented, not a real grammar — SFZ has no nesting beyond header→opcodes.
 
 **Must handle:**
-- Headers: `<region>`, `<group>`, `<global>` (ignore `<control>`, `<master>`, `<curve>`, `<effect>` — parse past them without erroring, but don't act on their opcodes beyond `default_path` in `<control>`/`<global>`).
+- Headers: `<global>`, `<master>`, `<group>` and `<region>` cascade in that order. A new `<master>` ends the group before it, and a region directly under a master inherits it. `<control>` contributes only `default_path`. Other headers (`<curve>`, `<effect>`, `<midi>`, `<sample>`) are parsed past: their opcodes are ignored and they do not end the enclosing group.
 - `opcode=value` pairs, whitespace- or newline-separated, multiple per line.
-- `//` line comments (rest of line).
+- `//` line comments (the rest of the line) and `/* */` block comments, which may span lines.
+- Lines end at LF, CR or CRLF. A NUL byte reads as a space.
+- `#include` fails the import (`BAD_FILE`, `Error::UnsupportedInclude`). Importing without the included file would leave the instrument silently incomplete.
+- Regions with `key=-1` or `hikey=-1` are skipped and counted, since no key triggers them.
+- `pitch_keycenter=sample` is treated as absent: the WAV's own root note is not read.
+- Sample paths that differ only in case are one sample, because FAT ignores case.
 - Quoted values are **not** standard SFZ (values run to next whitespace), but sample paths may contain spaces — SFZ handles this by treating everything up to the next recognized `opcode=` token as part of the value. A pragmatic approach: since `sample=` is almost always the last opcode on its line in real-world files, special-case it to consume the rest of the line. Document this as a known limitation rather than writing a full tokenizer with opcode-name lookahead.
 - `#define $VAR value` macros (very common — many libraries parameterize velocity layers this way) with `$VAR` substitution in later opcode values. Simple text substitution before/during tokenizing is sufficient; no recursive macros needed.
 - Cascading: opcodes set in `<global>` apply to all groups/regions; `<group>` opcodes apply to all regions in that group; `<region>` opcodes override both. Implement as: carry a "current defaults" struct, reset group-level defaults at each `<group>`, snapshot into a fresh `Zone` at each `<region>`, apply region-level opcodes on top, then commit the `Zone` when the next header or EOF is hit.
