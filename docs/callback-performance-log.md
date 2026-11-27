@@ -10430,3 +10430,35 @@ Keep HV-005e open for mixed-channel one-hour soak, independent physical output
 continuity, timing/listening and RT1176 qualification. High-cutoff tuning above
 12 kHz, DOC32 conversion and silent-source/FPU-denormal behavior remain separate
 experiments. Preserve historical higher-pressure findings and all Phase 2 gates.
+
+## Daisy audit fixes on hardware — 2026-11-27
+
+`scripts/bench_envelope_ab.py` on two QSPI profiling images (profiling on,
+detail off), flashed in turn. "Before" is HEAD (676a6505) with
+`envelope.hpp` from 4fd5a159, the float envelope level and no sustain slew.
+"After" is HEAD: double level plus the 5 ms sustain slew. Both images carry
+the `HardStop` envelope resets and first-press live-note admission, so
+those two are measured after-only. Track 1 plays a resident ROM Sample;
+phases are 15 s idle, 30 s holding 24 notes (8 voices sounded), 30 s of
+16-note on/off bursts every 0.5 s, and 20 rebinds of Track 1 with 16 notes
+sounding. Cycles per 5000-callback window; the budget is 480,000.
+
+| Phase | Before worst | After worst | Before mean avg | After mean avg |
+|---|---:|---:|---:|---:|
+| Idle | 20,271 (4.2%) | 21,920 (4.6%) | 9,705 | 9,702 |
+| Held notes | 110,978 (23.1%) | 108,888 (22.7%) | 80,850 | 75,587 |
+| 16-note bursts | 113,940 (23.7%) | 112,760 (23.5%) | 55,432 | 53,873 |
+| Rebind, 16 sounding | 110,364 (23.0%) | 110,688 (23.1%) | 31,003 | 35,308 |
+
+The double envelope level costs nothing measurable: peaks agree within 2%,
+and the held-note average is lower after, inside window-to-window noise. The
+rebind average differs only through how much of each window was rebinding.
+Rebinds with 16 voices sounding peak no higher than held notes, so the
+`HardStop` resets and the admission change add no visible peak.
+
+The profiling images differ by ITCM +544 B (62,448 → 62,992) and DTCM
++936 B (33,592 → 34,528); SRAM is unchanged.
+
+Inter-MCU link over each run: about 1,600 frames each way, with `sync`,
+`crc`, `seqdrop` and `resync` all 0 on both the Daisy (UARTSTATS) and
+the ESP32 (LINK). Under this load the stall flush never fired. No underruns.

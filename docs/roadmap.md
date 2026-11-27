@@ -348,7 +348,9 @@ it owns bench procedures, blockers, image identities and results. The Phase 2
 gate above remains open until its linked checks pass. In particular, the new
 brightness, browser and portable Bank checks remain in HV-018c, HV-034 and
 HV-038; full-Bank recovery and Voice portable saves remain in HV-016 and
-HV-036. Resident Program Change acceptance is HV-048 step 7.
+HV-036. Resident Program Change acceptance is HV-048 step 7. The
+2026-11-25 Daisy audit fixes passed their DWT and link checks; the rebind
+silence, cut-frame recovery and SD downgrade checks remain in HV-053.
 
 MIDI clock out repays dropped ticks at double rate, at most one bar (96
 ticks; kept by decision 2026-11-26, so a longer stall leaves slaves behind
@@ -473,41 +475,53 @@ of scope). Not urgent individually; remove each entry as its fix lands.
 Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 (see CHANGELOG). Not urgent individually; remove each entry as its fix lands.
 
-- **Verify on hardware:** bench the 2026-11-25 fixes. Check that the
-  UART RX stall flush fires only on a real partial frame under link load,
-  that a CRC-driven SD downgrade is now skipped while another card job runs,
-  and that the Track-rebind hard stop starts its next attack from silence.
-  Take DWT callback before/after numbers for the `HardStop` envelope resets,
-  the live-note admission change, and the amp envelope's move to a double
-  level (one double add and compare per voice per sample).
+**Decided 2026-11-27, in work order:**
 
-**Medium**
+- **Pattern changes stop cutting notes (Low):** a song section change and a
+  Pattern launch currently release every sequenced voice at the boundary
+  (`EndSequence(0xffff)` on a `PatternEpoch` change), so pads and drones cut.
+  Each sequenced voice already stores its gate end as a tick and converts it
+  to a frame every block, so the end follows tempo changes. New behaviour:
+  - On a Pattern change, a voice with a gate end keeps sounding and releases
+    at that tick. A gate-0 (hold) voice still ends at the boundary, because the
+    new Pattern may never retrigger its lane.
+  - Stop, seek, restart and song end still cut everything. A Track muted or
+    disabled in the new Pattern still goes silent.
+  - Gate ends follow swing: the end sits at the same fraction of its swung
+    step as it would unswung, so a full-step gate ends exactly on the next
+    swung step. Micro offset still shifts start and end together.
+- **Filter at Nyquist (Medium):** clamp only modulated cutoffs (envelope,
+  LFO, modulation) just below Nyquist, so a sweep stays continuous. A static
+  cutoff at maximum keeps the exact bypass the tests pin.
+- **CC republishes the voice map (Medium):** every routed Voice-parameter CC
+  calls `PublishSequencerVoiceMap(linked)` although `PublishLayerLive`
+  already delivers the value. Skip the republish for each parameter the live
+  path fully covers; anything that changes which sample or zone plays still
+  republishes. Measure main-loop cost under a CC stream before and after.
+- **Save As without a `.wxp` (Medium):** a Save As cut off before its `.wxp`
+  was published leaves the Project folder without one, and that name then
+  answers EXISTS. Treat a Project folder with no `.wxp` as empty and reuse it.
+- **Clean up card (Medium, new):** a Disk/Utilities operation that scans the
+  whole card for leftover save temporaries and partial WAVs (no valid
+  RIFF/`data` header, or data shorter than the header says), shows the
+  counts, and deletes only after confirmation. It is a long card job: it takes
+  the storage arbitration like any other and cannot run during a save or a USB
+  storage session. It replaces two sweep gaps: temporaries beside WAVs outside
+  `0:/wavex/samples`, `/wavex/recordings` and `/wavex/edits`, and partial
+  WAVs in a portable Bank's `banks/<name>/` folder.
+- **Retired PCM fills SDRAM during playback (Medium):** collection stays
+  idle-only (nothing sounding, transport stopped). Instead the UI warns when
+  sample memory runs low and says that stopping playback frees it. Collecting
+  during playback (a callback probe-and-latch over every PCM holder) was
+  rejected for now.
 
-- **Filter at Nyquist:** a cutoff at or above Nyquist bypasses the filter
-  instead of clamping, so a sweep jumps audibly at the top. The exact bypass
-  is deliberate and pinned by tests (the flat-parameter path relies on it),
-  so this needs a decision: clamp only modulated cutoffs, or crossfade into
-  the bypass.
-- **CC republishes the voice map:** every routed CC rebuilds and republishes
-  the sequencer voice map. A CC stream turns that into main-loop churn.
-- **Save durability gaps** (the mount recovery pass covers the rest):
-  - Sample-copy and sidecar-edit temporaries beside WAVs outside
-    `0:/wavex/samples`, `/wavex/recordings` and `/wavex/edits` are not
-    swept.
-  - A Save As cut off before its `.wxp` was published leaves the Project
-    folder without a `.wxp`, and that name then answers EXISTS.
-  - Partial WAVs in a portable Bank's `banks/<name>/` folder are not
-    removed.
-  - Boot requests can briefly answer BUSY while the recovery pass runs. Measure
-    how long the pass takes on a full card.
-- **Retired PCM GC (needs a decision):** collection runs only when nothing
-  sounds and the transport is stopped, so a long session of sample-editor
-  Apply/Undo during playback fills SDRAM. Collecting during playback means
-  freeing PCM without a full stop, so the callback would have to confirm that
-  no voice still reads it: a probe published from the main loop, latched at
-  the start of a block and answered at its end, after every queued trigger
-  has started. It needs every callback holder of pool PCM enumerated (voices,
-  queued triggers, the resident audition) and a DWT check.
+**Medium, open**
+
+- **Recovery-pass BUSY:** boot requests can briefly answer BUSY while the
+  mount recovery pass runs. Measure how long the pass takes on a full card.
+
+**Backlogged (decided 2026-11-27)**
+
 - **SFZ import:**
   - Not played yet: regions with `trigger=release`, `first`, `legato`
     or `release_key`, and regions with `sw_down`, `sw_up` or
@@ -520,8 +534,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Low**
 
-- **Sequencer:** the song can cut notes. This is a behaviour change and needs
-  a decision.
 - **Structure:** splitting `audio_engine.cpp` is not planned for now
   (decided 2026-11-27).
 

@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- `scripts/bench_envelope_ab.py`: callback cost of held voices, live-note
+  bursts and Track rebinds, plus inter-MCU link health over the run. On
+  2026-11-27 it showed no measurable cost for the 2026-11-25 Daisy envelope,
+  admission and hard-stop fixes, and no false UART stall flushes.
 - Daisy bench verb `SEQBURST <op> <arg>` and `scripts/bench_row_sync.py`,
   which measure the callback cost of full-row Pattern edits after a launch
   (2026-11-27: up to 28.5% of the block budget for all 16 Tracks at once).

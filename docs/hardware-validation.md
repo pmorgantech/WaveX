@@ -129,6 +129,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
 | HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8b host tests and firmware builds; selected two-board HIL passes (ROM waveforms, Clear all, Project files, navigation); panel navigation, listening and callback scan cost not run |
+| HV-053 | Daisy audit fixes needing physical checks (2026-11-25) | Partial | DWT and no-false-flush link checks passed 2026-11-27; rebind silence, UART cut-frame recovery and SD downgrade skip remain |
 
 ### Cross-cutting validation inventory
 
@@ -7772,3 +7773,31 @@ sound files changed.
 Final reboot verification restored Track 0 `Init_Saw`, all other Tracks empty,
 zero active voices/stream underruns, stopped transport and Play/Perform. Image
 hashes and final state are recorded in `logs/voice-preview-20261018/final.json`.
+
+## HV-053 — Daisy audit fixes needing physical checks (2026-11-25)
+
+**Status:** open. The DWT costs and the no-false-flush link check passed on
+2026-11-27 ([callback performance log](callback-performance-log.md#daisy-audit-fixes-on-hardware--2026-11-27)).
+**Design:** [roadmap § Daisy backend audit](roadmap.md#daisy-backend-audit--2026-11-25).
+
+**Setup:** current paired images, loggers running, a recorded stereo output.
+
+1. **Track rebind starts from silence.** Bind Track 1 to a Voice with a slow
+   attack (around 200 ms) and a long sustain. Hold a note, then change Track 1's
+   sound from its picker while the note is held. Play a new note. On the
+   recording, the new note must rise from silence: no click and no jump at its
+   start to the level the old note had reached.
+2. **The UART stall flush recovers a cut frame.** With the sequencer playing
+   and the Daisy log open, reset the ESP32 (`make esp32-reset`) ten times, a
+   few seconds apart. After each restart the link must come back without a
+   Daisy reboot: UI pages answer and the Daisy `UARTSTATS` `frames` count keeps
+   rising. `sync` may rise by at most one per reset (a frame cut by the reset),
+   and `crc` should stay flat.
+3. **SD downgrade is skipped while a card job runs.** Needs a card or wiring
+   that produces SDMMC CRC errors (a marginal card, or a long SD extension).
+   Start a Pattern or Project save, and audition a sample from the browser
+   while it writes. The Daisy log must not show a downgrade during the save,
+   the save must complete or fail cleanly, and the volume must not be reported
+   mounted after a failed downgrade. `SDIO` reports the first failed transfer.
+
+**Pass criteria:** all three as stated. Record both image hashes.
