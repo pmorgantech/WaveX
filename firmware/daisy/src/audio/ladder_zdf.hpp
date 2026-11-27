@@ -95,6 +95,7 @@ class ZdfLadder {
         const float S = one_minus_G_ * (G3_ * s_[0] + G2_ * s_[1] + G_ * s_[2] + s_[3]);
         const float x = in * drive_scaled_ * input_gain_;
         const float u = Clip((x - k_ * S) * loop_inv_);
+        u_ = u;
         const float y1 = Stage(u, s_[0]);
         const float y2 = Stage(y1, s_[1]);
         const float y3 = Stage(y2, s_[2]);
@@ -158,6 +159,9 @@ class ZdfLadder {
     float k_ = 0.0f, loop_inv_ = 1.0f, input_gain_ = 1.0f;
     float drive_scaled_ = 1.0f;
     float s_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    // Last solved loop input. VoiceFilter's notch is u_ less the BP12 tap,
+    // 1 - 2H + 2H^2, which nulls at the cutoff for any resonance and drive.
+    float u_ = 0.0f;
     Mode mode_ = Mode::LP24;
 };
 

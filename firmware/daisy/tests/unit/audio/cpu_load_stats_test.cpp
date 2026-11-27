@@ -69,3 +69,18 @@ TEST(CpuLoadStats, ExplicitInitializationOverwritesAllNoLoadState) {
     stats.RecordCycles(240000);
     EXPECT_NEAR(stats.GetAvgCpuLoad(), .5f, 1e-7);
 }
+
+TEST(CpuLoadStats, ExtremaAgeOutAfterTwoWindows) {
+    CpuLoadStats stats;
+    stats.Init(48000, 48, 480000000, 1.0f, 0.01f);  // 10-block windows
+    stats.RecordCycles(600000);                     // 1.25 spike
+    for (unsigned i = 0; i < 9; ++i)
+        stats.RecordCycles(240000);  // .5
+    EXPECT_FLOAT_EQ(stats.GetMaxCpuLoad(), 1.25f);
+    for (unsigned i = 0; i < 10; ++i)
+        stats.RecordCycles(240000);
+    EXPECT_FLOAT_EQ(stats.GetMaxCpuLoad(), 1.25f) << "the previous window still holds it";
+    stats.RecordCycles(120000);  // .25 starts a third window
+    EXPECT_FLOAT_EQ(stats.GetMaxCpuLoad(), .5f);
+    EXPECT_FLOAT_EQ(stats.GetMinCpuLoad(), .25f);
+}

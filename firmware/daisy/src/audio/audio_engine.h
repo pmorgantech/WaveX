@@ -209,8 +209,8 @@ void GetDwtStats(uint32_t& callback_cycles, uint32_t& io_cycles);
 
 // CPU load monitoring (audio processing performance)
 float GetAvgCpuLoad();     // Smoothed fraction of block budget; >1 is overload
-float GetMinCpuLoad();     // Minimum observed fraction of block budget
-float GetMaxCpuLoad();     // Maximum observed fraction; not clamped at 1
+float GetMinCpuLoad();     // Minimum fraction of block budget, last 1-2 s
+float GetMaxCpuLoad();     // Maximum fraction, last 1-2 s; not clamped at 1
 float GetBlockPeriodMs();  // Block period in milliseconds
 
 // Underrun monitoring (called from main loop to avoid blocking audio)

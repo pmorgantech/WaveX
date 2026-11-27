@@ -23,6 +23,18 @@ versioning and release process.
 
 ### Fixed
 
+- Ladder-filter notch on the Daisy: the notch is now the ladder's own loop
+  input less its band-pass tap, so it nulls at the cutoff for any resonance
+  and drive. Before, it subtracted the band-pass from the raw input, which
+  turned the notch into a resonant peak once resonance was raised (about
+  +6 dB at 30% resonance). Its passband now follows drive and resonance
+  compensation like the other ladder modes.
+- The Daisy's reported CPU min/max cover the last 1-2 s instead of
+  everything since boot.
+- The global LFO's delay/fade timer counts whole control ticks and
+  saturates, instead of a float seconds sum that stopped advancing after
+  a few hours.
+
 - Sequencer timing and capture on the Daisy:
   - `LIVE_ERASE` erases the step the held Track fires in the coming
     block, taken from the playing Pattern's timing. Before, it aimed at the

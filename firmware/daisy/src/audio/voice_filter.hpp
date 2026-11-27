@@ -181,7 +181,7 @@ class VoiceFilter {
             return pass ? in : 0.f;
         }
         const float out = ladder_.Process(in);
-        return mode_ == SvfFilter::Mode::Notch ? in - out : out;
+        return mode_ == SvfFilter::Mode::Notch ? ladder_.u_ - out : out;
     }
 
     // Clears state, keeps tuning, mode and config.
@@ -195,7 +195,8 @@ class VoiceFilter {
 
    private:
     // The ladder response for mode x slope. Notch runs the BP12 tap, which
-    // Process() subtracts from the input.
+    // Process() subtracts from the ladder's own loop input (not the raw
+    // input, which neither the drive nor the resonance compensation scaled).
     ZdfLadder::Mode LadderMode() const {
         using M = ZdfLadder::Mode;
         const bool db24 = config_.slope == SvfFilter::Slope::Db24;

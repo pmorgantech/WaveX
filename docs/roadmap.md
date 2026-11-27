@@ -519,10 +519,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   bar's worth (96). A longer main-loop stall still leaves external slaves
   behind until the next Start/Continue. The catch-up's double rate has not
   been tried against a hardware slave.
-- **Callback and DSP:**
-  - `cpu_max` is kept since boot rather than over a window.
-  - A notch in the ladder filter.
-  - The LFO timer.
 - **Memory and storage:**
   - The `sd_sdio` tick wraps.
   - `sdram_layout` asserts have poor messages and can underflow.

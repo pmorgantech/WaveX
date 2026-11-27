@@ -46,7 +46,7 @@ class Lfo {
     void Reset() {
         phase_ = 0.0f;
         sh_value_ = 0.0f;
-        elapsed_s_ = 0.0f;
+        elapsed_ticks_ = 0;
         rng_ = 0x2545F491u;
         SampleAndHold();
         Recompute();
@@ -85,7 +85,7 @@ class Lfo {
     /// per-voice LFO, and by the transport for a phase-restart global LFO.
     void Retrigger() {
         phase_ = 0.0f;
-        elapsed_s_ = 0.0f;
+        elapsed_ticks_ = 0;
         SampleAndHold();
         Recompute();
     }
@@ -104,7 +104,10 @@ class Lfo {
             phase_ -= 1.0f;
             SampleAndHold();
         }
-        elapsed_s_ += tick_seconds_;
+        // A whole-tick count, saturating: a float seconds sum stopped
+        // advancing after a few hours, and this never wraps back to silence.
+        if (elapsed_ticks_ != UINT32_MAX)
+            ++elapsed_ticks_;
         Recompute();
         return value_;
     }
@@ -140,13 +143,14 @@ class Lfo {
 
     /// Delay then fade. Returns the amplitude the shape is scaled by.
     float EnvelopeGain() const {
-        if (elapsed_s_ < delay_s_) {
+        const float elapsed_s = static_cast<float>(elapsed_ticks_) * tick_seconds_;
+        if (elapsed_s < delay_s_) {
             return 0.0f;
         }
         if (fade_s_ <= 0.0f) {
             return 1.0f;
         }
-        const float into_fade = elapsed_s_ - delay_s_;
+        const float into_fade = elapsed_s - delay_s_;
         if (into_fade >= fade_s_) {
             return 1.0f;
         }
@@ -173,7 +177,7 @@ class Lfo {
     float sh_value_ = 0.0f;
     float delay_s_ = 0.0f;
     float fade_s_ = 0.0f;
-    float elapsed_s_ = 0.0f;
+    uint32_t elapsed_ticks_ = 0;
     uint32_t rng_ = 0x2545F491u;
 };
 

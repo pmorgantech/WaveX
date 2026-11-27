@@ -321,7 +321,7 @@ TEST(VoiceFilterTest, SvfModesRejectTheExpectedFrequencyBands) {
 
 TEST(VoiceFilterTest, LadderModesRejectTheExpectedFrequencyBands) {
     // The ladder's HP/BP are Valimaki/Huovilainen's weighted stage sums and its
-    // Notch is input minus the 12 dB band-pass tap, so the skirts are
+    // Notch is its loop input minus the 12 dB band-pass tap, so the skirts are
     // shallower and the HP passband settles later than the SVF's (HP12 is
     // still about -2 dB three octaves up); the bands still have to be the
     // right ones, on every ladder.
@@ -457,4 +457,23 @@ TEST(VoiceFilterTest, DifferentSampleRatesRecomputeInsteadOfCopyingCoefficients)
         const float input = i == 0 ? .4f : 0.f;
         ASSERT_EQ(right.Process(input), reference.Process(input));
     }
+}
+
+TEST(VoiceFilterTest, LadderNotchNullsWithResonanceAndDrive) {
+    // Built from the ladder's loop input, so neither the resonance input
+    // compensation nor the drive gain leaves the centre un-nulled.
+    using Mode = SvfFilter::Mode;
+    for (FilterTopology t: kLadders)
+        for (float res: {0.0f, 0.3f, 0.6f})  // below self-oscillation (74%)
+            for (float drive: {0.0f, 0.5f}) {
+                auto f = MakeFilter(t, 1000, res);
+                f.SetMode(Mode::Notch);
+                auto cfg = f.GetConfig();
+                cfg.drive = drive;
+                f.SetConfig(cfg);
+                // A small probe keeps the in-loop saturation linear.
+                const auto low = SteadyStateGain(f, 100, .01f);
+                const auto center = SteadyStateGain(f, 1000, .01f);
+                EXPECT_LT(center, .1f * low) << "res " << res << " drive " << drive;
+            }
 }
