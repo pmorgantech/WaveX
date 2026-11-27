@@ -405,9 +405,11 @@ class SequencerTransport {
             case SEQ_OP_TRACK_MUTE:
                 if (m.track >= kMaxTracks)
                     return;
-                SyncPendingTrack(m.track);
+                // The flag only: neither mirroring nor committing the 64-step
+                // row (a 16-Track burst measured ~105k cycles, 2026-11-27).
+                SyncPendingEnabled(m.track);
                 pending_pattern_->tracks[m.track].enabled = m.arg_u8 != 0;
-                row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
+                enabled_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
                 break;
             case SEQ_OP_PATTERN_LENGTH:
                 pending_pattern_->length =
@@ -435,10 +437,13 @@ class SequencerTransport {
             case SEQ_OP_CLEAR_TRACK:
                 if (m.track >= kMaxTracks)
                     return;
-                SyncPendingTrack(m.track);
+                // Every step is overwritten, so the mirror row becomes valid
+                // without copying it, and commit zero-fills the live row.
+                SyncPendingEnabled(m.track);
                 for (auto& step: pending_pattern_->tracks[m.track].steps)
                     step = Step{};
-                row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
+                pending_valid_steps_[m.track][0] = pending_valid_steps_[m.track][1] = UINT32_MAX;
+                cleared_tracks_ |= static_cast<uint16_t>(1u << m.track);
                 break;
             case SEQ_OP_SET_PARAM_LOCK_SLOT: {
                 if (!StepValid(m.track, m.step) || m.arg_s16 < 0 || m.arg_s16 >= kMaxParamLocks ||
@@ -1076,12 +1081,15 @@ class SequencerTransport {
             valid |= bit;
         }
     }
-    void SyncPendingTrack(uint8_t track) {
-        CALLBACK_DETAIL_SCOPE(SeqMirror);
+    void SyncPendingEnabled(uint8_t track) {
         if (!(pending_valid_tracks_ & (1u << track))) {
             pending_pattern_->tracks[track].enabled = active_pattern_->tracks[track].enabled;
             pending_valid_tracks_ |= static_cast<uint16_t>(1u << track);
         }
+    }
+    void SyncPendingTrack(uint8_t track) {
+        CALLBACK_DETAIL_SCOPE(SeqMirror);
+        SyncPendingEnabled(track);
         auto* valid = pending_valid_steps_[track];
         if (valid[0] == 0 && valid[1] == 0) {
             std::copy_n(active_pattern_->tracks[track].steps,
@@ -1106,13 +1114,17 @@ class SequencerTransport {
         step_dirty_steps_[track][step / 32] |= 1u << (step % 32);
         return pending_pattern_->tracks[track].steps[step];
     }
+    uint16_t RowEditTracks() const {
+        return static_cast<uint16_t>(row_dirty_tracks_ | step_dirty_tracks_ |
+                                     enabled_dirty_tracks_ | cleared_tracks_);
+    }
     bool PendingPatternDirty() const {
         return pending_pattern_dirty_ || header_dirty_ || row_dirty_tracks_ || step_dirty_tracks_ ||
-               lock_dirty_;
+               enabled_dirty_tracks_ || cleared_tracks_ || lock_dirty_;
     }
     void ClearDirtyPattern() {
         pending_pattern_dirty_ = header_dirty_ = lock_dirty_ = false;
-        row_dirty_tracks_ = step_dirty_tracks_ = 0;
+        row_dirty_tracks_ = step_dirty_tracks_ = enabled_dirty_tracks_ = cleared_tracks_ = 0;
         for (auto& track: step_dirty_steps_)
             for (auto& half: track)
                 half = 0;
@@ -1136,6 +1148,13 @@ class SequencerTransport {
                     active_pattern_->tracks[track] = pending_pattern_->tracks[track];
                     continue;  // a whole row subsumes both step and lock edits
                 }
+                if (enabled_dirty_tracks_ & (1u << track))
+                    active_pattern_->tracks[track].enabled =
+                        pending_pattern_->tracks[track].enabled;
+                // A clear zero-fills; later step and lock edits then land on top.
+                if (cleared_tracks_ & (1u << track))
+                    for (auto& step: active_pattern_->tracks[track].steps)
+                        step = Step{};
                 if (!(step_dirty_tracks_ & (1u << track)) && !lock_dirty_)
                     continue;
                 for (uint8_t half = 0; half < 2; ++half) {
@@ -1160,8 +1179,8 @@ class SequencerTransport {
         // Play/Continue still reset scheduling, without copying unchanged data.
         if (refresh_schedule && (reset_schedule || pending_pattern_dirty_ || header_dirty_))
             scheduler_.SetPattern(active_pattern_, !reset_schedule);
-        else if (refresh_schedule && (row_dirty_tracks_ || step_dirty_tracks_))
-            scheduler_.RefreshTracks(static_cast<uint16_t>(row_dirty_tracks_ | step_dirty_tracks_));
+        else if (refresh_schedule && RowEditTracks())
+            scheduler_.RefreshTracks(RowEditTracks());
         ClearDirtyPattern();
     }
 
@@ -1193,6 +1212,8 @@ class SequencerTransport {
     bool pending_pattern_dirty_ = false;
     bool header_dirty_ = false;
     uint16_t row_dirty_tracks_ = 0, step_dirty_tracks_ = 0;
+    // Narrow row edits: a mute commits only the flag, a clear zero-fills.
+    uint16_t enabled_dirty_tracks_ = 0, cleared_tracks_ = 0;
     uint32_t step_dirty_steps_[kMaxTracks][2]{};
     bool lock_dirty_ = false;
     uint32_t lock_dirty_steps_[kMaxTracks][2]{};

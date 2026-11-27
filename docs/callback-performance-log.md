@@ -60,6 +60,19 @@ not move. Normal UI use sends one edit per action, so 16 in one callback
 needs a backed-up link queue; this figure is the upper bound. Stream
 underruns 0.
 
+**After the fix (same day, over `48e5e505+`):** a mute now commits only the
+Track's enabled flag, and a clear zero-fills instead of copying. Same bench
+and image settings:
+
+| Phase | Windows | Worst callback (cycles) | Budget share |
+|---|---:|---:|---:|
+| Playing, no edits | 6 | 27,681 | 5.77% |
+| Launches only | 17 | 32,354 | 6.74% |
+| Launch, then 16-Track burst | 17 | 32,770 | 6.83% |
+
+The burst now costs no more than the launch itself. Clear is covered by the
+unit tests, not by this bench.
+
 ## Recording, arpeggiator and performance controls — 2026-09-21
 
 User-authorized continuation over `90b7329+`, Stage A QSPI `-O2`, 480 MHz,

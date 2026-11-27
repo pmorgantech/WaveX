@@ -158,7 +158,7 @@ TEST(SequencerTransportTest, NarrowPublicationMatchesFullCopyEventStream) {
             const auto track = static_cast<uint8_t>((random >> 8) % 4);
             const auto step = static_cast<uint8_t>((random >> 16) % 16);
             SeqPatternOpMessage edit;
-            switch ((block / 37) % 7) {
+            switch ((block / 37) % 8) {
                 case 0:
                     edit = {SEQ_OP_SET_PAD,
                             track,
@@ -181,6 +181,9 @@ TEST(SequencerTransportTest, NarrowPublicationMatchesFullCopyEventStream) {
                     break;
                 case 5:
                     edit = {SEQ_OP_PATTERN_LENGTH, 0, 0, 0, uint16_t(8 + random % 9), 0};
+                    break;
+                case 6:
+                    edit = {SEQ_OP_CLEAR_TRACK, track, 0, 0, 0, 0};
                     break;
                 default:
                     edit = {SEQ_OP_TOGGLE_STEP, track, step, 0, 0, 0};
@@ -216,6 +219,35 @@ TEST(SequencerTransportTest, NarrowPublicationMatchesFullCopyEventStream) {
             }
         }
     }
+}
+
+// A clear skips the row mirror and zero-fills at commit; step edits after it
+// in the same window still land, and a mute commits only the enabled flag.
+TEST(SequencerTransportTest, ClearThenPadEditAndMuteCommitTogether) {
+    auto t = MakeTransport();
+    auto& pattern = t.pattern();
+    for (uint8_t track = 0; track < 2; ++track)
+        for (uint8_t step = 0; step < 16; ++step) {
+            auto& s = pattern.tracks[track].steps[step];
+            s.on = true;
+            s.SetPad(0, 100);
+        }
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    RunTicks(t, 1);
+    t.ApplyPatternOp({SEQ_OP_CLEAR_TRACK, 0, 0, 0, 0, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 4, 0, 90, 0});
+    t.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 1, 0, 0, 0, 0});
+    int step4 = 0;
+    for (const auto& ev: RunTicks(t, 1900)) {
+        if (ev.step < 2)
+            continue;  // the boundary that publishes the edits
+        EXPECT_NE(ev.track, 1) << "muted Track fired at step " << int(ev.step);
+        if (ev.track == 0) {
+            EXPECT_EQ(ev.step, 4) << "cleared step fired";
+            ++step4;
+        }
+    }
+    EXPECT_GE(step4, 1);
 }
 
 TEST(SequencerTransportTest, EditsPreserveFiredRetriggersAndRespectNewBoundaries) {

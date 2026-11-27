@@ -26,6 +26,11 @@ versioning and release process.
 
 ### Fixed
 
+- A Track mute no longer copies its 64-step Pattern row into the edit mirror
+  and back, and a Track clear zero-fills instead of copying. After a Pattern
+  launch, a mute on all 16 Tracks in one callback peaked at 136,608 cycles
+  (28.5% of the block budget); it now peaks at 32,770 (6.8%), the same as a
+  launch alone.
 - Ladder-filter notch on the Daisy: the notch is now the ladder's own loop
   input less its band-pass tap, so it nulls at the cutoff for any resonance
   and drive. Before, it subtracted the band-pass from the raw input, which
