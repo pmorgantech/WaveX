@@ -23,6 +23,13 @@ versioning and release process.
 
 ### Fixed
 
+- The SFZ missing-sample search no longer blocks the Daisy main loop. It reads
+  at most 32 directory entries per pass and resumes on the next one. It also
+  no longer collapses velocity layers: before, it matched a file name alone,
+  so `soft/C4.wav` and `hard/C4.wav` in a renamed folder both loaded
+  whichever `C4.wav` it found first. A hit now prefers the file whose
+  folders match the missing path, and the next sample tries the same folder
+  move first. Two samples that still resolve to one file are logged.
 - SFZ `group`/`off_by` now follow the spec. `off_by=N` stops a region when
   a region of `group=N` starts, and the reverse no longer happens. A
   `group=` that no `off_by` names no longer chokes its own group.

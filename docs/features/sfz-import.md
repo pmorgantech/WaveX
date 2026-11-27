@@ -128,6 +128,15 @@ Reuse, don't reinvent: the existing WAV-loading path (`SampleMemMgr::alloc` + ch
 
 This remains narrower than `voice-model.md` §4's full design: v1 owns one resident SFZ bank and replaces it as a unit. Runtime inspection/loading is asynchronous and cooperative. Parsing advances one line per main-loop pass, probing advances one WAV per pass, and loading reads one aligned chunk per pass. The UI receives both aggregate loaded/total bytes and current-WAV loaded/size bytes, displayed as two progress bars.
 
+### 6.1 Missing-sample fallback
+
+When a resolved `sample=` path does not open, the probe searches for the file under the `.sfz`'s own directory, down to two folder levels and twelve subfolders per level.
+
+- **Resumable.** The search reads at most 32 directory entries per main-loop pass. A crowded folder costs more passes, not a long stall.
+- **Best match wins.** A file with the right name scores 1, plus 1 for each folder name its path shares with the missing path, compared from the file upward. The highest score wins, and the first one found breaks a tie. Velocity layers in same-named files (`soft/C4.wav`, `hard/C4.wav`) therefore resolve to their own folders.
+- **Move cache.** A hit records how its path moved: from the missing path's directory, less the shared folders, to the hit's directory. The next missing sample under the same directory tries the same move with a single open before any search. The cache is used only inside the current `.sfz`'s directory.
+- **Duplicates logged.** Two plan entries that resolve to the same file are logged as `SFZ_PROBE: samples i and j both resolve to ...`.
+
 ---
 
 ## 7. Wiring into note-on/off

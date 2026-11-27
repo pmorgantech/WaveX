@@ -619,6 +619,67 @@ TEST_F(SfzLoaderTest, MissingSampleProbeLeavesOriginalTrackAndMemoryIntact) {
     EXPECT_EQ(pool_.Count(), 2u);
 }
 
+// A pack whose Samples/ folder was renamed: velocity layers kept in
+// same-named files under soft/ and hard/ must each resolve to their own
+// folder, not collapse onto the first c4.wav the search meets.
+TEST_F(SfzLoaderTest, FallbackSearchKeepsVelocityLayerFoldersApart) {
+    auto& fs = MockFatFS::Instance();
+    const char sfz[] =
+        "<region> sample=samples/soft/c4.wav key=60 hivel=63\n"
+        "<region> sample=samples/hard/c4.wav key=60 lovel=64\n";
+    fs.AddFile("/inst/inst.sfz", {sfz, sfz + std::strlen(sfz)});
+    fs.AddDirectory("/inst", {{"inst.sfz", false, 0, true}, {"Samples Folder", true, 0, true}});
+    fs.AddDirectory("/inst/Samples Folder", {{"hard", true, 0, true}, {"soft", true, 0, true}});
+    fs.AddDirectory("/inst/Samples Folder/soft", {{"c4.wav", false, 52, true}});
+    fs.AddDirectory("/inst/Samples Folder/hard", {{"c4.wav", false, 52, true}});
+    auto soft = PcmWave();
+    auto hard = PcmWave();
+    soft[44] = 11;
+    hard[44] = 22;
+    fs.AddFile("/inst/Samples Folder/soft/c4.wav", soft);
+    fs.AddFile("/inst/Samples Folder/hard/c4.wav", hard);
+    ASSERT_TRUE(SfzLoader::Load(
+        "/inst/inst.sfz", 0, pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size())));
+    const auto* a = pool_.FindByPath("/inst/Samples Folder/soft/c4.wav");
+    const auto* b = pool_.FindByPath("/inst/Samples Folder/hard/c4.wav");
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    EXPECT_NE(a->sample_id, b->sample_id);
+    void* a_pcm = nullptr;
+    void* b_pcm = nullptr;
+    ASSERT_TRUE(memory_.ptr(a->payload.handle, &a_pcm));
+    ASSERT_TRUE(memory_.ptr(b->payload.handle, &b_pcm));
+    EXPECT_EQ(static_cast<int16_t*>(a_pcm)[0], 11);
+    EXPECT_EQ(static_cast<int16_t*>(b_pcm)[0], 22);
+}
+
+// The walk reads a bounded number of directory entries per main-loop pass,
+// so a crowded folder costs passes, not one long stall, and still resolves.
+TEST_F(SfzLoaderTest, FallbackSearchSpreadsALargeFolderOverPasses) {
+    auto& fs = MockFatFS::Instance();
+    const char sfz[] = "<region> sample=gone/kick.wav key=36\n";
+    fs.AddFile("/big/big.sfz", {sfz, sfz + std::strlen(sfz)});
+    std::vector<MockFileEntry> entries;
+    for (int i = 0; i < 200; ++i)
+        entries.push_back({"noise" + std::to_string(i) + ".wav", false, 52, true});
+    entries.push_back({"kick.wav", false, 52, true});
+    fs.AddDirectory("/big", {{"big.sfz", false, 0, true}, {"Drums", true, 0, true}});
+    fs.AddDirectory("/big/Drums", entries);
+    fs.AddFile("/big/Drums/kick.wav", PcmWave());
+
+    SfzLoader::Begin(VoiceOpMessage(++next_request_, 0, VOICE_OP_SFZ_PROBE, "/big/big.sfz"));
+    int passes = 0;
+    for (; passes < 1000 && SfzLoader::Busy(); ++passes)
+        SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
+    ASSERT_FALSE(SfzLoader::Busy());
+    SfzLoader::PumpEditorReply();
+    ASSERT_FALSE(WaveX::Comm::voice_status_replies.empty());
+    const auto& reply = WaveX::Comm::voice_status_replies.back();
+    EXPECT_EQ(reply.state, VOICE_STATUS_PROBE_COMPLETE);
+    EXPECT_EQ(reply.missing_count, 0);
+    EXPECT_GE(passes, 200 / 32);
+}
+
 TEST_F(SfzLoaderTest, KitPadReferencesAreSharedAcrossPadsAndTracks) {
     ASSERT_TRUE(Load(0));
     ASSERT_TRUE(Load(1));

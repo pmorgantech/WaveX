@@ -321,25 +321,52 @@ static uint32_t s_loaded_bytes = 0;
 static uint32_t s_current_written = 0;
 static uint8_t s_last_percent = 0xFF;
 
-// Depth-limited fallback search (docs/roadmap.md "SFZ import does not search
-// subfolders for samples"). Sfz::detail::ResolvePath is SFZ-spec-correct -
-// sample= relative to the .sfz, default_path= prepended - but real-world
-// packs are routinely rearranged, moving the .sfz next to, or above, its own
-// Samples/ folder. Only used when the resolved path does not open.
+// Fallback search for a sample whose resolved path does not open
+// (docs/features/sfz-import.md §6.1). Sfz::detail::ResolvePath is
+// spec-correct - sample= relative to the .sfz, default_path= prepended - but
+// real-world packs are routinely rearranged, moving the .sfz next to, or
+// above, its own Samples/ folder.
 static constexpr uint8_t kFallbackSearchDepth = 2;  // levels of subfolders below the .sfz's own
 static constexpr uint8_t kMaxFallbackSubdirs = 12;  // per directory level
+// Directory entries one main-loop pass reads, so a large tree is walked over
+// many passes rather than stalling one. The load holds the storage admission
+// throughout, so no other job changes the tree under the open directory.
+static constexpr uint8_t kFallbackEntriesPerPass = 32;
 
-// The directory the last fallback hit came from, tried first on the next
-// probe: a multi-sample voice's files are almost always all in one
-// place, so this is what keeps a 32-sample voice from walking the tree
-// 32 times. Used only while it lies under the current .sfz's directory;
-// empty means "nothing cached yet".
-static char s_fallback_dir[Sfz::kMaxPath] = {};
+// How the last hit moved its path: files under s_fallback_from (a directory
+// of the missing path) were found under s_fallback_to, with the folders below
+// it kept. The next missing sample under s_fallback_from tries that same move
+// with one open before any walk, so a 32-sample voice walks the tree once,
+// and soft/C4.wav and hard/C4.wav keep their own folders. Used only while
+// s_fallback_to lies under the current .sfz's directory; empty is nothing
+// cached.
+static char s_fallback_from[Sfz::kMaxPath] = {};
+static char s_fallback_to[Sfz::kMaxPath] = {};
 
-// Recursion needs one subdirectory-name buffer per depth level, sized like
-// fs_browse.cpp's directory listing (kept out of the main-loop stack for the
-// same reason - see its own comment on all_entries).
-static char s_fallback_subdirs[kFallbackSearchDepth + 1][kMaxFallbackSubdirs][Sfz::kMaxPath];
+// The walk in progress, depth first, resumable between passes. A file named
+// like the missing one scores 1 plus the folder names its path shares with
+// the missing path's, compared from the file up; the best score wins and the
+// first found breaks a tie, so velocity layers in same-named files resolve
+// to their own folders instead of collapsing onto the first hit.
+struct FallbackSearch {
+    bool active = false;
+    bool dir_open = false;
+    uint8_t index = 0;  // the s_index it resolves
+    uint8_t level = 0;  // depth below the .sfz's directory of `dir`
+    uint8_t want = 0;   // a score nothing can beat: stop there
+    uint8_t best_score = 0;
+    uint8_t count[kFallbackSearchDepth]{};   // subfolders listed per level
+    uint8_t cursor[kFallbackSearchDepth]{};  // next of them to walk
+    char missing[Sfz::kMaxPath]{};
+    char root[Sfz::kMaxPath]{};  // the .sfz's directory
+    char dir[Sfz::kMaxPath]{};   // the directory being read
+    char best[Sfz::kMaxPath]{};
+};
+static FallbackSearch s_search;
+static DIR s_search_dir;
+// Subfolders of the directory read at each level, collected as it is read
+// (kept out of the main-loop stack like fs_browse.cpp's listing).
+static char s_fallback_subdirs[kFallbackSearchDepth][kMaxFallbackSubdirs][Sfz::kMaxPath];
 
 const char* Basename(const char* path) {
     if (!path)
@@ -446,8 +473,11 @@ void ReleaseTrack(SamplePool& pool, SampleMemMgr&, uint8_t track, uint16_t = 0) 
     RefreshOwnership(pool);
 }
 
+void CancelFallbackSearch();
+
 // Undo everything this load admitted or allocated but did not commit.
 void AbandonLoad(SamplePool* pool, SampleMemMgr* memory) {
+    CancelFallbackSearch();
     for (uint8_t i = 0; i < s_plan.count && i < kMaxZones; ++i) {
         LoadedSample& ls = s_loaded_samples[i];
         if (ls.admitted && pool && memory) {
@@ -501,7 +531,8 @@ uint32_t AvailableBytes(SamplePool& pool, SampleMemMgr& memory, uint8_t track) {
     return free_bytes > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(free_bytes);
 }
 
-enum class ProbeResult : uint8_t { Ok, Missing, Invalid };
+// Pending: a fallback search is under way; probe the same entry next pass.
+enum class ProbeResult : uint8_t { Ok, Missing, Invalid, Pending };
 
 // The .sfz's own directory, the search root: same slash logic as
 // Sfz::detail::ResolvePath, kept local rather than shared since that one is
@@ -519,73 +550,6 @@ bool SfzDirectory(const char* sfz_path, char* out, size_t capacity) {
     return length > 0 && Sfz::detail::Copy(out, capacity, sfz_path, length);
 }
 
-// Looks for a file named `basename` (case-insensitive - FAT is) directly in
-// `dir`, then recurses into each of `dir`'s subfolders while
-// `subfolder_depth_remaining` allows. Subfolder names are collected in a
-// second pass per level (indexed by depth in s_fallback_subdirs) so this
-// directory's handle closes before any recursion opens another. Main-loop
-// FatFs only - never call this from the audio callback.
-bool SearchForSample(const char* dir,
-                     const char* basename,
-                     uint8_t subfolder_depth_remaining,
-                     char* out,
-                     size_t capacity) {
-    DIR d;
-    if (f_opendir(&d, dir) != FR_OK) {
-        return false;
-    }
-
-    auto& subdirs = s_fallback_subdirs[subfolder_depth_remaining];
-    uint8_t subdir_count = 0;
-    bool found = false;
-
-    FILINFO fno;
-#if defined(FF_USE_LFN) && FF_USE_LFN
-    char lfn_buf[Sfz::kMaxPath];
-    fno.lfname = lfn_buf;
-    fno.lfsize = sizeof(lfn_buf);
-#endif
-
-    for (;;) {
-        if (f_readdir(&d, &fno) != FR_OK || fno.fname[0] == '\0') {
-            break;
-        }
-#if defined(FF_USE_LFN) && FF_USE_LFN
-        const char* name = (fno.lfname && fno.lfname[0]) ? fno.lfname : fno.fname;
-#else
-        const char* name = fno.fname;
-#endif
-        if (fno.fattrib & AM_DIR) {
-            if (subfolder_depth_remaining > 0 && subdir_count < kMaxFallbackSubdirs &&
-                Sfz::detail::Copy(subdirs[subdir_count], Sfz::kMaxPath, dir) &&
-                Sfz::detail::AppendPath(subdirs[subdir_count], Sfz::kMaxPath, name, true)) {
-                ++subdir_count;
-            }
-            continue;
-        }
-        if (strcasecmp(name, basename) == 0 && Sfz::detail::Copy(out, capacity, dir) &&
-            Sfz::detail::AppendPath(out, capacity, name, true)) {
-            found = true;
-            break;
-        }
-    }
-    f_closedir(&d);
-
-    if (found) {
-        return true;
-    }
-    for (uint8_t i = 0; i < subdir_count; ++i) {
-        if (SearchForSample(subdirs[i],
-                            basename,
-                            static_cast<uint8_t>(subfolder_depth_remaining - 1),
-                            out,
-                            capacity)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // True when `dir` is `root` or lies below it.
 bool WithinDirectory(const char* dir, const char* root) {
     size_t n = std::strlen(root);
@@ -596,35 +560,202 @@ bool WithinDirectory(const char* dir, const char* root) {
     return dir[n] == '\0' || dir[n] == '/';
 }
 
-// Tries the cached hit directory first (a single, non-recursive directory
-// scan), then a fresh depth-limited search from the .sfz's own directory,
-// caching where that one landed for the next sample.
-bool FindSampleFallback(const char* missing_path, char* out, size_t capacity) {
-    const char* base = Basename(missing_path);
-    if (!base || *base == '\0') {
+void CloseSearchDir() {
+    if (s_search.dir_open) {
+        f_closedir(&s_search_dir);
+        s_search.dir_open = false;
+    }
+}
+
+void CancelFallbackSearch() {
+    CloseSearchDir();
+    s_search.active = false;
+}
+
+// Path components of `path` below `root`; 0 when it is not below it.
+uint8_t ComponentsBelow(const char* path, const char* root) {
+    if (!WithinDirectory(path, root))
+        return 0;
+    size_t n = std::strlen(root);
+    while (n > 0 && root[n - 1] == '/')
+        --n;
+    uint8_t count = 0;
+    for (const char* p = path + n; *p; ++p)
+        if (*p == '/' && p[1] != '\0' && count < 0xFF)
+            ++count;
+    return count;
+}
+
+// Folder names that end both `dir` and the directory of `missing`, counted
+// from the last one up, case-insensitive as FAT is.
+uint8_t SharedTrailingDirs(const char* dir, const char* missing) {
+    const char* m = Basename(missing);
+    if (m == missing)
+        return 0;
+    --m;  // the separator before the file name
+    const char* d = dir + std::strlen(dir);
+    while (d > dir && d[-1] == '/')
+        --d;
+    uint8_t shared = 0;
+    for (;;) {
+        const char* ms = m;
+        while (ms > missing && ms[-1] != '/')
+            --ms;
+        const char* ds = d;
+        while (ds > dir && ds[-1] != '/')
+            --ds;
+        const size_t length = static_cast<size_t>(m - ms);
+        if (length == 0 || length != static_cast<size_t>(d - ds) ||
+            strncasecmp(ms, ds, length) != 0 || shared == 0xFE)
+            return shared;
+        ++shared;
+        if (ms == missing || ds == dir)
+            return shared;
+        m = ms - 1;
+        d = ds - 1;
+    }
+}
+
+// `path` without its last `count` components.
+bool DropComponents(char* path, uint8_t count) {
+    while (count-- > 0) {
+        char* slash = std::strrchr(path, '/');
+        if (!slash)
+            return false;
+        *slash = '\0';
+    }
+    return path[0] != '\0';
+}
+
+// Records how `missing` moved to `found` (s_fallback_from/to).
+void RememberMove(const char* missing, const char* found, uint8_t score) {
+    if (!Sfz::detail::Copy(s_fallback_from, sizeof(s_fallback_from), missing) ||
+        !Sfz::detail::Copy(s_fallback_to, sizeof(s_fallback_to), found) ||
+        !DropComponents(s_fallback_from, score) || !DropComponents(s_fallback_to, score)) {
+        s_fallback_from[0] = s_fallback_to[0] = '\0';
+    }
+}
+
+// `missing` moved the way the last hit moved, when that applies here.
+bool MovedPath(const char* missing, char* out, size_t capacity) {
+    char root[Sfz::kMaxPath];
+    if (s_fallback_from[0] == '\0' || !WithinDirectory(missing, s_fallback_from) ||
+        !SfzDirectory(s_request.path, root, sizeof(root)) || !WithinDirectory(s_fallback_to, root))
         return false;
-    }
-    char sfz_dir[Sfz::kMaxPath];
-    if (!SfzDirectory(s_request.path, sfz_dir, sizeof(sfz_dir))) {
+    // The cache survives across imports, hence the check above: a move
+    // cached by another instrument would otherwise substitute its sample.
+    return Sfz::detail::Copy(out, capacity, s_fallback_to) &&
+           Sfz::detail::AppendPath(out, capacity, missing + std::strlen(s_fallback_from), false);
+}
+
+bool BeginFallbackSearch(const char* missing) {
+    CancelFallbackSearch();
+    auto& s = s_search;
+    if (Basename(missing)[0] == '\0' || !SfzDirectory(s_request.path, s.root, sizeof(s.root)) ||
+        !Sfz::detail::Copy(s.missing, sizeof(s.missing), missing) ||
+        !Sfz::detail::Copy(s.dir, sizeof(s.dir), s.root) ||
+        f_opendir(&s_search_dir, s.dir) != FR_OK)
         return false;
-    }
-    // The cache survives across imports, so only trust it inside this .sfz's
-    // own search tree: a hit cached by another instrument would otherwise
-    // silently substitute that instrument's same-named sample.
-    if (s_fallback_dir[0] != '\0' && WithinDirectory(s_fallback_dir, sfz_dir) &&
-        SearchForSample(s_fallback_dir, base, 0, out, capacity)) {
-        return true;
-    }
-    if (!SearchForSample(sfz_dir, base, kFallbackSearchDepth, out, capacity)) {
-        return false;
-    }
-    const char* found_base = Basename(out);
-    const size_t dir_len = found_base ? static_cast<size_t>(found_base - out) : 0;
-    if (dir_len > 0 && dir_len <= sizeof(s_fallback_dir)) {
-        std::memcpy(s_fallback_dir, out, dir_len - 1);  // drop AppendPath's trailing '/'
-        s_fallback_dir[dir_len - 1] = '\0';
-    }
+    const uint8_t below = ComponentsBelow(missing, s.root);
+    s.want = below ? below : 0xFF;
+    s.best_score = 0;
+    s.level = 0;
+    s.count[0] = s.cursor[0] = 0;
+    s.index = s_index;
+    s.dir_open = s.active = true;
     return true;
+}
+
+// Opens the next directory of the walk, depth first; false once it is over.
+// A directory that does not open is walked as empty.
+bool NextSearchDir() {
+    auto& s = s_search;
+    for (;;) {
+        if (s.level < kFallbackSearchDepth && s.cursor[s.level] < s.count[s.level]) {
+            const char* next = s_fallback_subdirs[s.level][s.cursor[s.level]++];
+            ++s.level;
+            if (s.level < kFallbackSearchDepth)
+                s.count[s.level] = s.cursor[s.level] = 0;
+            if (Sfz::detail::Copy(s.dir, sizeof(s.dir), next) &&
+                f_opendir(&s_search_dir, s.dir) == FR_OK) {
+                s.dir_open = true;
+                return true;
+            }
+            continue;
+        }
+        if (s.level == 0)
+            return false;
+        --s.level;
+    }
+}
+
+// One pass of the walk: at most kFallbackEntriesPerPass directory entries.
+// True once the walk is over; s_search.best is then the hit, if any. Main-loop
+// FatFs only - never call this from the audio callback.
+bool StepFallbackSearch() {
+    auto& s = s_search;
+    const char* base = Basename(s.missing);
+    FILINFO fno;
+#if defined(FF_USE_LFN) && FF_USE_LFN
+    char lfn_buf[Sfz::kMaxPath];
+    fno.lfname = lfn_buf;
+    fno.lfsize = sizeof(lfn_buf);
+#endif
+    for (uint8_t budget = kFallbackEntriesPerPass; budget > 0; --budget) {
+        if (!s.dir_open) {
+            if (!NextSearchDir())
+                return true;
+            continue;
+        }
+        if (f_readdir(&s_search_dir, &fno) != FR_OK || fno.fname[0] == '\0') {
+            CloseSearchDir();
+            continue;
+        }
+#if defined(FF_USE_LFN) && FF_USE_LFN
+        const char* name = (fno.lfname && fno.lfname[0]) ? fno.lfname : fno.fname;
+#else
+        const char* name = fno.fname;
+#endif
+        if (fno.fattrib & AM_DIR) {
+            if (s.level < kFallbackSearchDepth && name[0] != '.') {
+                uint8_t& n = s.count[s.level];
+                char* sub = s_fallback_subdirs[s.level][n];
+                if (n < kMaxFallbackSubdirs && Sfz::detail::Copy(sub, Sfz::kMaxPath, s.dir) &&
+                    Sfz::detail::AppendPath(sub, Sfz::kMaxPath, name, true))
+                    ++n;
+            }
+            continue;
+        }
+        if (strcasecmp(name, base) != 0)
+            continue;
+        const uint8_t score = static_cast<uint8_t>(1 + SharedTrailingDirs(s.dir, s.missing));
+        if (score > s.best_score && Sfz::detail::Copy(s.best, sizeof(s.best), s.dir) &&
+            Sfz::detail::AppendPath(s.best, sizeof(s.best), name, true)) {
+            s.best_score = score;
+            if (score >= s.want) {
+                CloseSearchDir();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// `path` (the plan entry's) now names `resolved`. Two entries resolving to
+// one file usually means the fallback matched the wrong file: say so.
+void ResolveFallback(char* path, const char* resolved) {
+    WaveX::Log::PrintLine(
+        "SFZ_PROBE: sample %u fallback resolved to '%s'", (unsigned)s_index, resolved);
+    for (uint8_t j = 0; j < s_index && j < s_plan.count; ++j) {
+        if (std::strcmp(s_mapped.sample_paths[s_plan.entries[j].path_zone], resolved) == 0) {
+            WaveX::Log::PrintLine("SFZ_PROBE: samples %u and %u both resolve to '%s'",
+                                  (unsigned)j,
+                                  (unsigned)s_index,
+                                  resolved);
+            break;
+        }
+    }
+    Sfz::detail::Copy(path, Sfz::kMaxPath, resolved);
 }
 
 // Both recall and save validate the card file, even when its PCM is already
@@ -663,19 +794,35 @@ ProbeResult ProbeCurrent(SamplePool& pool) {
         resident.sample_id = s_plan.entries[s_index].sample_id;
         valid = true;
     } else {
-        FRESULT fr = f_open(&s_file, path, FA_READ);
-        if (fr != FR_OK) {
-            char candidate[Sfz::kMaxPath];
-            if (FindSampleFallback(path, candidate, sizeof(candidate)) &&
-                f_open(&s_file, candidate, FA_READ) == FR_OK) {
-                WaveX::Log::PrintLine(
-                    "SFZ_PROBE: sample %u fallback resolved to '%s'", (unsigned)s_index, candidate);
-                Sfz::detail::Copy(path, Sfz::kMaxPath, candidate);
-            } else {
-                WaveX::Log::PrintLine(
-                    "SFZ_PROBE: sample %u missing (%d): '%s'", (unsigned)s_index, (int)fr, path);
-                return ProbeResult::Missing;
+        // A walk left by another entry or request does not resolve this one.
+        if (s_search.active &&
+            (s_search.index != s_index || std::strcmp(s_search.missing, path) != 0))
+            CancelFallbackSearch();
+        FRESULT fr;
+        if (s_search.active) {
+            if (!StepFallbackSearch())
+                return ProbeResult::Pending;
+            CancelFallbackSearch();
+            fr = s_search.best_score ? f_open(&s_file, s_search.best, FA_READ) : FR_NO_FILE;
+            if (fr == FR_OK) {
+                RememberMove(path, s_search.best, s_search.best_score);
+                ResolveFallback(path, s_search.best);
             }
+        } else {
+            fr = f_open(&s_file, path, FA_READ);
+            char candidate[Sfz::kMaxPath];
+            if (fr != FR_OK && MovedPath(path, candidate, sizeof(candidate)) &&
+                f_open(&s_file, candidate, FA_READ) == FR_OK) {
+                fr = FR_OK;
+                ResolveFallback(path, candidate);
+            } else if (fr != FR_OK && BeginFallbackSearch(path)) {
+                return ProbeResult::Pending;
+            }
+        }
+        if (fr != FR_OK) {
+            WaveX::Log::PrintLine(
+                "SFZ_PROBE: sample %u missing (%d): '%s'", (unsigned)s_index, (int)fr, path);
+            return ProbeResult::Missing;
         }
         s_file_open = true;
         valid = ReadVoiceSampleInfo(s_plan.entries[s_index].sample_id, resident, data_offset);
@@ -1501,6 +1648,7 @@ void BindModStorage(ModTableStorage* storage) {
 
 void Reset(bool document_available) {
     // Reset runs with no outstanding storage borrower or audio publication.
+    CancelFallbackSearch();
     s_doc = nullptr;
     if (document_available) {
 #ifdef UNIT_TEST
@@ -2676,6 +2824,8 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
         case Phase::ProbeSample: {
             if (s_index < s_plan.count) {
                 const ProbeResult result = ProbeCurrent(pool);
+                if (result == ProbeResult::Pending)
+                    return;
                 if (result == ProbeResult::Missing) {
                     ++s_status.missing_count;
                     s_status.flags |= VOICE_STATUS_MISSING_FILES;
