@@ -468,6 +468,7 @@ scrolling an unknown card by pot detent.
 | `SAMPLES` | `n ids` — the WAV registry |
 | `MSG <type_hex> <payload_hex>` | straight into `ProcessInterMcuMessage` |
 | `NOTE <track> <note> <vel> [ON\|OFF]` | the wire's own `NoteMessage` |
+| `SEQBURST <op> <arg>` | Bench only: queues one `SeqPatternOpMessage` with that op and `arg_u8` for every Track (step 0), back to back, so one callback drains them all; replies `ops=16`. `scripts/bench_row_sync.py` sends `SEQBURST 4 1` (Track mute op, enable). |
 
 ### The suite
 

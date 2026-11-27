@@ -709,6 +709,25 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
                 AppendKvInt(reply, sizeof(reply), len, "bytes", static_cast<long>(n));
             }
         }
+    } else if (std::strcmp(c.verb, "SEQBURST") == 0) {
+        // SEQBURST <op> <arg_u8>: one track-scoped Pattern op for every Track,
+        // queued back to back so one callback drains them all. Bench only:
+        // it sets the worst-case row mirror / commit copy (bench_row_sync.py).
+        char word[8];
+        long op = -1, arg = -1;
+        if (NextWord(&p, word, sizeof(word)))
+            op = std::strtol(word, nullptr, 10);
+        if (NextWord(&p, word, sizeof(word)))
+            arg = std::strtol(word, nullptr, 10);
+        if (op < 0 || op > 255 || arg < 0 || arg > 255) {
+            FormatErr(seq, "badarg", reply, sizeof(reply));
+        } else {
+            for (uint8_t track = 0; track < WaveX::Protocol::SEQ_TRACK_COUNT; ++track)
+                WaveX::AudioEngine::OnSeqPatternOp(WaveX::Protocol::SeqPatternOpMessage(
+                    static_cast<uint8_t>(op), track, 0, static_cast<uint8_t>(arg), 0, 0));
+            size_t len = FormatOk(seq, reply, sizeof(reply));
+            AppendKvInt(reply, sizeof(reply), len, "ops", WaveX::Protocol::SEQ_TRACK_COUNT);
+        }
     } else if (std::strcmp(c.verb, "NOTE") == 0) {
         // NOTE <index> <note> <vel> [ON|OFF] [TRACK|MIDI]: the wire's own
         // NoteMessage. TRACK (the default, and what every existing caller

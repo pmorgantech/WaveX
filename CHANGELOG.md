@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Daisy bench verb `SEQBURST <op> <arg>` and `scripts/bench_row_sync.py`,
+  which measure the callback cost of full-row Pattern edits after a launch
+  (2026-11-27: up to 28.5% of the block budget for all 16 Tracks at once).
 - SFZ round robin and random selection: `seq_length`, `seq_position`,
   `lorand` and `hirand`. Turns are counted per region per Track in the
   audio callback. Stateless resolvers such as preview play the first turn.

@@ -37,6 +37,29 @@ The log deliberately records whether callback-resident features remain. At
 activates the backend chip-upgrade path; a feature-complete build is still
 blocked from release or further callback scope until its margin is resolved.
 
+## Full-row edit burst — 2026-11-27
+
+`scripts/bench_row_sync.py` on `f3050475+`, QSPI `-O2`, 480 MHz, 48 kHz /
+48-frame blocks, profiling On / detail Off (the detail image no longer
+links). A diagnostic screen, not a gate run: the default Pattern playing,
+Pattern slots 1 and 2 launched alternately 40 times per phase. The burst
+phase sends the Daisy console verb `SEQBURST 4 1` 0.2 s after each launch: a
+Track mute op (enable) for all 16 Tracks, queued so one callback drains them
+all. That is the worst case for the edit mirror: 16 whole-row copies at edit
+time, then 16 row commits at the next step boundary.
+
+| Phase | Windows | Worst callback (cycles) | Budget share | Window averages (cycles) |
+|---|---:|---:|---:|---:|
+| Playing, no edits | 6 | 23,355 | 4.87% | 12,688–12,705 |
+| Launches only | 17 | 31,845 | 6.63% | 12,741–13,036 |
+| Launch, then 16-Track burst | 17 | 136,608 | 28.46% | 12,759–13,008 |
+
+Every burst window peaked at 130,420–136,608 cycles, so the full-row cost is
+about 105,000 cycles (about 22% of the budget) in one callback. Averages do
+not move. Normal UI use sends one edit per action, so 16 in one callback
+needs a backed-up link queue; this figure is the upper bound. Stream
+underruns 0.
+
 ## Recording, arpeggiator and performance controls — 2026-09-21
 
 User-authorized continuation over `90b7329+`, Stage A QSPI `-O2`, 480 MHz,

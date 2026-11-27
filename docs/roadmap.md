@@ -522,9 +522,17 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 - **Sequencer:**
   - The song can cut notes. This is a behaviour change and needs a decision.
-  - A `memcpy` every callback. Measure it with DWT on hardware before
-    changing it.
-- **Structure:** split `audio_engine.cpp`, a file of more than 4,000 lines.
+  - **Full-row edits after a Pattern launch (measured 2026-11-27):** after a
+    launch the edit mirror is empty, so the first Track mute, clear, record
+    or live erase on a Track copies its whole 64-step row, and the next step
+    boundary copies every dirty row back. One Track-wide edit on all 16
+    Tracks in one callback peaks at about 136,600 cycles (28.5% of the block
+    budget), against about 31,800 for a launch alone. See the
+    [callback performance log](callback-performance-log.md#full-row-edit-burst--2026-11-27).
+    Next: mute touches only the enabled flag and clear zero-fills instead of
+    copying; record and live erase keep the row copy.
+- **Structure:** splitting `audio_engine.cpp` is not planned for now
+  (decided 2026-11-27).
 
 ### Melodic follow-ups
 
@@ -758,6 +766,10 @@ read failures at HV-023 before claiming recovery acceptance.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.
+- The callback-detail profiling image (`WAVEX_PROFILE_CALLBACK_DETAIL=ON`)
+  no longer links: its stage buffers leave the AXI SRAM heap reserve under
+  16 KiB. Free SRAM or shrink the detail buffers before stage attribution is
+  needed again; the ordinary profiling image still builds.
 
 ### UI and frontend maintenance
 
