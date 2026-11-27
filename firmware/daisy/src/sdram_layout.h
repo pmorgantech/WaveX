@@ -41,13 +41,25 @@ constexpr uint32_t kVoicePoolBytes = WAVEX_VOICE_POOL_CAPACITY * 5u * 1024u;
 // identity and revision; Voice/Preset roadmap Stage 6a). It also comes out of
 // the render scratch, so the sample arena is unchanged.
 constexpr uint32_t kPresetPoolBytes = 32u * 1024u;
-constexpr uint32_t kRenderScratchBytes = 4u * 1024u * 1024u - kSampleRegistryBytes -
+// Everything beside the sample arena shares one fixed 4 MiB. Check the sum
+// before the subtraction below: unsigned arithmetic would wrap the scratch
+// size, and the coverage asserts further down hold modulo 2^32 regardless.
+constexpr uint32_t kBesideArenaBytes = 4u * 1024u * 1024u;
+static_assert(kSampleRegistryBytes + kVoiceDocumentBytes + kVoicePoolBytes + kPresetPoolBytes +
+                      kDebugRuntimeBytes <=
+                  kBesideArenaBytes,
+              "SDRAM: registry + WXV document + Voice Pool + Preset Pool + debug runtime exceed "
+              "the 4 MiB beside the sample arena; lower WAVEX_VOICE_POOL_CAPACITY "
+              "(5 KiB per Voice) or shrink a reservation");
+constexpr uint32_t kRenderScratchBytes = kBesideArenaBytes - kSampleRegistryBytes -
                                          kVoiceDocumentBytes - kVoicePoolBytes - kPresetPoolBytes -
                                          kDebugRuntimeBytes;
 constexpr uint32_t kSampleArenaBytes = kTotalBytes - kSampleRegistryBytes - kVoiceDocumentBytes -
                                        kVoicePoolBytes - kPresetPoolBytes - kRenderScratchBytes -
                                        kDebugRuntimeBytes;
 constexpr uint32_t kSmallSamplePoolBytes = 256u * 1024u;
+static_assert(kSmallSamplePoolBytes < kSampleArenaBytes,
+              "SDRAM: the small-sample slab pool must leave room for the large pool");
 constexpr uint32_t kLargeSamplePoolBytes = kSampleArenaBytes - kSmallSamplePoolBytes;
 constexpr uintptr_t kSampleRegistryBase = kBase + kSampleArenaBytes;
 constexpr uintptr_t kVoiceDocumentBase = kSampleRegistryBase + kSampleRegistryBytes;
@@ -58,23 +70,23 @@ constexpr uintptr_t kRenderScratchBase = kPresetPoolBase + kPresetPoolBytes;
 static_assert(kSampleArenaBytes + kSampleRegistryBytes + kVoiceDocumentBytes + kVoicePoolBytes +
                       kPresetPoolBytes + kRenderScratchBytes + kDebugRuntimeBytes ==
                   kTotalBytes,
-              "SDRAM partitions must cover the complete device");
+              "SDRAM: the partitions must sum to the 64 MiB device");
 static_assert(kRenderScratchBase + kRenderScratchBytes == kDebugRuntimeBase,
-              "SDRAM partitions must remain contiguous");
+              "SDRAM: the render scratch must end where the debug runtime begins");
 static_assert(kVoiceDocumentBase % 32 == 0 && kVoiceDocumentBytes % 32 == 0,
-              "document reservation must own whole cache lines");
+              "SDRAM: kVoiceDocumentBase/Bytes must be 32-byte (cache-line) aligned");
 static_assert(kVoicePoolBase % 32 == 0 && kVoicePoolBytes % 32 == 0,
-              "Voice Pool reservation must own whole cache lines");
+              "SDRAM: kVoicePoolBase/Bytes must be 32-byte (cache-line) aligned");
 static_assert(kPresetPoolBase % 32 == 0 && kPresetPoolBytes % 32 == 0,
-              "Preset Pool reservation must own whole cache lines");
+              "SDRAM: kPresetPoolBase/Bytes must be 32-byte (cache-line) aligned");
 static_assert(!WAVEX_SRAM_DEBUG || kDebugRuntimeBase == 0xC3F80000u,
               "debug runtime reservation must match wavex_sram_debug.lds");
 static_assert((kSampleArenaBytes % (64u * 1024u)) == 0,
-              "sample arena must align to the extent allocator page size");
+              "SDRAM: kSampleArenaBytes must be a multiple of 64 KiB");
 static_assert((kSmallSamplePoolBytes % 4096u) == 0,
-              "small sample pool must align to the slab page size");
+              "SDRAM: kSmallSamplePoolBytes must be a multiple of the 4 KiB slab page");
 static_assert((kLargeSamplePoolBytes % (64u * 1024u)) == 0,
-              "large sample pool must align to the extent allocator page size");
+              "SDRAM: kLargeSamplePoolBytes must be a multiple of 64 KiB");
 
 }  // namespace SdramLayout
 }  // namespace WaveX

@@ -350,6 +350,11 @@ brightness, browser and portable Bank checks remain in HV-018c, HV-034 and
 HV-038; full-Bank recovery and Voice portable saves remain in HV-016 and
 HV-036. Resident Program Change acceptance is HV-048 step 7.
 
+MIDI clock out repays dropped ticks at double rate, at most one bar (96
+ticks; kept by decision 2026-11-26, so a longer stall leaves slaves behind
+until the next Start/Continue). The double-rate catch-up has not been run
+against a hardware slave.
+
 ### Composition and performance workflows
 
 The [human validation backlog](hardware-validation.md) tracks the physical
@@ -515,18 +520,11 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Low**
 
-- **Clock-out catch-up cap:** dropped clock ticks are repaid at most one
-  bar's worth (96). A longer main-loop stall still leaves external slaves
-  behind until the next Start/Continue. The catch-up's double rate has not
-  been tried against a hardware slave.
-- **Memory and storage:**
-  - The `sd_sdio` tick wraps.
-  - `sdram_layout` asserts have poor messages and can underflow.
-  - `valid_handle` is O(runs).
-  - Small slab pages are never returned.
-  - The CDC state is in DMA memory.
-  - CV calibration blocks.
-  - `METADATA_TIMEOUT`.
+- **CV calibration save blocks the main loop:** `OnCvCalSet` with
+  `persist` runs `CheckSaveSpace` (`f_getfree`, which can scan the FAT)
+  and an open/write/close inline in the message handler. The response does
+  not report whether the save succeeded. Moving it to a deferred save is a
+  behaviour decision.
 - **SFZ:**
   - `#include` is rejected, not followed. Following it needs the loader to
     read nested files.

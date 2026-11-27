@@ -131,14 +131,15 @@ class SmallSlabPool {
             }
         }
         // Need a new page
-        if (!format_new_page(cls))
+        const int page = format_new_page(cls);
+        if (page < 0)
             return false;
-        auto& pg = class_pages_[cls][class_page_count_[cls] - 1];
+        auto& pg = class_pages_[cls][page];
         int slot = pop_free_slot(pg);
         if (slot < 0)
             return false;  // should not happen
         pg.used++;
-        fill_handle_small(*out, cls, class_page_count_[cls] - 1, (uint16_t)slot, nbytes);
+        fill_handle_small(*out, cls, (uint16_t)page, (uint16_t)slot, nbytes);
         stats_.objects_alive++;
         stats_.in_use_bytes += bsize;
         return true;
@@ -168,7 +169,12 @@ class SmallSlabPool {
             pg.used--;  // guard
         stats_.in_use_bytes = (stats_.in_use_bytes >= bsize) ? (stats_.in_use_bytes - bsize) : 0;
         stats_.objects_alive = (stats_.objects_alive ? stats_.objects_alive - 1 : 0);
-        // Optional: reclaim empty pages back to unformatted space (kept simple)
+        // An empty page goes back to the shared arena: it becomes a hole
+        // (slots == 0, so ptr()/release() refuse handles into it) that keeps
+        // its backing until this or another class formats a page. Handles
+        // index pages by position, so the entry stays where it is.
+        if (pg.used == 0)
+            pg.slots = 0;
         return true;
     }
 
@@ -182,12 +188,15 @@ class SmallSlabPool {
             uint16_t b = class_block_[c];
             uint32_t slots_total = 0, slots_free = 0;
             uint16_t pages = class_page_count_[c];
+            uint16_t formatted = 0;
             for (uint16_t p = 0; p < pages; ++p) {
                 const auto& pg = class_pages_[c][p];
+                if (pg.slots != 0)
+                    ++formatted;
                 slots_total += pg.slots;
                 slots_free += (pg.slots - pg.used);
             }
-            s.small[c] = {b, pages, (uint16_t)slots_total, (uint16_t)slots_free};
+            s.small[c] = {b, formatted, (uint16_t)slots_total, (uint16_t)slots_free};
         }
         // Report the complete reserved slab arena, including pages that have
         // not been formatted yet. Reporting formatted pages only hid most of
@@ -237,15 +246,45 @@ class SmallSlabPool {
         return true;
     }
 
-    bool format_new_page(uint8_t cls) {
-        if (class_page_count_[cls] >= WXM_SMALL_MAX_PAGES_PER_CLASS) {
-            stats_.failed_allocs++;
-            return false;
+    static constexpr uint32_t kNoBacking = 0xFFFFFFFFu;
+
+    // Formats a page for `cls` and returns its index, or -1. The entry is
+    // this class's first hole, else a new one at the end; the backing is the
+    // hole's own, else never-used arena, else a hole taken from another class.
+    int format_new_page(uint8_t cls) {
+        uint16_t index = class_page_count_[cls];
+        for (uint16_t p = 0; p < class_page_count_[cls]; ++p) {
+            if (class_pages_[cls][p].slots == 0) {
+                index = p;
+                break;
+            }
         }
-        if (!ensure_space(WXM_SMALL_PAGE_BYTES))
-            return false;
-        auto& pg = class_pages_[cls][class_page_count_[cls]];
-        pg.base_off = used_bytes_;
+        if (index >= WXM_SMALL_MAX_PAGES_PER_CLASS) {
+            stats_.failed_allocs++;
+            return -1;
+        }
+        uint32_t base_off =
+            index < class_page_count_[cls] ? class_pages_[cls][index].base_off : kNoBacking;
+        if (base_off == kNoBacking && used_bytes_ + WXM_SMALL_PAGE_BYTES <= size_) {
+            base_off = used_bytes_;
+            used_bytes_ += WXM_SMALL_PAGE_BYTES;
+        }
+        for (uint8_t c = 0; base_off == kNoBacking && c < WXM_SMALL_CLASS_COUNT; ++c) {
+            for (uint16_t p = 0; p < class_page_count_[c]; ++p) {
+                auto& hole = class_pages_[c][p];
+                if (hole.slots == 0 && hole.base_off != kNoBacking) {
+                    base_off = hole.base_off;
+                    hole.base_off = kNoBacking;
+                    break;
+                }
+            }
+        }
+        if (base_off == kNoBacking) {
+            stats_.failed_allocs++;
+            return -1;
+        }
+        auto& pg = class_pages_[cls][index];
+        pg.base_off = base_off;
         pg.used = 0;
         pg.slots = (uint16_t)(WXM_SMALL_PAGE_BYTES / class_block_[cls]);
         const uint32_t words = ((pg.slots + 31u) / 32u);
@@ -255,9 +294,9 @@ class SmallSlabPool {
         const uint32_t extra = words * 32u - pg.slots;
         if (extra)
             pg.bm[words - 1] &= (0xFFFFFFFFu >> extra);
-        used_bytes_ += WXM_SMALL_PAGE_BYTES;
-        class_page_count_[cls]++;
-        return true;
+        if (index == class_page_count_[cls])
+            class_page_count_[cls]++;
+        return index;
     }
 
     static inline int ffs32(uint32_t x) { return x ? __builtin_ctz(x) : -1; }
@@ -406,13 +445,19 @@ class LargeExtentPool {
             h.slot > pages_total() - h.page ||
             h.len > static_cast<uint32_t>(h.slot) * WXM_LARGE_PAGE_BYTES)
             return false;
+        // free_runs_ is sorted by first and disjoint, so only the first run
+        // ending past h.page can overlap: binary search, O(log runs) for the
+        // up to WXM_LARGE_MAX_RUNS runs, not a linear scan per ptr()/release().
         const uint32_t end = static_cast<uint32_t>(h.page) + h.slot;
-        for (uint16_t i = 0; i < run_count_; ++i) {
-            const Run& free = free_runs_[i];
-            if (h.page < free.first + free.count && free.first < end)
-                return false;
+        uint16_t lo = 0, hi = run_count_;
+        while (lo < hi) {
+            const uint16_t mid = static_cast<uint16_t>(lo + (hi - lo) / 2u);
+            if (static_cast<uint32_t>(free_runs_[mid].first) + free_runs_[mid].count <= h.page)
+                lo = static_cast<uint16_t>(mid + 1u);
+            else
+                hi = mid;
         }
-        return true;
+        return lo == run_count_ || free_runs_[lo].first >= end;
     }
 
     int find_best_fit(uint32_t need) {

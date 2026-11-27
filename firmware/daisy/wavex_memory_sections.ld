@@ -12,6 +12,13 @@ SECTIONS
 ASSERT(SIZEOF(.sram1_bss) <= 30K,
        "WaveX D2 DMA budget exceeded: .sram1_bss must remain <= 30 KiB")
 
+/* memory_sections.h promises WAVEX_BACKGROUND_DATA (CDC class records among
+   it) sits outside libDaisy's non-cacheable D2 DMA window. The QSPI script
+   carves that window out as RAM_D2_DMA; the flash script, which has no such
+   region, fails to link here instead of silently mapping RAM_D2 over it. */
+ASSERT(ADDR(.wavex_background) >= ORIGIN(RAM_D2_DMA) + LENGTH(RAM_D2_DMA),
+       "WaveX .wavex_background must stay outside the non-cacheable D2 DMA window")
+
 /* DTCM grows upward while the main/IRQ stack descends from 0x20020000. */
 ASSERT(SIZEOF(.dtcmram_bss) <= 64K,
        "WaveX DTCM static budget exceeded: preserve at least 64 KiB for stacks")

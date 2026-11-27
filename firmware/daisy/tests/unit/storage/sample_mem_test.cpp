@@ -367,3 +367,66 @@ TEST(SampleMemCapacityTest, ShortResidentSetUsesBoundedSlackAndReturnsAllExtents
     EXPECT_EQ(stats.large_free_bytes, sizeof(arena));
     EXPECT_EQ(stats.largest_free_bytes, sizeof(arena));
 }
+
+// An emptied slab page goes back to the shared small arena (roadmap Low:
+// pages used to stay formatted for their first class forever, so a card
+// of 1 KB one-shots pinned the arena against every other class).
+TEST_F(SampleMemTest, EmptiedSlabPageServesAnotherClass) {
+    static wxsamp_t big[256];
+    for (auto& h: big) {
+        ASSERT_TRUE(mgr_.alloc(1024, &h));
+        ASSERT_NE(h.cls, 0xFF);
+    }
+    wxsamp_t tiny{};
+    ASSERT_TRUE(mgr_.alloc(32, &tiny));
+    EXPECT_EQ(tiny.cls, 0xFF) << "the slab arena is full, so 32 B falls back to an extent";
+    mgr_.release(&tiny);
+
+    const wxsamp_t stale = big[0];
+    for (int i = 0; i < 4; ++i)  // one 1 KB page holds four slots
+        mgr_.release(&big[i]);
+    void* p = nullptr;
+    EXPECT_FALSE(mgr_.ptr(stale, &p)) << "a handle into a returned page is refused";
+
+    ASSERT_TRUE(mgr_.alloc(32, &tiny));
+    EXPECT_NE(tiny.cls, 0xFF) << "the returned page was reformatted for the 32 B class";
+    ASSERT_TRUE(mgr_.ptr(tiny, &p));
+    EXPECT_GE(p, static_cast<void*>(g_arena));
+    EXPECT_LT(p, static_cast<void*>(g_arena + kSmallBytes));
+
+    wxsamp_stats_t s{};
+    mgr_.stats(&s);
+    EXPECT_EQ(s.small[5].pages, 63u) << "stats count formatted pages, not holes";
+    EXPECT_EQ(s.small[0].pages, 1u);
+
+    // The 1 KB class refills its hole from the arena once space is back.
+    mgr_.release(&tiny);
+    ASSERT_TRUE(mgr_.alloc(1024, &big[0]));
+    EXPECT_NE(big[0].cls, 0xFF);
+    EXPECT_EQ(big[0].page, stale.page) << "the class reuses its own hole entry";
+    for (auto& h: big)
+        mgr_.release(&h);
+}
+
+// valid_handle binary-searches the sorted free list; pin it against every
+// neighbour layout: live extents between free runs pass, copies of released
+// extents (inside, at either end of, or spanning a run) are refused.
+TEST_F(SampleMemTest, ExtentValidityAgainstFragmentedFreeList) {
+    static wxsamp_t h[40];
+    for (auto& x: h)
+        ASSERT_TRUE(mgr_.alloc(WXM_LARGE_PAGE_BYTES, &x));
+    static wxsamp_t copies[40];
+    for (int i = 0; i < 40; ++i)
+        copies[i] = h[i];
+    for (int i = 0; i < 40; i += 2)
+        mgr_.release(&h[i]);  // free every other page: 20 separate runs
+    void* p = nullptr;
+    for (int i = 0; i < 40; ++i)
+        EXPECT_EQ(mgr_.ptr(copies[i], &p), i % 2 == 1) << i;
+    wxsamp_t spanning = copies[1];
+    spanning.slot = 2;  // claims the free page after it
+    spanning.len = 2 * WXM_LARGE_PAGE_BYTES;
+    EXPECT_FALSE(mgr_.ptr(spanning, &p));
+    for (int i = 1; i < 40; i += 2)
+        mgr_.release(&h[i]);
+}

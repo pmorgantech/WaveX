@@ -147,7 +147,6 @@ bool ParseWavMetadata(const WaveX::Storage::FileEntry& entry,
 
     uint32_t parse_start_ms = daisy::System::GetNow();
     uint32_t elapsed_ms = 0;
-    constexpr uint32_t METADATA_TIMEOUT_MS = 2000;  // 2 second timeout for metadata parsing
 
     // Avoid concurrent FatFS/SDMMC access while audio playback is active.
     // If playback is running, skip metadata to prevent stalls; UI will see duration=0.
@@ -186,18 +185,10 @@ bool ParseWavMetadata(const WaveX::Storage::FileEntry& entry,
                               (unsigned)bytes_read);
     }
 
-    // Final timeout check happens after read
+    // No per-file timeout: blocking FatFS cannot be interrupted, so a check
+    // after the read only discarded a header already paid for. The browse
+    // page bounds the total instead (kBrowseMetadataBudgetMs).
     elapsed_ms = daisy::System::GetNow() - parse_start_ms;
-    if (elapsed_ms > METADATA_TIMEOUT_MS) {
-        if (WaveX::Comm::s_hw) {
-            WaveX::Log::PrintLine(
-                "WAV META TIMEOUT total=%lu ms file=%s", (unsigned long)elapsed_ms, entry.name);
-        }
-        if (duration_ms_out)
-            *duration_ms_out = elapsed_ms;
-        f_close(&file);
-        return false;
-    }
 
     if (fr != FR_OK || bytes_read < 12) {
         if (WaveX::Comm::s_hw) {
@@ -344,6 +335,12 @@ void ReplyBrowsePage(size_t start_index, uint8_t max_entries) {
     auto* browse_payload = s_browse_response.Begin();
     // Convert FileEntry to FileEntryWire for transmission
     static FileEntryWire wire_entries[50];  // static: see staging note above
+    // Metadata reads are blocking main-loop SD I/O, one open + 4 KB read per
+    // WAV. Once a page has spent this long on them, the remaining WAVs go out
+    // without metadata (all-zero fields, as for a failed parse) rather than
+    // stretching the main-loop stall by up to 50 more files.
+    static constexpr uint32_t kBrowseMetadataBudgetMs = 2000;
+    const uint32_t metadata_start_ms = daisy::System::GetNow();
     for (size_t i = 0; i < entries_written && i < 50; i++) {
         wire_entries[i].is_dir = entries[i].is_dir;
         wire_entries[i].size_bytes = entries[i].size_bytes;
@@ -355,7 +352,8 @@ void ReplyBrowsePage(size_t start_index, uint8_t max_entries) {
         wire_entries[i].channels = 0;
         wire_entries[i].bits_per_sample = 0;
         wire_entries[i].duration_ms = 0;
-        if (!entries[i].is_dir && Protocol::BrowseExtensionEquals(entries[i].name, ".wav")) {
+        if (!entries[i].is_dir && Protocol::BrowseExtensionEquals(entries[i].name, ".wav") &&
+            daisy::System::GetNow() - metadata_start_ms < kBrowseMetadataBudgetMs) {
             ParseWavMetadata(entries[i], wire_entries[i], nullptr);
         }
     }

@@ -80,7 +80,11 @@ uint32_t s_pending_since_ms = 0;
 // A card can report ready before it is actually readable, so a remount that
 // fails is retried rather than being abandoned until the next physical
 // insertion - otherwise one unlucky attempt leaves the slot dead.
-uint32_t s_remount_retry_after_ms = 0;
+// A failed remount waits kRemountRetryMs from s_remount_failed_ms. Elapsed
+// time, not an absolute deadline: GetNow() wraps after ~49.7 days, and a
+// `now < deadline` test then waits ~49 days (or not at all).
+bool s_remount_backoff = false;
+uint32_t s_remount_failed_ms = 0;
 constexpr uint32_t kRemountRetryMs = 2000;
 
 // Card-detect closes before the card is electrically ready; this settle
@@ -318,7 +322,7 @@ bool FormatCard() {
 #if WAVEX_DAISY_SD_CARD_DETECT_PIN >= 0
     s_reinit_state = ReinitState::Idle;
     s_card_present = !s_cd_pin.Read();
-    s_remount_retry_after_ms = 0;
+    s_remount_backoff = false;
 #endif
     if (formatted != FR_OK || !s_mounted)
         return false;
@@ -369,7 +373,7 @@ void Poll() {
                     kSpeeds[s_negotiate_index].name);
             }
             s_reinit_state = ReinitState::Idle;
-            s_remount_retry_after_ms = 0;
+            s_remount_backoff = false;
             if (s_card_cb) {
                 s_card_cb(true);
             }
@@ -381,7 +385,8 @@ void Poll() {
             // spaced out so a card that never mounts does not spin the loop
             // or the log.
             s_card_present = false;
-            s_remount_retry_after_ms = System::GetNow() + kRemountRetryMs;
+            s_remount_backoff = true;
+            s_remount_failed_ms = System::GetNow();
             WaveX::Log::PrintLine("SD: remount FAILED - retrying in %lu ms",
                                   (unsigned long)kRemountRetryMs);
         }
@@ -406,7 +411,7 @@ void Poll() {
     if ((now - s_pending_since_ms) < kCardDebounceMs) {
         return;  // still bouncing
     }
-    if (s_remount_retry_after_ms != 0 && now < s_remount_retry_after_ms) {
+    if (s_remount_backoff && now - s_remount_failed_ms < kRemountRetryMs) {
         return;  // waiting out a failed remount
     }
 

@@ -34,6 +34,24 @@ versioning and release process.
 - The global LFO's delay/fade timer counts whole control ticks and
   saturates, instead of a float seconds sum that stopped advancing after
   a few hours.
+- Daisy memory and storage:
+  - The SD remount back-off measures elapsed time, so it still waits 2 s
+    after the millisecond tick wraps (~49.7 days) instead of ~49 days or
+    not at all.
+  - Small sample-memory slab pages return to the shared arena once empty,
+    so other size classes can use them. Before, a page stayed with its
+    first size class forever.
+  - Sample-handle checks binary-search the free list instead of scanning
+    up to 2048 runs on every pointer lookup and release.
+  - The SDRAM layout fails to compile with a named reason when the
+    reservations beside the sample arena outgrow 4 MiB. Before, the
+    scratch size wrapped and every coverage assert still passed.
+  - Browse pages stop reading WAV metadata once a page has spent 2 s on
+    it, and the remaining WAVs go out without durations. Before, the 2 s
+    limit applied per file and only after the read, so it discarded
+    headers already read without bounding the stall.
+  - A linker assert keeps the CDC class records and other background
+    data outside the non-cacheable DMA window.
 
 - Sequencer timing and capture on the Daisy:
   - `LIVE_ERASE` erases the step the held Track fires in the coming
