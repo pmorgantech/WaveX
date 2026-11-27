@@ -722,7 +722,7 @@ through the existing wire commands. Those operations create/modify Pool-owned
 objects, but separate Voice selection, identity-addressed commands, a Pool
 browser and unassigned Voice audition remain migration work. See the
 remaining steps in [roadmap](roadmap.md#phase-25--sampler-instrument-layer) and
-[HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+[HV-048](hardware-validation.md#hv-048--voice-pool-and-project-20).
 
 Patterns continue to own time and locks; changing Pattern does not replace
 Project sounds. Scenes and Songs reference their defined content and retain

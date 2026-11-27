@@ -195,7 +195,7 @@ subject to the callback checkpoint:
    streamed voices; the current SD/ring path is singleton-only.
 5. **Voice browsing acceptance.** Validate tag editing, saved WXI filtering,
    pagination, visible Browse navigation from every editor tab and storage-error
-   recovery in [HV-033](hardware-validation.md#hv-033--instrument-tags-and-filtering).
+   recovery in [HV-033](hardware-validation.md#hv-033--voice-tags-and-filtering).
    Complete resident playable-preview acceptance in
    [HV-052](hardware-validation.md#hv-052--playable-resident-voice-preview), including
    physical Audition softkey, held-note cancellation and loaded timing.
@@ -230,7 +230,7 @@ subject to the callback checkpoint:
      SDRAM reduced that to 477,912 bytes, still short of the reserve.
    - Qualify Project 2.1 save/load (and 2.0 reads), unassigned/shared Voice retention,
      missing-dependency rollback and test-card replacement of incompatible Projects
-     in [HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+     in [HV-048](hardware-validation.md#hv-048--voice-pool-and-project-20).
    - Expose Project Voices / Files / Banks / New, separate editor selection,
      the Voice's Sample map, direct Pool assignment and explicit Assign/Unassign.
      Keep quick sample-to-sound creation explicit. Add multiple/folder sample import

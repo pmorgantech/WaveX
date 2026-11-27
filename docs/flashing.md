@@ -183,7 +183,7 @@ optimization level as well as in memory placement. On `feature/instrument-pool`
 constraints, so `-Os` became the default (2026-10-10); `DEBUG_OPT=-Og` is still accepted
 for stepping and does not link at present. The size-optimized SRAM image does not
 establish production callback capacity. See
-[HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+[HV-048](hardware-validation.md#hv-048--voice-pool-and-project-20).
 The ROM waveform tables are not linked into this image (they would add 139 KB of
 `.rodata`): it builds them at boot with the same algorithm
 (`firmware/shared/audio/rom_waveform_generator.hpp`).

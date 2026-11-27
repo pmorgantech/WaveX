@@ -12,7 +12,7 @@ this document owns the runnable checks and their validation status.
 - [Queue](#queue)
 - [HV-001 — SD card formatting](#hv-001--sd-card-formatting)
 - [HV-002 — Save free-space checks](#hv-002--save-free-space-checks)
-- [HV-003 — Instrument save and recall admission](#hv-003--instrument-save-and-recall-admission)
+- [HV-003 — Voice save and recall admission](#hv-003--voice-save-and-recall-admission)
 - [HV-004 — Stereo and Mono physical checks](#hv-004--stereo-and-mono-physical-checks)
 - [HV-005 — Phase 2 timing and soak gate](#hv-005--phase-2-timing-and-soak-gate)
 - [HV-006 — Mixer controls and master](#hv-006--mixer-controls-and-master)
@@ -42,11 +42,27 @@ this document owns the runnable checks and their validation status.
 - [HV-030 — Codec and internal-mix recording](#hv-030--codec-and-internal-mix-recording)
 - [HV-031 — Arpeggiator](#hv-031--arpeggiator)
 - [HV-032 — Global LFO, held locks and diagnostics](#hv-032--global-lfo-held-locks-and-diagnostics)
-- [HV-033 — Instrument tags and filtering](#hv-033--instrument-tags-and-filtering)
+- [HV-033 — Voice tags and filtering](#hv-033--voice-tags-and-filtering)
+- [HV-034 — Frontend note, browser and load recovery](#hv-034--frontend-note-browser-and-load-recovery)
+- [HV-035 — USB MIDI host and port mode](#hv-035--usb-midi-host-and-port-mode)
+- [HV-036 — Voice save with samples](#hv-036--voice-save-with-samples)
 - [HV-037 — Project-wide MIDI Bank Select](#hv-037--project-wide-midi-bank-select)
+- [HV-038 — Bank save with samples](#hv-038--bank-save-with-samples)
 - [HV-039 — Trim-rendered sample](#hv-039--trim-rendered-sample)
 - [HV-040 — Scene storage and menu](#hv-040--scene-storage-and-menu)
+- [HV-041 — Settings ownership and Project restoration](#hv-041--settings-ownership-and-project-restoration)
+- [HV-042 — USB sample import](#hv-042--usb-sample-import)
 - [HV-043 — EII offline preparation and tagging](#hv-043--eii-offline-preparation-and-tagging)
+- [HV-045 — Browser touch navigation and saved-recording loop editing](#hv-045--browser-touch-navigation-and-saved-recording-loop-editing)
+- [HV-046 — Sample Pool import without Track assignment](#hv-046--sample-pool-import-without-track-assignment)
+- [HV-047 — Sample map authoring without Shift](#hv-047--sample-map-authoring-without-shift)
+- [HV-048 — Voice Pool and Project 2.0](#hv-048--voice-pool-and-project-20)
+- [HV-049 — Kit steps and the pads × steps grid](#hv-049--kit-steps-and-the-pads--steps-grid)
+- [HV-050 — Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation](#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation)
+- [HV-051 — Isolated raw DSP and subsystem add-back](#hv-051--isolated-raw-dsp-and-subsystem-add-back)
+- [HV-052 — Playable resident Voice preview](#hv-052--playable-resident-voice-preview)
+- [HV-053 — Daisy audit fixes needing physical checks (2026-11-25)](#hv-053--daisy-audit-fixes-needing-physical-checks-2026-11-25)
+- [HV-054 — SD downgrade skipped during a card job (2026-11-25)](#hv-054--sd-downgrade-skipped-during-a-card-job-2026-11-25)
 - [Recording a validation session](#recording-a-validation-session)
 - [Related](#related)
 
@@ -89,9 +105,9 @@ Use Passed or Failed after recording the corresponding evidence.
 |---|---|---|---|
 | HV-001 | SD format, confirmation and recovery | Partial pass | Reader repair and fresh-boot full HIL passed 2026-10-12: 168 passed, zero failures/errors; no HIL artifacts or malformed entries afterwards. Corruption origin/recurrence and loaded recording/recovery/soak remain open |
 | HV-002 | Full-card save rejection and recovery | Pending | Host/compile verified; near-full test card needed |
-| HV-003 | Instrument save/recall admission | Pending | Host/compile verified; large and admitted WAV fixtures needed |
+| HV-003 | Voice save/recall admission | Pending | Host/compile verified; large and admitted WAV fixtures needed |
 | HV-004 | Stereo/Mono physical follow-up | Partial | Switching reported working by user, 2026-09-16; remaining checks below |
-| HV-005 | Phase 2 timing and soak | Blocked (full gate) | Timing/soak can be run separately; complete gate still needs roadmap prerequisites |
+| HV-005 | Phase 2 timing and soak | Partial | 005b and 005g passed; 005a and 005c-f unrun, no blocker. The full Phase 2 gate also needs its roadmap prerequisites |
 | HV-006 | Mixer controls, master and callback timing | Pending | Host/compile checks; physical audio and timing unrun |
 | HV-007 | Project Save/Load/New and recovery | Partial | Automated round trip passed; reboot, failure injection and timing remain open |
 | HV-008 | Project Pattern slots | Pending | Stopped workflow, panel, reboot and callback checks |
@@ -101,12 +117,12 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-012 | Panel LED output | Blocked | Firmware/host checks; TLC5947 chain wiring and measurements needed |
 | HV-013 | MCP3208 and endless pots | Blocked | Firmware/host checks; RV112FF waveform, wiring and measurements needed |
 | HV-014 | MIDI ports and clock serialization | Blocked | Clock/SPP code and host checks; wiring, enumeration, latency and DAW timing open |
-| HV-015 | LFO range and musical rate controls | Partial | WXI/Project settings and UI HIL passed; physical rates, reboot and timing remain open |
+| HV-015 | LFO range and musical rate controls | Partial | .wxv/Project settings and UI HIL passed; physical rates, reboot and timing remain open |
 | HV-016 | Bank SD transactions and import | Partial | Sparse Bank HIL passed 2026-09-18; full-Bank, DWT, MIDI timing and failure/recovery gates remain open |
 | HV-017 | Sample Edit selection | Pending | Real-LVGL host checks; physical selection/render/audio unrun |
 | HV-018 | 8-inch display bring-up | Partial | RGB565 restored visible UI, confirmed by user 2026-09-18; touch/brightness/load checks remain open |
 | HV-019 | Note-group allocation policy | Partial | Batched 16-Track/four-layer pressure passes; final-image mixed-channel soak, held-key behavior and saved controls remain open |
-| HV-020 | Complete kit and pad-pattern workflow | Partial | Full 16-pad WXI/Pattern HIL passes; listening, reboot and failure recovery remain open |
+| HV-020 | Complete kit and pad-pattern workflow | Partial | Full 16-pad .wxv/Pattern HIL passes; listening, reboot and failure recovery remain open |
 | HV-021 | USB console and Daisy RTT | Partial; RTT integrity failed | Selected console/ROM HIL and five repeat captures pass with the checked screenshot writer; full console/reconnect, RTT and active-audio gates remain open |
 | HV-022 | Peer restart and browse delivery | Passed (listed cases) | Six isolated restarts, full listings, and early-selection/load regression pass; uncorrelated overlapping browse requests remain outside this check |
 | HV-023 | Stream read recovery cursor | Pending | Absolute retry-position fix implemented; injected SD read failure and latency checks unrun |
@@ -115,20 +131,29 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-026 | Stereo snap/seams and playback crossfade | Partial | Host policy/PCM/persistence checks pass; candidate callback comparison, listening and power-cycle checks remain open |
 | HV-027 | Sample playback channel selection | Partial | Automated channel/control/budget checks pass; listening, write recovery and full timing/soak remain open |
 | HV-028 | MIDI expression routing and reset | Partial | Host and console-injected board checks pass; physical MIDI, listening and full soak remain open |
-| HV-029 | Oscillator mix/LFO-rate routes and live locks | Partial | Host and live-lock HIL pass; 85.3713% Mono callback finding remains open; listening, panel and save/reboot acceptance remain open |
+| HV-029 | LFO-rate routes and live locks | Partial | Host and live-lock HIL pass; 85.3713% Mono callback finding remains open; listening, panel and save/reboot acceptance remain open |
 | HV-030 | Codec/internal-mix recording | Partial | Two source workflows passed; later 25 MHz WAV write failed; signal, recovery and capacity remain open |
 | HV-031 | Track performance arpeggiator | Partial | Host timing and edit/generated-voice HIL pass; physical timing, persistence and soak remain open |
 | HV-032 | Global LFO, held locks and diagnostic counts | Partial | Four console-driven board tests pass; physical controls, listening and extended checks remain open |
-| HV-033 | Instrument tags and filtering | Pending | Matched protocol-9 images; reliable card required for save/reboot |
-| HV-037 | Project-wide MIDI Bank Select | Retired | Feature removed 2026-10-07; resident Program Change is HV-048 step 7 |
+| HV-033 | Voice tags and filtering | Pending | Not run on current images |
+| HV-034 | Frontend note, browser and load recovery | Partial | 034-lock-reboot and EP4-001 manual reboot passed; the rest, and the 500-entry browsing follow-up, open |
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
-| HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
+| HV-036 | Voice save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
+| HV-037 | Project-wide MIDI Bank Select | Retired | Feature removed 2026-10-07; resident Program Change is HV-048 step 7 |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
 | HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
-| HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
+| HV-041 | Settings ownership and Project restoration | Pending | Host codec, LFO and Project transaction checks only |
+| HV-042 | USB sample import | Pending | Host coverage and device compile; physical import unrun |
+| HV-043 | EII offline preparation and tagging | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
+| HV-045 | Browser touch navigation and saved-recording loop editing | Partial | 045-edit-enqueue passed 2026-10-12; physical checks unrun |
+| HV-046 | Sample Pool import without Track assignment | Pending | Physical/listening, loaded recovery and soak unrun |
+| HV-047 | Sample map authoring without Shift | Pending | Physical controls, listening, persistence and recovery unrun |
+| HV-048 | Voice Pool and Project 2.0 | Partial | Host/compile and selected two-board checks; full physical acceptance and step 7 (no Pool-slot console readback) open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
 | HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8b host tests and firmware builds; selected two-board HIL passes (ROM waveforms, Clear all, Project files, navigation); panel navigation, listening and callback scan cost not run |
+| HV-051 | Isolated raw DSP and subsystem add-back | Partial | 051f passed; 051a-e open |
+| HV-052 | Playable resident Voice preview | Partial | Host and selected two-board checks passed; physical, listening and soak steps 4-6 open |
 | HV-053 | Daisy audit fixes needing physical checks (2026-11-25) | Partial | DWT and no-false-flush link checks passed 2026-11-27; rebind silence and UART cut-frame recovery remain |
 | HV-054 | SD downgrade skipped during a card job (2026-11-25) | Deferred | No CRC-error-prone card on the bench; deferred indefinitely 2026-11-27 |
 
@@ -1245,7 +1270,7 @@ Final normal application SHA-256:
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,
-replacement, interruption, active-playback formatting and WAV/Instrument
+replacement, interruption, active-playback formatting and WAV/Voice
 reboot recovery remain unrun; the full HV-001/phase gate stays open.
 
 - [ ] **001a — Cancel:** open Settings → Storage → Format Card. Confirm the
@@ -1262,7 +1287,7 @@ reboot recovery remain unrun; the full HV-001/phase gate stays open.
   Retain the `SD format:` serial lines; on failure record the first failing
   stage, FatFs result and HAL error before attempting recovery.
 - [ ] **001d — Resume/reboot:** copy a known WAV to the new card, browse and
-  audition it, save an Instrument and Pattern, then reboot and reload both.
+  audition it, save a Voice and Pattern, then reboot and reload both.
   Audio, link, UI and saves recover; no stale browser entries remain.
 - [ ] **001e — No automatic erase:** boot with an unformatted/unsupported test
   card and try with no card inserted. A mount failure must not format anything;
@@ -1276,11 +1301,11 @@ reboot recovery remain unrun; the full HV-001/phase gate stays open.
 ## HV-002 — Save free-space checks
 
 **Introduced:** `954bbd7`. **Gate:** [Phase 2 card storage](roadmap.md#composition-and-performance-workflows).
-**Setup:** backed-up near-full card with existing Instrument, Pattern and CV
+**Setup:** backed-up near-full card with existing Voice, Pattern and CV
 calibration files; known playable samples; logs. Admission behavior is defined
 in [architecture.md](architecture.md#card-saves-and-formatting-as-built).
 
-- [ ] **002a — Instrument/Pattern:** attempt new-copy saves without enough
+- [ ] **002a — Voice/Pattern:** attempt new-copy saves without enough
   space for the complete file plus directory headroom. Each reports insufficient
   space and creates no published file; existing files, playable Track and
   working Pattern remain intact.
@@ -1288,7 +1313,7 @@ in [architecture.md](architecture.md#card-saves-and-formatting-as-built).
   Logs report failure and the existing calibration file remains byte-identical.
   The runtime calibration response alone does not prove persistence.
 - [ ] **002c — Query failure:** with the card absent/unreadable before saving,
-  all three save paths fail rather than claiming success. Reinsert a readable
+  all three save paths (Voice, Pattern and Project saves) fail rather than claiming success. Reinsert a readable
   card and confirm existing files still load. Do not pull the card mid-write
   for this check; that tests a different failure boundary.
 - [ ] **002d — Recovery:** free enough space and repeat successful saves. Reboot
@@ -1296,21 +1321,20 @@ in [architecture.md](architecture.md#card-saves-and-formatting-as-built).
   query, UI/link recovery and resident-note stability; streamed audition stops
   for saves by design.
 
-## HV-003 — Instrument save and recall admission
+## HV-003 — Voice save and recall admission
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
-**Introduced:** `8fbb712`. **Gate:** [Instrument save admission](roadmap.md#composition-and-performance-workflows).
+**Introduced:** `8fbb712`. **Gate:** [Voice save admission](roadmap.md#composition-and-performance-workflows).
 **Setup:** the bench's 49,250,304-byte direct-loaded PCM fixture, an admitted
 smaller WAV, and sufficient card space so capacity does not mask admission.
 
-- [ ] **003a — Rejected dependency:** direct-load the large fixture, make an
-  Instrument edit, and try Save copy. It reports unsupported sample, creates
-  no WXI, and preserves the playable Track and Revert point.
-- [ ] **003b — Admitted dependency:** save an Instrument using the smaller WAV,
-  reboot and reload. The Instrument sounds and its saved settings are restored.
-- [ ] **003c — Both oscillators:** repeat rejection with the unsuitable sample
-  only in oscillator 2. Its dependency must also prevent publishing a WXI.
+- [ ] **003a — Rejected dependency:** direct-load the large fixture, make a
+  Voice edit, and try Save copy. It reports unsupported sample, creates
+  no .wxv file, and preserves the playable Track and Revert point.
+- [ ] **003b — Admitted dependency:** save a Voice using the smaller WAV,
+  reboot and reload. The Voice sounds and its saved settings are restored.
+- [ ] **003c — Retired:** Retired 2026-10-08: tested the second oscillator, which was removed.
 
 ## HV-004 — Stereo and Mono physical checks
 
@@ -1326,13 +1350,17 @@ the [stereo capture log](callback-performance-log.md#stereo-channel-verification
   Project pan/balance and manual mute across Solo by ear. Digital meter checks
   alone do not establish the audible result.
 - [ ] **004c — Physical controls:** exercise held-note/next-note Mono changes,
-  Apply/Revert and WXI save/reload through the panel. Verify controls remain
+  Apply/Revert and .wxv save/reload through the panel. Verify controls remain
   legible, responsive and consistent with the heard result.
 
 Matched timing comparisons and the full-duration workload belong to HV-005;
 the already recorded ten-minute captures do not satisfy the one-hour gate.
 
+Per-Track channel selection and its listening checks are HV-027.
+
 ## HV-005 — Phase 2 timing and soak gate
+
+**Status:** Partial: 005b and 005g passed, 005a and 005c-f are unrun with no blocker; the full Phase 2 gate still needs its roadmap prerequisites.
 
 **2026-10-13 fixture correction:** the default full-channel benchmark wrote pad
 triggers for keyboard Voices. The earlier loaded Pattern/Beads runs on this date
@@ -1403,7 +1431,7 @@ logs and timing capture equipment. Use the existing
 [stereo workload instructions](testing_guide.md#stereo-channels-and-project-mixing)
 and [performance acceptance policy](performance_monitoring.md).
 
-- [ ] **005a — Timing:** capture the four-Track sequencer's sample-offset timing
+- [ ] **005a — Timing:** capture the 16-Track sequencer's sample-offset timing
   and edit boundaries on hardware; compare measured results to the canonical
   sequencer gate and retain traces.
 - [x] **005b — Capacity/soak:** run the full channel-budget workload with
@@ -1692,7 +1720,7 @@ does not close it; add their runnable entries as those implementations arrive.
 - [ ] **Track pan regression (2026-09-22):** Hold a keyboard note, move Play pan,
   then trigger more notes and a sequenced step. Held/new notes must agree;
   another Track and sample preview must stay unchanged, and a step pan lock
-  must override the Track adjustment. Include noncentral zone/Instrument pan
+  must override the Track adjustment. Include noncentral zone/Voice pan
   and capture matched before/after DWT peaks. Physical/listening and timing
   results are not yet recorded.
 
@@ -1748,7 +1776,7 @@ paths. Preserve earlier files when testing failure/recovery.
   groove, hidden steps and locks. Edit a referenced sample's trim/loop, gain,
   fades and channel mode. Save copy from Project > Project files.
   **Pass:** Resident playback continues, UI remains responsive, success occurs
-  only after the new `.wxp` and all referenced WXI copies exist. Solo and live
+  only after the new `.wxp` and the Project's sounds.wxb Bank exist. Solo and live
   editor Revert state remain unchanged by Save.
 - [ ] Cancel both Load and New confirmations, then confirm New and Load the
   saved name. Repeat after rebooting both boards.
@@ -1759,11 +1787,11 @@ paths. Preserve earlier files when testing failure/recovery.
   then use a nearly full card and an abandoned same-name asset directory.
   **Pass:** Clear failure, no overwritten files or current-session changes.
   Free space/use a new name and verify a successful retry.
-- [ ] Remove a later Track's WXI/WAV dependency, change a WAV's dimensions,
+- [ ] Remove a later Track's .wxv/WAV dependency, change a WAV's dimensions,
   and repeat with too little free sample RAM to stage the whole session.
   **Pass:** Load fails before replacement, all old Tracks/PCM/edits/mutes remain
   usable, memory returns to the pre-job level and playback is left stopped.
-- [ ] On the disposable card, interrupt power during Instrument-copy writing,
+- [ ] On the disposable card, interrupt power during writing of the Project's sounds.wxb Bank,
   Project writing and publication; reboot and load the previous Project.
   **Pass:** The earlier Project still loads. Incomplete new files never install
   partial state; orphan files are reported/preserved and are not overwritten.
@@ -1784,6 +1812,7 @@ paths. Preserve earlier files when testing failure/recovery.
 **Blocker/result:** Physical session not run. Record tested image identities,
 date and evidence below; no reboot/durability/timing result is implied by the
 host integration and widget tests.
+The 2026-09-17 results predate Project 4.0; re-run before counting them.
 
 ### Save/load HIL — 2026-09-17
 
@@ -1817,23 +1846,23 @@ and `logs/hil-20260918-030346.log`. Reproduce with the
 **Design:** [Pattern management](features/pattern-management.md), roadmap Phase 2.
 **Introduced by:** stopped Project Pattern slot workflow.
 
-**Setup:** Both updated images, resident Instruments on multiple Tracks, audio
+**Setup:** Both updated images, resident Presets on multiple Tracks, audio
 monitoring, a writable card and DWT/render profiling per the performance guide.
 
 - [ ] With sequencing stopped, put notes and locks on Track 16 / Step 64, shorten
-  the visible Pattern, then copy active to slot 128. Create slot 2, select it,
+  the visible Pattern, then copy active to Pattern 128. Create Pattern 2, select it,
   edit it and rename it. Switch among all three; every hidden step, lock and
-  label returns, with no change to tempo, MIDI input, Instruments or mixer/Solo.
-- [ ] Try Create/Copy on an occupied slot and Select on an empty one. Each fails
+  label returns, with no change to tempo, MIDI input, Presets or mixer/Solo.
+- [ ] Try Create/Copy on an occupied Pattern and Select on an empty one. Each fails
   without replacing any Pattern. Try Create/Copy/Rename while playing or
   MIDI-armed: Stop first appears and playback/arming continues until explicitly
   stopped. Launch behavior is covered below.
-- [ ] Load a standalone Pattern file into a selected slot, switch away and back,
-  then Project Save copy, reboot and Load. Active slot, other slots, labels and
+- [ ] Load a standalone Pattern file into a selected Pattern number, switch away and back,
+  then Project Save copy, reboot and Load. Active Pattern, other Patterns, labels and
   all step data return. Existing saved copies remain untouched.
 - [ ] Disconnect/reconnect the frontend during Copy/Select and navigate away
   during an operation. Completion is recovered through reads, no operation is
-  replayed, and no stale response enables a command on the wrong slot.
+  replayed, and no stale response enables a command on the wrong Pattern.
 - [ ] Exercise touchscreen Previous/Next, encoder, naming and all softkeys;
   inspect both UI stack margins. Idle polling and identical replies do not
   cause repeated full-screen refreshes. Verify all controls remain legible.
@@ -1858,7 +1887,7 @@ Queued launch follow-up (host-verified, hardware pending):
 - [ ] Edit the outgoing Pattern while queued, including hidden locks; launch
   away and back and verify those edits. Send an old scoped edit after the
   switch: it must not modify the destination, even after returning to the same
-  slot. Stop/restart cancels, reconnect never replays the launch.
+  Pattern. Stop/restart cancels, reconnect never replays the launch.
 - [ ] Sweep tempo mid-loop and while queued; timing remains continuous.
   Record matched DWT average/p95/max on launch blocks with full voice load,
   not just idle sequencing. Include loop-boundary launches in the soak.
@@ -1919,7 +1948,7 @@ image under the same supported voice/streaming workload; record image identities
   line must track consumed audio, not jump ahead with SD reads. Both stereo
   lanes share one line. Unloaded files without waveform data have no line.
 - [ ] **010b — Notes and loops:** Play pitched RAM notes and overlapping notes
-  of the displayed sample (including a secondary oscillator). The newest
+  of the displayed sample. The newest
   matching note wins; when it ends, an older still-playing match may resume.
   Test retriggers, stealing and final Stop. Audition overrides matching notes;
   loop gaps hide the line. Check resampled streamed loops at all fixture rates.
@@ -2043,7 +2072,7 @@ suffix, wiring revision and scope/log evidence for every result.
   fixture; no spurious edits are acceptable (floating inputs may require hardware
   biasing). Verify the first sample after recovery/gap rebases without an edit.
 - [ ] **013d — Bindings and rendering:** Play: Cutoff/Resonance/Attack/Decay;
-  Instrument Filter: Cutoff/Resonance/Type/Model; Amp: Level/Pan. Check normal
+  Voice Filter: Cutoff/Resonance/Type/Model; Amp: Level/Pan. Check normal
   and Shift fine turns, value limits, tab/page changes and backend offline state.
   Confirm blank slots do nothing. Listen for the intended parameter changes.
   Inspect strips, touch targets and all resized page sections for overlap or
@@ -2145,14 +2174,14 @@ hardware result recorded; all checks above remain open.
 
 ## HV-015 — LFO range and musical rate controls
 
-**Status:** Partial: WXI/Project retention and LFO UI HIL passed on 2026-09-17;
+**Status:** Partial: .wxv/Project retention and LFO UI HIL passed on 2026-09-17;
 see [save/load evidence](#saveload-hil--2026-09-17). Physical rate, reboot,
 legacy-file and callback checks remain unrun.
 **Design / gate:** [LFO controls](features/param-locks-and-modulation.md#lfo-rate-controls),
 [Phase 2](roadmap.md#phase-2--groovebox-core-sequencer-and-pads).
-**Setup:** Paired image hashes, a sustained sample with an Instrument LFO routed
+**Setup:** Paired image hashes, a sustained sample with a Voice LFO routed
 at a modest depth to an audible destination, audio capture or scope, DAW MIDI
-clock and a known older saved Instrument. Use the existing performance guide
+clock and a known older saved Voice. Use the existing performance guide
 for DWT/callback and UI RENDER/sysmon measurements.
 
 - [ ] **015a — Hz range and adjustment:** With Sync Off, select 0.01, 0.1, 1,
@@ -2167,7 +2196,7 @@ for DWT/callback and UI RENDER/sysmon measurements.
   note admission behavior separately. Start/SPP do not reset held LFO phase.
 - [ ] **015c — Persistence and recovery:** Apply/Revert and save/reload both LFOs
   with 0.01/100 Hz retained under Sync, including 3/16. Reboot and reload, then
-  turn Sync Off and confirm the saved Hz rates. Recall the older Instrument:
+  turn Sync Off and confirm the saved Hz rates. Recall the older Voice:
   original division durations and Hz values must retain their identities.
 - [ ] **015d — UI and callback:** Check value/unit changes, focus, fine controls,
   unchanged polling and page re-entry; record RENDER/sysmon submitted pixels
@@ -2178,7 +2207,7 @@ for DWT/callback and UI RENDER/sysmon measurements.
 
 **Pass:** All applicable steps pass with date, both image identities, saved-file
 identities and capture/profile evidence. Host tests cover numeric timing,
-mode behavior and wire/WXI retention; they do not close these physical gates.
+mode behavior and wire/.wxv retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
@@ -2252,7 +2281,7 @@ pressure stays open in HV-016n.
 **HV-016n — DP-002 heap/stack margins (open):** Use the identified normal and
 profiling images, and SRAM-debug once its capacity blocker is resolved. Record
 `MEMSTATS` after boot, USB reconfiguration, full Bank/Project replacement and
-two-oscillator SFZ import during resident/SD playback. Verify heap usage never
+SFZ import during resident/SD playback. Verify heap usage never
 exceeds capacity, peak is monotonic, no unexpected failures occur, and reserved
 stack free-min stays positive with an agreed nested-IRQ margin. Run the
 `tests/hil/test_daisy_memory.py` fault check separately: exactly this intentional
@@ -2308,9 +2337,9 @@ RX drops. Evidence: `logs/bank-attribution-results.log`,
 Cold-mount versus warm-mount isolation, loaded playback and remediation remain
 open; these timings do not satisfy the foreground service target.
 
-**HV-016k — foreground WXI SDRAM reservation (open):** After the loader document
+**HV-016k — foreground .wxv SDRAM reservation (open):** After the loader document
 placement change, cold-boot the QSPI and SRAM-debug images and record their
-identities and map-file headroom. Load/save a two-oscillator Instrument, store
+identities and map-file headroom. Load/save a Voice, store
 and import it from a Bank, then save/reboot/load a Project while retaining
 an unrelated playing Track. Verify zone paths, sound settings and sample data
 survive, with no corruption, fault, new underruns or callback-headroom regression.
@@ -2377,17 +2406,15 @@ Storage latency, physical MIDI timing and full-Bank acceptance remain open.
 
 **Status:** Partial. Sparse Bank HIL passed on 2026-09-18; the full
 acceptance cases below remain open. See the dated evidence after the checklist.
+The 2026-09-18 results came from the pre-Bank 4.0 test_bank_files.py; re-run before counting them.
 **Design / gate:** [Bank persistence](features/bank-persistence.md),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 **Setup:** Both integrated images, a backed-up disposable card, a sparse Bank
-with occupied first/last slots and two-oscillator Instruments, serial capture
+with occupied first/last slots and Voices, serial capture
 and DWT/audio monitoring. Open Browse → Banks. Use new names;
 preserve the source Bank. Capture both image identities before starting.
 
-- [ ] **016a — Sparse copies:** Create an empty Bank, store in slots 1/128,
-  copy it while replacing one slot, then clear one slot into another copy.
-  Reload each file. **Pass:** Stable slot identities, names/tags and both
-  oscillator/LFO settings; the original Bank and its embedded bytes are unchanged.
+- [ ] **016a — Sparse copies:** Retired: Bank 4.0 removed slot copy/move; Bank Presets are HV-050h.
 - [ ] **016b — Failure isolation:** Try duplicate names, an occupied temporary
   name, insufficient free space and removed media.
   **Pass:** Rejected saves publish no destination, earlier files remain usable,
@@ -2397,7 +2424,7 @@ preserve the source Bank. Capture both image identities before starting.
   retained. In-flight cancellation remains adapter-test coverage only: there is
   no device cancellation entry point.
 - [ ] **016c — Service budget and recovery:** Copy a full Bank while resident
-  playback runs; measure foreground pump worst case (including one new WXI
+  playback runs; measure foreground pump worst case (including one new .wxv
   encode/read), callback DWT and underruns. Reboot and reload the successful copy.
   **Pass:** No underruns, acceptable control responsiveness under the performance
   policy, and the saved Bank reopens with the same slot contents. Record image
@@ -2422,20 +2449,7 @@ preserve the source Bank. Capture both image identities before starting.
   selects resident Pool slots with no card access; HV-048 step 7 replaces this
   procedure.
 
-- [ ] **016i — Slot copy/move:** Use a Bank with distinct Instruments in slots
-  1/128 and empty slot 2. Shift → Slot tools marks an occupied source; choose
-  another destination and a new Bank name. Cancel and confirm Copy/Move into
-  both empty and occupied slots, in both directions. Reopen the original and
-  each new Bank; import the transferred sound. Repeat with stale/disconnected
-  status, duplicate names, nearly-full/removed media and a full Bank while
-  resident sequencing/clock runs. Reboot and reopen successful copies.
-  **Pass:** Source/destination and replacement/source-clear warnings are clear;
-  identical slots/empty sources cannot transfer. Original files and embedded
-  Instrument settings/extensions remain intact. Copy keeps both slots, Move
-  clears only its source in the new Bank. Tracks/Pool are untouched, failed
-  writes retain the active Bank, reconnect never replays, and saves check space.
-  Record foreground timing, callback DWT, audible continuity and underruns.
-  Sparse automated UI/UART/SD checks do not close full-media/reboot/timing cases.
+- [ ] **016i — Slot copy/move:** Retired: Bank 4.0 removed slot copy/move; Bank Presets are HV-050h.
 
 - [ ] **016j — Project Bank restoration:** Save a Project with a populated
   Bank selected; switch Banks and save a second Project. Load each and inspect
@@ -2828,7 +2842,7 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 **Per-pad allocation (Stage 5, 2026-10-08, open):** kit pads carry a pad limit,
 a steal group and a Protect flag (host-tested planner, WXV 2.1, protocol 19).
@@ -2914,7 +2928,7 @@ See the [placement comparison](callback-performance-log.md#2026-10-01--foregroun
 no speedup or full phase acceptance is claimed.
 
 - [ ] On paired images, exercise physical USB/DIN/UI note sources concurrently,
-  repeated pitches, queue saturation and delayed releases through Instrument
+  repeated pitches, queue saturation and delayed releases through Preset
   changes, recording and resets. Require exact release identity, no stuck or
   cross-released notes and unchanged Mono fallback.
 - [ ] Repeat the accepted callback workload with matched profiler settings and
@@ -2978,13 +2992,7 @@ the generated CSV with source commit and playback setup as evidence.
 
 Listening and device acceptance are unrun; existing capacity findings remain open.
 
-**2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
-and shared exponent memoization pass 1,000 / 999 host tests but increase mean
-callback cost. The latter's 75.14% first peak becomes 88.47% on repeat. Focused
-burst scopes bound setup costs but miss that detail-OFF tail. See
-[full evidence](callback-performance-log.md#2026-09-29--focused-sram-burst-scopes-and-rejected-memoization-trials).
-No source from these trials is retained; capacity, fault diagnosis, output
-continuity, listening and longer/mixed-channel acceptance remain open.
+Closed experiment history moved to [callback-performance-log.md](callback-performance-log.md#hv-019-allocation-and-capacity-experiments-moved-2026-11-27).
 
 **2026-09-29 integrated SRAM candidate — provisional:** fresh integrated
 reference peaks are 98.68% / 98.76%; the unpadded candidate gives 88.02% / 89.23%
@@ -2996,67 +3004,7 @@ and successful subsequent debugger-free runs. See
 Keep fault reproduction, longer qualification, independent SSL output,
 mixed-channel/one-hour, listening and active-import acceptance open.
 
-**2026-09-29 incremental D2 qualification — target still unmet:** matched
-sort/voice-setup helper relocation gives 75.13% / 76.82% short peaks, but the
-identical image reaches **87.53%** over 605.9 seconds: seven >=80% callbacks /
-605,000 observed blocks, zero >=90% or overruns, no missing windows. All workload
-checks pass. See [image identities and complete evidence](callback-performance-log.md#2026-09-29--incremental-sram-helpers-and-longer-qualification).
-This does not close independent output, integrated production-layout timing,
-mixed-channel/one-hour, listening or active-import acceptance.
-
-**2026-09-29 exact frame arithmetic — still partial:** 507 shared / 994 Daisy
-tests and all builds pass without growing trigger records. Peaks repeat at
-81.86% / 81.36%; the dense-group combination's 80.54% first peak does not repeat.
-Neither meets the target or is adopted. See
-[identities and results](callback-performance-log.md#2026-09-29--exact-source-frame-arithmetic-without-prepared-record-growth).
-Integrated timing, independent output, mixed-channel soak and listening remain open.
-
-**2026-09-29 planner representation trials — still partial:** native masks,
-dense active-group scans and their combination pass 996/996/998 host tests,
-but the near-target peaks fail to repeat. They are not adopted; see
-[full counts and image identities](callback-performance-log.md#2026-09-29--bounded-admission-working-masks-and-dense-group-views).
-Independent output, integrated qualification and full capacity/listening remain open.
-
-**2026-09-29 broader D2 trial — still partial:** matched placement lowers mean
-about 0.99% and >=70% counts from 1,521 to 831 across paired screens, but
-90.12% / 90.34% peaks miss the target. It remains an unadopted diagnostic; see
-[the comparison and image identities](callback-performance-log.md#wider-owned-code-sram-placement-partial-gain-not-adopted).
-Production layout, independent output and full capacity/listening remain open.
-
-**2026-09-29 admission helper trial — still partial:** helper inlining passes
-994 tests but repeats at 97.51% / 97.35% peaks and is not retained. Address-matched
-live-batch D2 placement repeats at 92.58% / 95.41%, with essentially unchanged
-mean cost against its padded control; it is not retained either. See
-[image identities and timing](callback-performance-log.md#2026-09-29--admission-helper-inlining-and-controlled-d2-placement).
-No new independent output or full-load acceptance is claimed.
-
-**2026-09-29 further burst trials — still partial:** event indices, compact sort
-keys, step-granular recording publication, recording guards and publication
-placement do not establish the requested peak margin and are not retained.
-The coarser reference captures a 492,945-cycle callback with no recorded IRQ
-overlap; capture processing accounts for only 1,520 cycles. See
-[identities and results](callback-performance-log.md#2026-09-29--event-ordering-and-recording-publication-refinements).
-The accepted reference remains `9f44a3bf` / primary `d5c2b797`; no new SSL output
-capture, listening or full capacity acceptance is claimed.
-
-**2026-09-28 bounded burst work — still partial:** the combined Track refresh,
-held-key fallback, small-slot count and debug-USB priority changes pass 994 tests
-and paired screens at 82.24% / 81.80%, with three total >=80% callbacks and no
-observed overruns. The detail image still overruns; no 80% or output-continuity
-pass is claimed. The additional empty-Track clear shortcut is rejected. See
-[identities, comparisons and attribution](callback-performance-log.md#2026-09-28--bounded-burst-work-and-debug-usb-priority).
-Integration onto the concurrent newer develop, longer mixed-channel capacity,
-independent SSL continuity and physical listening remain open.
-
-**2026-09-28 recording publication — still partial:** 993 tests and all three
-builds pass. Paired detail-OFF screens reduce >=80% calls from 1,430 to 47,
-confirmed against a fresh unchanged reference; peaks still exceed 100% and
-mean cost rises about 1.1%. A one-byte detail control independently reduces
-copy/commit cost ([identities and attribution](callback-performance-log.md#2026-09-28--recording-publishes-dirty-tracks)).
-The committed combined recording/scheduler image passes paired short screens
-with 19 total >=80% callbacks, but peaks at 84.4% / 102.3% and has two isolated
-overruns. No new SSL continuity/listening acceptance is claimed. Full
-capacity/soak remains open.
+Closed experiment history moved to [callback-performance-log.md](callback-performance-log.md#hv-019-allocation-and-capacity-experiments-moved-2026-11-27).
 
 - [ ] **019j — Recording publication listening:** with the retained normal
   image, record and release notes while switching armed Tracks, record motion
@@ -3066,286 +3014,7 @@ capacity/soak remains open.
   discontinuity. Record image hashes, setup and evidence. Hands-on check deferred;
   automated functional screens do not close this listening requirement.
 
-**2026-09-28 ordered-events follow-up — still partial:** the scheduler shortcut
-passes 990 tests and reduces >=80% callback frequency about 15.9% in paired
-short screens, but peaks remain 94.3% / 112.4%. Retain the bounded shortcut;
-[exact evidence and limits](callback-performance-log.md#2026-09-28--strictly-ordered-scheduler-events).
-The 80% target, combined-image retest, full soak and physical output/listening
-acceptance remain open.
-
-**2026-09-28 planner-count follow-up — still partial:** the incremental occupied-
-slot count passes all 990 tests and both short workload screens but leaves
->=80% frequency unchanged and records an isolated overrun. It is rejected;
-see [images and measurements](callback-performance-log.md#2026-09-28--incremental-admission-slot-count-rejected).
-Full capacity, independent output continuity and listening remain open.
-
-**2026-09-28 shared admission follow-up — still partial:** two full-workload
-short screens pass functional assertions but show no headroom improvement;
-the concrete helper is rejected ([images and counts](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)).
-No additional listening/output-continuity acceptance is claimed.
-
-**2026-09-28 placement follow-up — still partial:** six short combined-load
-screens isolate ordinary live-batch relocation with matching unrelated symbol
-addresses. Means/threshold frequency do not improve; the padded diagnostic is
-not adopted. Lower candidate peaks against its padded control do not establish
-production headroom or output continuity. See [images, counts and limitations](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement).
-The full mixed-channel/one-hour, physical output and listening gates remain open.
-
-**2026-09-28 controlled DSP follow-up — still partial:** a handoff-focused
-capture finds an 18,081-cycle combined refresh/application in a 315,494-cycle
-callback. A one-byte A/B pair reduces local modulation-envelope setup but
-five detail-OFF screens show no consistent whole-callback gain; the prepared
-view is not adopted. See [images, counts, reboot-history controls and decision](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial).
-The prototype passes 993 tests; its data/API/selector changes are removed and
-the accepted source and normal firmware are restored. Next measure remaining QSPI live admission
-placement and scheduling work. Independent SSL output/listening, synchronized
-SAI/IRQ attribution, 019a/019b/019e and active-import HV-042 remain open.
-
-**2026-09-28 burst attribution — still partial:** two full-burst detail screens
-pass functional assertions but peak at 570,831 / 573,423 cycles. New scopes
-separate planner/materialization from actual acquired handoffs; normal and
-detail-OFF images remain byte-identical. See [same-callback evidence](callback-performance-log.md#2026-09-28--burst-admission-and-handoff-attribution).
-All 990 Daisy tests pass. Prepared DSP evaluation and broader handoff attribution
-continue; independent SSL output/listening, synchronized SAI/IRQ tracing,
-019a/019b/019e and HV-042 remain open. No capacity or physical gate closes.
-
-**2026-09-28 lock-work follow-up — still partial:** seven matched 90-second
-screens reject the compact position snapshot (+0.194% pooled mean) and retain
-only the empty-lock fast return, whose -0.014% mean difference is within run
-variation. Peaks still exceed the deadline. See [images, counts and exact
-comparison limits](callback-performance-log.md#2026-09-28--parameter-lock-snapshot-and-empty-list-experiments).
-All 990 Daisy tests pass, including repeated/reordered dual-source position
-locks. These runs do not repeat the physical output check; prior partial-block
-faults remain unresolved. Repeat independent output capture, normal-mix
-listening and position-lock playback after deadline remediation. Complete
-019a/019b/019e, synchronized SAI/IRQ attribution and HV-042 remain open.
-
-**2026-09-28 independent output check — partial / continuity failure:** the
-user-connected SSL 2+ Mk II captured the diagnostic left output on input 2.
-A 20-second stable idle control passes; a 240-second loaded capture contains
-two short anomalies consistent with 7–8 stale frames from the same DMA half's
-previous cycle. The aligned reporting windows each contain an overrun, while
-SD underruns remain zero. The initial full-block detector missed these faults;
-the calibrated threshold and its remaining small-fault blind spot are recorded
-in the [complete evidence and image identities](callback-performance-log.md#2026-09-28--independent-ssl-output-capture-and-partial-block-faults).
-Normal firmware was restored. Repeat after deadline remediation; obtain a
-synchronized SAI/IRQ trace for exact attribution. This checks the downstream
-handoff on a diagnostic image, not normal mix correctness or human listening.
-Complete 019a/019b/019e and HV-042 remain open.
-
-**2026-09-28 trigger-copy follow-up — still partial:** six 90-second screens
-reject the owned return-value candidate despite fewer default copies. Layered
-control/candidate peaks reach 112.9027% / 112.4421%, with two/one isolated
-inner overruns and zero sampled SD underruns. The [trial record](callback-performance-log.md#2026-09-28--owned-trigger-return-value-trial-rejected)
-retains identities, counts and the separate pre-timing debug-reader failure.
-Three-second SSL level checks confirm connected physical inputs, not continuity.
-Independent output, listening, full mixed-channel/soak and HV-042 remain open.
-
-**2026-09-28 measurement follow-up — still partial:** profiling images now report
-complete inner-interval threshold/over-budget counts and consecutive runs, with
-window IDs for missing reports. See the [counter trial](callback-performance-log.md#2026-09-28--callback-budget-frequency-and-observation-cost)
-for image identities, observation cost and short board results. Repeat matched
-candidate/control captures using the same instrumentation before interpreting
-rare maxima; record counts, gaps, outer mean/maximum and the workload exercised.
-These inner counts exclude final output conversion and event-to-entry delay.
-Independent codec/SAI capture/listening, active import (HV-042), mixed-channel
-capacity and full one-hour acceptance remain open; no gate closes here.
-
-**2026-09-27 update — still partial:** clean `4bd8129` combined-load diagnostics
-reached **121.8796%** of the callback deadline with detail OFF. The longer run
-was stopped after the breach; two short detailed runs passed functional
-assertions but exceeded the timing budget, including with USB debug IRQs moved
-below audio. UART TX saturation was also observed. See the [measured workload,
-same-block stages, image identities and evidence](callback-performance-log.md#2026-09-27--combined-load-deadline-breach-and-peak-attribution).
-Repeat 019a/019b after remediation, with IRQ-overlap and entry-latency attribution,
-heap/stack high-water and reduced diagnostic-log pressure. These results do not
-validate active USB import (HV-042), listening or one-hour acceptance.
-
-**2026-09-27 IRQ follow-up — still partial:** the [direct overlap capture](callback-performance-log.md#2026-09-27--direct-irq-overlap-and-exclusive-stage-attribution)
-ran 90.146 seconds with functional checks passing. Its detail-image maximum
-was 125.3244%; another winning block reached 120.5279% with no recorded IRQ
-overlap or overflow. USB FS consumed 48,177 cycles inside the largest detailed
-block. Corrected exclusive scopes show that the old shared trigger scope
-overlapped live queue time. These measurements validate diagnostic attribution
-on this workload, not normal-image capacity or true audio-event entry latency.
-
-**2026-09-27 logging follow-up — still partial:** hot-path logging now defaults
-OFF. Two matched-workload, detail-OFF 90-second screens reached **123.2863%**
-and **125.8208%**, with no loop/note text and zero sampled stream underruns,
-console RX drops or ISR log attempts. Functional checks pass; the callback
-budget still fails. See the [logging comparison, images and evidence](callback-performance-log.md#2026-09-27--hot-path-logging-disabled).
-Repeat stage/IRQ attribution with logging OFF, then remediate burst/render work
-before the complete 019a/019b gates. Physical/listening, true entry-latency,
-long soak and active-import checks remain open.
-
-**2026-09-27 placement follow-up — still partial:** logging-OFF stage/IRQ
-captures confirm a deadline breach without overlapping handlers. Refined scopes
-locate substantial sequencer-driver and batch work. The concrete-driver ITCM
-candidate reduces a comparable no-overlap burst from 626,833 to 536,905 cycles,
-still above the deadline. Two detail-OFF repeats peak at **108.5129% / 108.8279%**
-with zero sampled stream underruns and console drops; these short screens do
-not close the capacity gate. See the [attribution and placement evidence](callback-performance-log.md#2026-09-27--logging-off-attribution-and-sequencer-driver-placement)
-for exact images, workload, detail-OFF comparison and limitations. Repeat full
-019a/019b after remaining CPU/IRQ remediation; listening, true event-entry
-latency, runtime memory and active USB import remain open.
-
-**2026-09-27 filter-inlining follow-up — still partial:** two matched detail-OFF
-screens pass their functional checks but peak at **109.1752% / 105.3942%**.
-Average cost falls slightly; peak ranges overlap the preceding image. See
-[filter evidence](callback-performance-log.md#2026-09-27--filter-kernel-inlining)
-for image identities and limitations. All full HV-019 gates remain open.
-
-**2026-09-27 base-2 math follow-up — still partial:** replacing callback base-2
-powers with libm `exp2f` reduces the two short-run means by about 3.2%. Peaks
-are **105.3544% / 98.4008%**: one remains above deadline, and the passing short
-repeat does not close capacity acceptance. Functional checks and final sampled
-underrun/drop counters pass. See [math evidence](callback-performance-log.md#2026-09-27--base-2-exponential-library-trial)
-for image identities, numerical limits and remaining full-load/listening gates.
-
-**2026-09-27 foreground-pitch follow-up — still partial:** prepared Track
-snapshots remove pitch conversion and temporary copying from callback
-application. Two matched detail-OFF screens pass functional checks, but peak at
-**109.3085% / 100.8819%**. Mean cost falls about 0.24%; neither the variable peaks
-nor zero sampled underrun/drop counters close capacity acceptance. See
-[prepared-pitch evidence](callback-performance-log.md#2026-09-27--foreground-live-pitch-preparation)
-for image identities, memory cost and unrun listening/runtime-memory/soak gates.
-
-**2026-09-27 lock-cache trial — rejected, gates still partial:** a two-entry
-exact-value cache passed functional checks but increased short-run mean cost
-about 0.30–0.37%, with peaks **104.8979% / 107.5650%**. The candidate was not
-adopted; production retains the prepared-pitch build. See
-[trial evidence](callback-performance-log.md#2026-09-27--exact-cutoff-and-pitch-lock-cache-trial-rejected)
-for experimental image identities and comparison limits. Full 019a/019b,
-physical listening, runtime memory and active-import validation remain open.
-
-**2026-09-27 concrete live-drain follow-up — still partial:** the named ITCM
-drain/observer lowers short-run mean callback cost about 4.0%. Functional checks
-pass, but peaks **96.2419% / 103.1119%** still include a deadline breach. See
-[placement evidence](callback-performance-log.md#2026-09-27--concrete-live-note-drain-placement)
-for image identities, memory use and limits. Full 019a/019b, physical listening,
-runtime memory and active-import gates remain open.
-
-**2026-09-27 shared-batch trial — rejected:** a shared ITCM batch with named
-function-table callbacks passes functional tests but increases short-run mean
-callback cost about 0.73–0.79%. Peaks **97.6921% / 101.4221%** overlap the
-concrete-drain reference and retain a breach. See the
-[trial record](callback-performance-log.md#2026-09-27--concrete-shared-trigger-batch-trial-rejected).
-The candidate is not adopted; all full HV-019 and physical gates remain open.
-
-**2026-09-27 forced batch-inlining trial — rejected:** both short-run means
-increase about 0.51%, with peaks **102.3179% / 97.8865%**. The verified ITCM
-placement costs another 9,720 bytes and is not adopted. See the
-[trial record](callback-performance-log.md#2026-09-27--forced-trigger-batch-inlining-rejected).
-Full capacity, runtime memory, listening and active-import gates remain open.
-
-**2026-09-27 named render-slice follow-up — still partial:** verified ITCM
-placement lowers matched mean callback cost about 0.21–0.25%, while peaks
-**102.4998% / 98.4840%** retain a deadline breach. Scratch accumulation is
-unchanged; see [trial evidence](callback-performance-log.md#2026-09-27--named-render-slice-placement).
-Full capacity/soak, runtime memory, physical listening and active-import gates
-remain open.
-
-**2026-09-27 direct accumulation — still partial:** 216 focused host tests and
-all three builds pass. Two clean combined screens reduce mean callback cost
-about 0.64%, with peaks **99.0794% / 93.7225%**, zero sampled stream underruns
-and zero console/USB drops or ISR-log attempts. An earlier attempt aborted
-before timing with four console RX bytes dropped; cause remains unisolated.
-See [image identities and all evidence](callback-performance-log.md#2026-09-27--direct-voice-accumulation).
-Scratch removal frees 384 normal AXI bytes; no runtime-memory or capacity gate
-is closed. Host sample comparisons do not replace 019e below.
-
-**2026-09-28 SAI dispatch placement — still partial:** all three ELF checks
-verify the selected vendor chain in ITCM and early dependencies in QSPI. Matched
-detail-ON screens reduce peak-associated median dispatch **22.22 → 8.87 µs**,
-with an unattributed **26.47 µs** outlier. Per-IRQ attribution starts after
-callback entry, so earlier preemption is not identified. Detail-OFF means are
-effectively flat; peaks **101.4569% / 100.7275%** both breach 1 ms. All four
-functional screens pass with zero sampled stream underruns/console drops and
-final zero USB drops/ISR logs. See
-[identities and comparison limits](callback-performance-log.md#2026-09-28--vendor-sai-dispatch-placement).
-Neither complete IRQ service time, 019a/019b capacity, runtime memory nor
-independent event-to-IRQ latency is accepted.
-
-**2026-09-28 exp2f code-only trial — not retained:** all three builds and ELF
-checks pass; two combined functional screens pass with zero sampled stream
-underruns/console drops and final zero USB drops/ISR logs. Means are effectively
-flat (0.045–0.075% lower); peaks **97.9079% / 99.4742%** do not establish
-worst-case improvement or capacity acceptance. See
-[startup audit, identities and evidence](callback-performance-log.md#2026-09-28--exp2f-code-placement).
-The accepted SAI reference is retained; table placement is separate.
-
-**2026-09-28 exponential table placement — still partial:** all three builds
-and ELF checks pass, with identical coefficient bytes. Two combined functional
-screens lower mean callback cost **0.68–0.70%**, with peaks **99.9667% /
-99.8458%** and zero sampled stream underruns/console drops or final USB drops/
-ISR logs. Retain the 328-byte ITCM table placement; code remains QSPI. See
-[identities and evidence](callback-performance-log.md#2026-09-28--shared-exponential-table-placement).
-The almost-full callback budget excludes dispatch/post-conversion; no capacity,
-runtime-memory or physical-listening acceptance follows.
-
-**2026-09-28 direct scheduler output — still partial:** all three builds and
-31 focused host tests pass, including buffer boundaries, truncation, transport
-transitions and clock-only calls. Matched combined screens lower mean callback
-cost **0.40–0.41%** with peaks **98.6425% / 100.2960%**; the latter breaches
-the deadline. Both functional runs have zero sampled stream underruns/console
-drops and final zero USB drops/ISR logs. See
-[identities, lifetime proof and evidence](callback-performance-log.md#2026-09-28--direct-scheduler-event-output).
-Retain the staging removal; capacity, runtime stack and physical gates stay open.
-
-**2026-09-28 prepared-map publication gating — still partial:** all three
-builds and 39 focused tests pass, including same-address Mono refresh, null
-invalidation and reset. Two combined functional runs reduce mean callback cost
-**0.74–0.78%**, but peaks **100.9175% / 100.4365%** both breach 1 ms. Sampled
-stream underruns/console drops and final USB drops/ISR logs are zero. See
-[ownership proof, identities and evidence](callback-performance-log.md#2026-09-28--prepared-map-publication-gating).
-Retain the gating; full capacity/soak, runtime memory and physical gates stay open.
-
-**2026-09-28 region-fade cache trials — not retained:** both candidates pass
-all three builds and 120 focused host tests. Ten new functional screens pass,
-including a matched fade-enabled baseline and two workloads per candidate.
-Borrowed caches regress both workloads; local copies improve fade-enabled means
-**1.03–1.04%** but regress ordinary crossfade means **0.37–0.38%**, with 384 bytes
-of extra DTCM. Restore the accepted renderer. Peaks include **106.9638%** on the
-baseline and **113.2592%** on a candidate, despite zero sampled stream underruns/
-console drops and final USB-drop/ISR-log counters. See
-[identities, rejected patches and evidence](callback-performance-log.md#2026-09-28--per-source-region-fade-preparation).
-Capacity, runtime memory, physical listening/MIDI and active-import gates stay open.
-
-**2026-09-28 global LFO preparation — still partial:** all three builds and
-18 focused tests pass, including tempo corrections and settings/reset transitions.
-Two combined functional screens lower mean callback cost **0.70–0.72%**, with
-peaks **99.6985% / 99.5413%**. Sampled stream underruns/console drops and final
-USB-drop/ISR-log counters are zero. See
-[identities and evidence](callback-performance-log.md#2026-09-28--global-lfo-invariant-preparation).
-Retain the preparation; near-full budget, dispatch/output conversion, full-load
-soak, runtime memory, HV-032 physical controls/listening and active import remain open.
-
-**2026-09-28 arp rounded-boundary fix — still partial:** all three builds
-and four focused arp tests pass, including a reproduced missing onset at frame
-6,000 with 48 kHz / 120.001 BPM. Two combined functional screens pass with mean
-cost **0.19–0.22% higher**, peaks **97.9788% / 98.5904%**, and zero sampled stream
-underruns/console drops or final USB-drop/ISR-log counters. See
-[identities, inlining guard and evidence](callback-performance-log.md#2026-09-28--arp-rounded-block-boundary-admission).
-Retain the correctness fix; this 120 BPM screen does not validate physical
-fractional-tempo onset timing. HV-031, capacity/soak and active import stay open.
-
-**2026-09-28 shared scheduler/arp timebase — still partial:** all three
-builds and 36 focused scheduler/arp tests pass, including exact frames at three
-sample rates and fine/coarse tempo changes. Two 48 kHz combined screens have
-flat mean cost (**+0.006% / -0.012%**) and peaks **96.8665% / 100.2115%**;
-the latter breaches the deadline. Sampled stream underruns/console drops and
-final USB-drop/ISR-log counters are zero. See
-[identities and evidence](callback-performance-log.md#2026-09-28--shared-scheduler-and-arp-rate-preparation).
-Retain the single timebase and remove the duplicate sample-rate assumption;
-no speed, capacity or physical MIDI/onset acceptance is claimed.
-
-**2026-09-28 Pattern idle experiment — rejected, gate still partial:** all
-three builds and 16 focused Pattern/Song tests pass. Two combined functional
-screens pass, but mean cost rises **0.49–0.53%**, with peaks **98.9629% /
-99.6792%**. Sampled stream underruns/console drops and final USB-drop/ISR-log
-counters are zero. See [identities and evidence](callback-performance-log.md#2026-09-28--idle-pattern-exchange-fast-path).
-The original implementation is restored; no capacity, soak or physical
-acceptance is implied. Active USB import remains untested in these screens.
+Closed experiment history moved to [callback-performance-log.md](callback-performance-log.md#hv-019-allocation-and-capacity-experiments-moved-2026-11-27).
 
 **2026-09-28 reusable event/selection arrays — still partial:** all three
 builds and 61 focused scheduler/arp/map/admission tests pass. Two combined
@@ -3358,540 +3027,9 @@ The smaller callback stack is a separate memory region and cannot compensate
 for AXI exhaustion. Full runtime memory/soak, physical acceptance and active
 USB import remain open; include these tighter margins in 019b checks.
 
-**2026-09-28 inline timestamp trials — rejected, gate still partial:** plain
-and compiler-barrier inline reads build in all three configurations and pass
-four combined functional screens. Means regress **0.20–0.22%** / **0.13–0.14%**;
-plain-inline peaks are **100.6290% / 97.6004%**, barrier peaks **98.7029% /
-99.1333%**. Sampled stream underruns/console drops and final USB-drop/ISR-log
-counters are zero. See [compiler-boundary limitations, hashes and evidence](callback-performance-log.md#2026-09-28--inline-dwt-timestamp-experiments).
-The original out-of-line timestamp is restored. The over-budget peak, full
-capacity/soak/runtime memory and active-import gate remain open.
+Closed experiment history moved to [callback-performance-log.md](callback-performance-log.md#hv-019-allocation-and-capacity-experiments-moved-2026-11-27).
 
-**2026-09-28 empty command guard — rejected, gate still partial:** all three
-builds and three queue tests pass. Two combined screens raise mean cost
-**0.13–0.14%**, with peaks **97.6412% / 100.5190%**. A fresh byte-identical
-accepted-reference control returns within **0.052%** of the earlier means,
-with a **98.8360%** peak. All sampled stream underruns/console drops and final
-USB-drop/ISR-log counters are zero. See [durations, image identities and evidence](callback-performance-log.md#2026-09-28--empty-command-queue-initialization).
-Restore the original queue path. No capacity, soak, physical or active-import
-acceptance is claimed; the new deadline breach remains recorded.
-
-**2026-09-28 sine-code placement — rejected, gate still partial:** all three
-builds and 32 LFO tests pass; the linked kernel moves to ITCM with the table
-unchanged in QSPI. Two combined screens show no useful mean gain (**+0.10–0.11%**
-against the paired reference), with peaks **97.6158% / 99.9860%**. Sampled stream
-underruns/console drops and final USB-drop/ISR-log counters are zero. See
-[startup audit, table identity, image hashes and evidence](callback-performance-log.md#2026-09-28--cmsis-sine-code-placement).
-The kernel remains in QSPI. No capacity, soak, listening or active-import
-acceptance is claimed; sine-table placement remains independently unmeasured.
-
-**2026-09-28 sine-table placement — still partial:** all three builds and
-32 LFO tests pass, with byte-identical lookup data in ITCM and the kernel in
-QSPI. Two combined screens reduce mean cost **0.27–0.32%** depending on paired/
-fresh reference, with peaks **94.4079% / 92.8802%**. Sampled stream underruns/
-console drops and final USB-drop/ISR-log counters are zero. See
-[startup proof, memory budgets, hashes and evidence](callback-performance-log.md#2026-09-28--cmsis-sine-table-placement).
-Retain the table, using **56,856 / 56,976 / 56,864 bytes** of ITCM in normal/
-detail-OFF/detail-ON builds. AXI and static DTCM are unchanged. These short
-screens do not pass capacity/soak, physical acceptance or active USB import.
-
-**2026-09-28 mixer-ramp preparation — still partial:** 28 shared mixer tests
-preserve exact gain values and settling across sample rates, changing/zero block
-sizes, target changes and reset. All three Daisy builds fit. Paired combined
-screens reduce mean cost **0.23–0.24%**, with peaks **94.3973% / 97.6965%**.
-Sampled stream underruns/console drops and final USB-drop/ISR-log counters are
-zero. See [identities, memory and evidence](callback-performance-log.md#2026-09-28--exact-mixer-mute-ramp-preparation).
-Retain the cache; mute/Scene listening remains under HV-006 and the existing
-019e comparison, and capacity/soak/active USB import remain open.
-
-**2026-09-28 recorder batching — still partial:** ten recorder tests include
-480 partition cases and concurrent block publication; all three builds fit
-without RAM/ITCM growth. Paired combined screens lower whole-run mean cost
-**0.38–0.40%**, with peaks **95.7635% / 94.5721%**. Each captures 960,000 internal
-mix frames with zero capture errors; sampled stream underruns/console drops and
-final USB-drop/ISR-log counters are zero. See [durations, hashes and evidence](callback-performance-log.md#2026-09-28--contiguous-recorder-copies).
-Retain batching. Recording content/listening remains HV-030; these screens do
-not pass capacity/soak, runtime memory or active USB import.
-
-**2026-09-28 disabled-CV guard — rejected, gate still partial:** all three
-standard builds, a separate enabled-CV compile and thirteen mailbox/envelope
-tests pass. Matched combined means regress **0.63–0.67%**; peaks are
-**100.6462% / 96.9052%**. Sampled stream underruns/console drops and final USB-drop/
-ISR-log counters are zero. See [hashes, workload and evidence](callback-performance-log.md#2026-09-28--disabled-analog-cv-mailbox-work).
-Restore the existing callback path. The deadline breach remains recorded;
-no capacity/soak, physical analog or active-import acceptance is claimed.
-
-**2026-09-28 SVF preparation — both variants rejected, gate still partial:**
-42 filter tests and all three builds pass for each variant. Refresh-on-selection
-lowers means 0.37–0.41% across SVF/ladder, but raises paired run peaks (ladder
-**99.7329% / 99.4015%**) and grows ITCM by about 1.2 KiB. The smaller cached-g
-variant regresses SVF means **0.45–0.46%** and adds 64 DTCM bytes. Six candidate
-screens capture 960,000 frames each with zero capture/stream/console errors;
-final USB-drop/ISR-log counters are zero. See [image identities, window maxima
-and limitations](callback-performance-log.md#2026-09-28--inactive-svf-stage-and-ladder-retune-experiments).
-Original filters remain. No capacity/soak, physical listening or active-import
-acceptance is claimed. The linked ladder already elides the duplicate loop
-calculation; no source rewrite or gain is claimed for that existing behavior.
-
-**2026-09-28 hot-state DTCM trials — not retained, gate still partial:**
-43 focused mixer/master/meter tests and all three builds pass. Combined placement
-uses 624 more DTCM bytes and regresses means **0.25–0.35%**; master-only means are
-flat. Four candidate screens pass their functional checks with zero capture,
-stream, console, USB-drop and ISR-log counters. The fresh reference peak of
-**100.7467%** remains a deadline breach; candidate peaks are **98.7819% / 96.1887%**
-and **92.9206% / 98.3521%** respectively. See [identities, initialization proof,
-budgets and limitations](callback-performance-log.md#2026-09-28--callback-private-mixer-state-in-dtcm).
-Original AXI placements remain. Short timing screens do not establish improved
-tails or pass continuous metering, physical listening, runtime-memory,
-capacity/soak or active USB import acceptance.
-
-**2026-09-28 modulation-table views — both rejected, gate still partial:**
-Each variant passes 109 voice-manager tests and all three builds, preserving
-per-slice sources/destinations and LFO-rate feedback. Generic and concrete
-provider means regress **0.43–0.47%** and **0.83–0.88%** respectively. Observed
-peaks are **88.9158% / 97.7588%** and **90.1988% / 96.9702%**; lower short-run
-maxima do not prove a reliable tail benefit. All four screens pass functional
-checks with zero capture/stream/console errors and final USB-drop/ISR-log
-counters. See [identities, stack costs, workload limits and evidence](callback-performance-log.md#2026-09-28--one-modulation-table-view-per-track-per-callback).
-Existing resolution is restored. The reference **100.7467%** breach and all
-capacity/soak, runtime-memory, physical/listening and active-import gates remain.
-
-**2026-09-28 CPU telemetry consolidation — retained, gate still partial:**
-Four statistics tests and all three builds pass; linked callback code removes
-both duplicate TIM2 reads and static DTCM falls eight bytes. Matched outer-zone
-means are effectively flat (**0.040% / 0.017% lower**), with candidate peaks
-**95.9856% / 98.3817%**. Both exceed the fresh controls; neither tail improvement
-nor a meaningful headroom gain is established. All four control/candidate screens
-pass functional checks with zero capture/stream/console errors and final
-USB-drop/ISR-log counters. See [interval boundary, image identities and evidence](callback-performance-log.md#2026-09-28--cpu-telemetry-from-the-existing-dwt-interval).
-Retain the single-counter accounting with existing 1 Hz smoothing/min/max.
-Earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
-and active-import gates remain open; use outer profiling for cost comparisons.
-
-**2026-09-28 powf logarithm-table trial — rejected, gate still partial:**
-All three builds preserve the original 296-byte coefficients in aligned ITCM
-and pass first-use ordering audits. Matched means regress **0.356% / 0.345%**;
-peaks are **95.3615% / 99.3983%**. Both screens pass functional checks with zero
-capture/stream/console errors and final USB-drop/ISR-log counters. See
-[identities, placement and evidence](callback-performance-log.md#2026-09-28--original-powf-logarithm-table-in-itcm).
-The table returns to QSPI. Earlier deadline breaches and capacity/soak,
-runtime-memory, physical/listening and active-import gates remain open.
-
-**2026-09-28 powf code-only trial — rejected, gate still partial:**
-All three builds and startup audits pass; the 840-byte implementation reaches
-ITCM while its logarithm table stays in QSPI. Matched callback means regress
-**0.252% / 0.283%**, with peaks **92.1146% / 98.5487%** and no repeatable tail
-gain. Both screens pass functional checks with zero capture/stream/console
-errors and final USB-drop/ISR-log counters. See [identities and evidence](callback-performance-log.md#2026-09-28--isolated-powf-code-in-itcm).
-Restore the QSPI implementation. Earlier deadline breaches and capacity/soak,
-runtime-memory, physical/listening and active-import gates remain open.
-
-**2026-09-28 tanf wrapper/kernel — retained, gate still partial:**
-Three builds and linked startup audits pass. Matched means fall
-**0.150% / 0.185%** (0.89 / 1.10 µs); peaks are **91.7173% / 97.3492%**.
-Both screens pass functional checks with zero capture/stream/console errors
-and final USB-drop/ISR-log counters. See [image identities, placement and evidence](callback-performance-log.md#2026-09-28--tanf-wrapper-and-kernel-in-itcm).
-Retain unchanged math in ITCM, with range helpers still in QSPI. The repeat
-remains near the deadline; no dependable tail or full capacity gain is proved.
-Earlier breaches and capacity/soak, runtime-memory, physical/listening and
-active-import gates remain open.
-
-**2026-09-28 foreground RMS roots — rejected, gate still partial:**
-Three builds pass with unchanged static RAM and 112–136 fewer ITCM bytes.
-Matched callback means regress **0.572% / 0.583%**; peaks are
-**96.5767% / 92.8250%**. The original normal path already uses hardware roots,
-with QSPI calls only as error fallbacks. Both screens pass functional checks
-with zero capture/stream/console errors and final USB-drop/ISR-log counters.
-See [image identities, linked-code evidence and measurements](callback-performance-log.md#2026-09-28--output-rms-roots-in-the-foreground).
-Restore callback RMS calculation. Earlier breaches and capacity/soak,
-runtime-memory, physical/listening and active-import gates remain open.
-
-**2026-09-28 concrete voice LFO placement — retained, gate still partial:**
-Fourteen focused tests, three builds and linked startup audits pass. Clean
-paired means fall **0.371% / 0.365%** (2.20 / 2.16 µs), with peaks
-**97.5962% / 96.9981%**. Both clean screens pass with zero capture/stream/
-console errors and final USB-drop/ISR-log counters. The first attempt failed
-before timing with **three console input bytes dropped**; preserve that finding
-and its clean-flash repeats, not just successful captures. See [all attempts,
-identities and evidence](callback-performance-log.md#2026-09-28--concrete-voice-lfo-code-in-itcm).
-Retain placement with unchanged math and state. Console-input attribution,
-earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
-and active-import gates remain open.
-
-**2026-09-28 concrete global LFO placement — retained, gate still partial:**
-[Paired placement screen](callback-performance-log.md#2026-09-28--concrete-global-lfo-tick-in-itcm)
-records unchanged DSP/state with linked Tick in ITCM in all three builds.
-Four focused tests and startup audits pass. Two 90-second combined ladder runs
-reduce mean callback cycles 2.224% / 2.228% (13.12 / 13.14 µs); peaks are
-97.6894% / 94.2317%, with no consistent paired peak improvement. Each completes
-135 MIDI bursts, one Pattern file cycle and 960,000 captured frames without
-capture errors; stream/console/USB/ISR counters are zero. All image identities
-and raw capture paths are in the linked record. Prior deadline breaches and the
-separate console-input setup failure remain recorded. Full capacity/soak,
-runtime-memory, physical/listening and active-import gates remain open.
-
-**2026-09-28 firmware-target LTO — rejected, gate still partial:**
-[Linked audits and paired screens](callback-performance-log.md#2026-09-28--firmware-target-link-time-optimization)
-record three successful builds and intact startup/strong HAL/vector/wrapper
-behavior, but concrete hot code moves back to QSPI. Mean callback cycles
-regress **6.435% / 6.439%**, with peaks **145.7544% / 148.3190%**.
-Clean repeats complete the workload with zero capture/stream/console errors
-and USB-drop/ISR-log counters; the functional pass is not deadline acceptance.
-An initial untimed setup failure with one console-input byte dropped is also
-preserved. Restore non-LTO. Prior breaches, console-input attribution, full
-capacity/soak, runtime-memory, physical/listening and active-import gates stay open.
-
-**2026-09-28 foreground recording normalization — rejected, gate still partial:**
-[Snapshot model, identities and paired evidence](callback-performance-log.md#2026-09-28--recording-normalization-in-foreground-snapshots)
-record eight passing focused tests and three builds. Linked Process loses two
-64-bit divisions, but larger snapshots add 64 bytes to the recording session.
-Paired whole-workload means regress **0.482% / 0.488%**; peaks are
-**94.2169% / 96.7744%**, with opposing paired changes. Both runs complete with
-zero capture/stream/console errors and USB-drop/ISR-log counters. Capture runs
-for its 20-second limit within the 90-second screens; this is not continuous
-recording acceptance. Restore original code/storage. Prior breaches, console
-attribution, capacity/soak, runtime-memory, physical/listening and active-import
-gates remain open.
-
-**2026-09-28 scheduler anchor conversion cache — rejected, gate still partial:**
-[Exact cache model, identities and measurements](callback-performance-log.md#2026-09-28--scheduler-frame-anchor-conversion-cache)
-record 78 passing scheduler/transport tests and three builds. Linked conversion
-sites decrease, but paired whole-callback means are flat (**+0.021% / +0.020%**);
-peaks **97.2577% / 96.4571%** do not establish a consistent improvement.
-Both runs complete with zero capture/stream/console errors and USB-drop/ISR-log
-counters. Restore the original scheduler state. Event/gate-deadline caching is
-a separate experiment requiring complete invalidation. Prior breaches,
-console-input attribution, capacity/soak, runtime-memory, physical/listening
-and active-import gates remain open.
-
-**2026-09-28 tanf range-reduction placement — rejected, gate still partial:**
-[Linked placement, startup audits and paired evidence](callback-performance-log.md#2026-09-28--tanf-range-reduction-code-in-itcm)
-record 51 passing focused tests and three builds. Mean callback cycles rise
-**0.177% / 0.192%** for 608 more ITCM bytes. Peaks are **97.3700% / 87.6548%**,
-but the worst is essentially unchanged from the reference's 97.6894%; two
-short screens do not establish dependable worst-case headroom. Both runs have
-zero capture/stream/console errors and USB-drop/ISR-log counters. Restore only
-the range helper to QSPI; accepted wrapper/kernel placement remains. Large-angle
-paths are unmeasured. Prior breaches, console-input attribution, capacity/soak,
-runtime-memory, physical/listening and active-import gates remain open.
-
-**2026-09-28 cutoff exp2 mapping — rejected, gate still partial:**
-[Numerical sweep, image identities and fresh controls](callback-performance-log.md#2026-09-28--cutoff-lock-exp2-mapping)
-record eight passing tests and three builds. Candidate means are effectively
-flat (**-0.001% / +0.011%**) against fresh controls; peaks **88.4102% / 95.4675%**
-versus **88.0421% / 96.8946%** change in opposite directions. All four screens
-have zero capture/stream/console errors and USB-drop/ISR-log counters. Restore
-the original cutoff mapping; host numerical coverage does not establish physical
-response/listening acceptance. Earlier breaches, console-input attribution,
-capacity/soak, runtime-memory, physical/listening and active-import gates remain open.
-
-**2026-09-28 modulation exponential polynomial — rejected, gate still partial:**
-[Numerical/placement evidence, identities and paired measurements](callback-performance-log.md#2026-09-28--scalar-modulation-exponential-polynomial)
-record 136 passing focused tests and three startup-audited builds. Means rise
-**0.280% / 0.285%**, with mixed peaks **95.5652% / 90.8067%**. Numerical sweeps
-meet the existing 1.2e-7 bound; this does not establish target-wide numerical or
-listening acceptance. Both screens have zero capture/stream/console errors and
-USB-drop/ISR-log counters. Restore libm and retain its accepted ITCM table.
-Earlier breaches, console-input attribution, capacity/soak, runtime-memory,
-physical/listening and active-import gates remain open.
-
-**2026-09-28 bounded sine polynomial — rejected, gate still partial:**
-[Numerical bounds, linked placement, identities and timing](callback-performance-log.md#2026-09-28--bounded-lfo-sine-polynomial)
-record 140 passing focused tests and three startup-audited builds. Means rise
-**0.307% / 0.311%** for 208 more ITCM bytes; peaks **96.9169% / 94.3725%** show
-no consistent improvement. Both screens have zero capture/stream/console errors
-and USB-drop/ISR-log counters. Restore CMSIS and retain its accepted ITCM table.
-The numerical sweep does not replace listening or full-load validation. Earlier
-breaches, console-input attribution, capacity/soak, runtime-memory, physical/
-listening and active-import gates remain open.
-
-**2026-09-28 Mono capacity count — rejected, gate still partial:**
-[Ownership, linked code, identities and matched comparisons](callback-performance-log.md#2026-09-28--mono-held-key-capacity-count)
-record 22 passing focused tests and three builds without static RAM growth.
-Callback means rise 0.163% / 0.169%; the worst peak rises from 96.15% to 97.78%.
-Both screens complete MIDI bursts, file cycling and 20-second internal capture
-with sampled/final counters zero. The candidate is restored. Full 64-key ledger
-behavior is host-tested only; this workload does not fill that ledger. A future
-full-ledger timing comparison needs matched controls. Earlier breaches and all
-full-load, physical/listening and active-import acceptance remain open.
-
-**2026-09-28 LFO sample-rate limits cache — rejected, gate still partial:**
-[Ownership, linked code, identities and pitch-follow comparisons](callback-performance-log.md#2026-09-28--voice-lfo-sample-rate-limits-cache)
-record 121 passing focused tests and three builds. With pitch-follow verified
-ON in every LFO, means rise **0.174% / 0.193%**. Peaks **88.7858% / 95.9194%**
-are both lower, but worst-case headroom is effectively unchanged from 96.1458%.
-All four candidate/reference screens have zero capture/stream/console errors
-and USB-drop/ISR-log counters. Restore the cache implementation; retain the
-optional benchmark flag with default OFF. Earlier breaches, console-input
-attribution, capacity/soak, runtime-memory, physical/listening and active-import
-gates remain open.
-
-**2026-09-28 committed release summary — rejected, gate still partial:**
-[Ownership, boundary tests, identities and timing](callback-performance-log.md#2026-09-28--committed-sequence-release-summary)
-record 65 passing focused tests and three builds without static RAM growth.
-Means rise **1.559% / 1.554%**; peaks rise to **98.2340% / 98.5704%**. Both
-screens complete bursts, file cycling and internal capture with zero sampled/
-final error counters. Restore the row scan. Pending edits must remain inaudible
-until their existing commit boundary in any future summary. Earlier breaches
-and all full-load, physical/listening and active-import acceptance remain open.
-
-**2026-09-28 inline LFO idle paths — rejected, gate still partial:**
-[Scope, linked code, identities and fresh controls](callback-performance-log.md#2026-09-28--inline-voice-lfo-idle-paths)
-record 121 passing focused tests and three builds. Means rise **0.166% / 0.164%**
-against fresh controls; peaks **94.6290% / 97.0325%** have opposing changes.
-All four screens complete bursts, file cycling and internal capture with zero
-sampled/final error counters. The supported workload uses enabled LFOs, not a
-user Off mode. Restore the existing ITCM Advance. Earlier breaches and all
-full-load, physical/listening and active-import acceptance remain open.
-
-**2026-09-28 guarded arp insertion — rejected, gate still partial:**
-[Ordering contract, linked code, identities and timing](callback-performance-log.md#2026-09-28--bounded-arp-insertion-with-original-tie-ordering)
-record 43 passing focused tests and three builds. Means rise **0.442% / 0.429%**;
-peaks **91.7223% / 91.4935%** improve the observed worst but have mixed paired
-changes. Both screens complete bursts, file cycling and internal capture with
-zero sampled/final counters. Restore the existing sort. Full 64+16 event bounds
-are host-tested, not measured with sixteen active arps on device. Any future
-burst comparison must preserve equal-key admission order and use matched
-controls. Earlier breaches and all full-load, physical/listening and active-
-import acceptance remain open.
-
-**2026-09-28 arpeggiator order cache — rejected, gate still partial:**
-[Invalidation, linked state, identities and timing](callback-performance-log.md#2026-09-28--cached-arpeggiator-pitch-ordering)
-record 43 passing focused tests and three builds. Means rise **0.081% / 0.063%**;
-peaks **94.7298% / 87.6485%** are slightly lower, without dependable tail
-qualification. Both screens complete bursts, file cycling and internal capture
-with zero sampled/final counters. Restore the original sort. The workload uses
-one active arp; any full-chord/sixteen-arp comparison needs matched controls.
-Earlier breaches and all full-load, physical/listening and active-import
-acceptance remain open.
-
-**2026-09-28 primary-event deadlines — rejected, gate still partial:**
-[Mapping rules, linked code, identities and timing](callback-performance-log.md#2026-09-28--cached-primary-event-frame-deadlines)
-record 110 passing focused tests and three builds. Means improve **0.185% /
-0.187%**, but both paired peaks worsen to **97.7133% / 91.6675%**. Restore
-original scheduling. Both clean screens finish bursts, file cycling and capture
-with zero sampled/final counters. An earlier untimed setup dropped five console
-input bytes; its failed capture/counters are preserved separately. Any revisit
-must compare bursts and external-MIDI-servo timing as well as internal-clock
-means. Earlier breaches, console-input attribution and all full-load,
-physical/listening and active-import acceptance remain open.
-
-**2026-09-28 voice gate deadlines — rejected, gate still partial:**
-[Ownership, linked state, identities and melodic timing](callback-performance-log.md#2026-09-28--cached-voice-gate-deadlines)
-record 230 passing focused tests and three builds. Fresh controls use two
-four-lane Poly Tracks with 96-tick gates, rather than ungated drum rows.
-Candidate means rise **0.719% / 0.720%**, with worse paired peaks **93.4783% /
-94.5731%**. All four screens complete bursts, file cycling and capture with
-zero sampled/final counters. Restore original gate calculations and DTCM
-usage. Exact release timing is host-tested; external MIDI timing and all
-full-load, physical/listening and active-import acceptance remain open.
-
-**2026-09-28 prepared source fades — rejected, gate still partial:**
-[Rate/lock semantics, ARM layouts, identities and timing](callback-performance-log.md#2026-09-28--foreground-source-fade-frame-preparation)
-record 307 Daisy and six shared tests plus three builds. Fresh controls show
-mean regressions **1.494% / 1.536%**; lower observed peaks **96.8554% / 87.2685%**
-do not qualify reliable tail savings. All four screens finish bursts, file
-cycling and capture with zero sampled/final counters. Restore callback
-conversion and original 312-byte records. The measured workload has active
-crossfades and zero fade-in/out; any revisit after record compaction needs both
-ordinary and fade-enabled comparisons. Earlier breaches and all full-load,
-physical/listening, external-MIDI and active-import acceptance remain open.
-
-**2026-09-28 compact prepared zones — rejected, gate still partial:**
-[Ownership, equivalence, ARM layouts and matched timing](callback-performance-log.md#2026-09-28--compact-prepared-zone-records)
-record 292 focused tests and three builds. Four maps save 799,744 SDRAM bytes,
-but means rise **1.553% / 1.559%**. Observed peaks **92.3073% / 93.1817%**
-do not establish reliable tail savings. Both screens complete bursts, file
-cycling and capture with zero sampled/final counters. Restore original records;
-direct output accumulation remains active. Any record-split revisit must avoid
-the extra full-template/source copy and repeat timing before adding derived DSP
-state. Earlier breaches and all full-load, physical/listening, external-MIDI
-and active-import acceptance remain open.
-
-**2026-09-28 typed compact composition — rejected, gate still partial:**
-[Typed ownership, linked copies, identities and fresh controls](callback-performance-log.md#2026-09-28--typed-compact-trigger-composition)
-record all 976 Daisy tests passing and three builds. Four maps save 814,080
-SDRAM bytes, but means rise **0.974% / 0.961%** and paired peaks are mixed
-(**86.6388% / 90.7575%** versus **97.9406% / 85.5121%**). All four screens
-finish bursts, file cycling and capture with zero sampled/final counters.
-Restore original records; direct accumulation remains active. The one-layer
-workload does not qualify full-zone pressure, and zero stream underruns/internal
-recording do not establish output continuity. Earlier breaches, independent
-output capture/listening, external-MIDI, full-load/soak and active-import gates
-remain open.
-
-**2026-09-29 sample-memory diagnostic — gate still partial:**
-The [byte-controlled source comparison](callback-performance-log.md#2026-09-29--byte-controlled-resident-sample-memory-comparison)
-passes four interleaved 90-second screens and 998 Daisy tests. SRAM reduces
-mean about 0.54%, but peaks remain 86.90% / 86.58%. The diagnostic reserves and
-copies one 512-frame fixture per boot; it is not retained as a production cache.
-No new SSL acquisition was made. Output continuity, the provisional D2 fault,
-longer/full load, physical listening and complete HV-019 acceptance stay open.
-
-**2026-09-29 batch grouping/frame arithmetic — gate still partial:**
-The [integrated independent trials](callback-performance-log.md#2026-09-29--owned-batch-group-cache-and-integrated-exact-frame-arithmetic)
-pass four 90-second screens. Group-cache peaks are 83.89% / 84.89%; exact-frame
-peaks are 75.05% / 88.86%. No candidate reaches repeatable sub-80% peaks, and
-neither is adopted. Combined/longer timing, output capture, the provisional
-SRAM fault, listening and full capacity acceptance remain open.
-
-**2026-09-29 source reset/cache retention — rejected, gate still partial:**
-The [independent reset/memo trials](callback-performance-log.md#2026-09-29--source-reset-and-retained-exponent-cache-trials)
-pass four 90-second screens and 998 Daisy tests per candidate. Peaks remain
-86.9–88.7%, with negligible mean change. Original behavior is restored; there
-is no new independent output acquisition. Longer/full load, output continuity,
-physical listening and the provisional SRAM fault remain unresolved.
-
-**2026-09-29 render-offset trial — rejected, gate still partial:**
-The [loop-start comparison](callback-performance-log.md#2026-09-29--starting-the-render-loop-at-the-active-offset-rejected)
-passes 997 Daisy tests and two workload screens, but mean rises about 5.04%
-and peaks are 92.00% / 79.70%. Original code is restored. No output acquisition
-was made; the 80% target and complete output/listening/capacity gates stay open.
-
-**2026-09-29 combined burst trial — gate still partial:**
-The [group-cache/exact-frame combination](callback-performance-log.md#2026-09-29--combined-group-cache-and-exact-frame-arithmetic-not-retained)
-passes 998 Daisy / 514 shared tests and two workload screens. Peaks remain
-86.65% / 83.10%, with no mean gain. It is not retained; longer/full load,
-independent output, physical listening and the provisional SRAM fault stay open.
-
-**2026-09-29 runtime-helper placement — promising short pair, gate partial:**
-The [matched runtime-helper comparison](callback-performance-log.md#2026-09-29--address-controlled-runtime-helper-sram-placement)
-reduces mean about 0.33% and repeats at 75.30% / 75.66% peaks. The padded
-diagnostic is not adopted: integrated and longer-load timing, independent
-output, the provisional SRAM fault and full capacity/listening gates remain
-open. The initially unsafe shared constructor dependency was excluded before
-any flash; retain the startup and narrow unwind-descriptor constraints.
-
-**2026-09-29 two-body ITCM trial — not retained, gate partial:**
-The [matched live-batch placement](callback-performance-log.md#2026-09-29--matched-two-body-live-batch-itcm-placement-not-retained)
-passes four workload screens and all build/address checks. Mean changes only
-about -0.03%, and candidate peaks remain 82.81% / 94.18%. The layout is not
-retained. Independent output, longer/full load, listening and full HV-019
-acceptance remain open.
-
-**2026-09-29 integrated runtime helpers — partial gain, gate open:**
-The [unpadded retest](callback-performance-log.md#2026-09-29--integrated-runtime-helper-placement-partial-gain)
-passes two screens at 74.96% / 85.68% peaks, with about 0.61% lower mean than
-the earlier D2 pair. This does not qualify the 80% target. No SSL acquisition
-was made; the debugger fault, independent output, longer/full load and human
-listening remain open. Placement is still provisional.
-
-**2026-09-29 specialized render loops — longer qualification fails target:**
-The [Mono/stereo specialization](callback-performance-log.md#2026-09-29--specialized-monostereo-sample-loops)
-passes 998 Daisy tests and two short screens at 74.66% / 74.75%, but a fresh
-600-second run reaches 86.37%. Seven of 600,000 inner callbacks are >=80%,
-none overruns; all 120 windows are present and workload assertions pass.
-The additional 4.2 KiB of ITCM is not adopted on this evidence. No independent
-output capture was made; the debugger fault, output, full capacity and human
-listening gates remain open. Continue with longer burst attribution.
-
-**2026-09-29 longer burst attribution — diagnostic evidence, gate open:**
-The [600-second focused capture](callback-performance-log.md#2026-09-29--longer-focused-burst-attribution)
-passes 895 bursts, nine Pattern cycles and all 120 timing windows. Eleven
-selected >=80% callbacks contain 19/35 admissions and 12/16 starts, with no
-recorded IRQ overlap; the worst inner callback is 458,008 cycles. Detail timing
-does not qualify normal-image capacity. Output, debugger fault, full-load and
-human listening checks remain open.
-
-**2026-09-29 debugger controls — original fault remains unresolved:**
-The [matched attach/halt/read/resume checks](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
-complete five times on the unchanged image and five times on the provisional
-SRAM image. Both respond after each resume; all five SRAM code dumps match the
-ELF. A control-side probe connection failure succeeds on retry. The original
-UNALIGNED fault neither recurs nor gains a demonstrated cause; recovery and
-full hardware acceptance remain open.
-
-**2026-09-29 held-key bitmap — rejected, gate open:**
-The [free-slot bitmap](callback-performance-log.md#2026-09-29--held-key-free-slot-bitmap-rejected)
-passes 999 tests and both 90-second screens, but mean rises about 1.07% and
-peaks remain 88.51% / 87.54%. Original scans are restored. No independent output
-capture was made; peak margin, recovery, full load and human listening stay open.
-
-**2026-09-29 held-policy reuse — rejected, gate open:**
-The [immutable policy cache](callback-performance-log.md#2026-09-29--immutable-held-policy-reuse-rejected)
-passes 998 tests and both 90-second screens, but mean is unchanged and peaks
-remain 89.71% / 90.05%. Original lookup is restored. No output acquisition
-was made; peak margin, recovery, full load and human listening remain open.
-
-**2026-09-29 combined burst candidate — target unmet:**
-The [group/render/runtime combination](callback-performance-log.md#2026-09-29--combined-group-cache-specialized-render-and-runtime-placement)
-passes 999 tests and both short screens. Mean improves about 1.27% versus the
-provisional D2 pair, but peaks are 74.24% / 81.93%; no longer qualification or
-SSL acquisition follows this pair. Recovery, output and full acceptance remain open.
-
-**2026-09-29 cached validation — not retained:**
-The [private proof reuse](callback-performance-log.md#2026-09-29--reusing-private-batch-validation-not-retained)
-passes 999 tests and both short screens, but mean rises about 0.44% against the
-group-cache comparison and peaks remain 86.60% / 85.55%. No output acquisition
-was made. Independent output, recovery and full capacity remain open.
-
-**2026-09-29 validation-cache combination — not retained:**
-The [combined proof-cache trial](callback-performance-log.md#2026-09-29--validation-cache-combination-not-retained)
-passes 1,000 tests and both short screens but peaks at 73.86% / 83.87%. Mean
-changes only -0.09% against the preceding combination. No independent output
-capture was made; longer capacity, output, recovery and listening remain open.
-
-**2026-09-29 matched prefetch — qualification failed:**
-The [PLD/NOP comparison](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed)
-keeps all addresses fixed and passes 997 tests. Short PLD peaks are 76.76% /
-76.72%, but fresh longer qualification reaches 91.01% and is deliberately
-interrupted after the target failure. Saved evidence has 43 complete windows /
-215,000 inner calls, two >=80% and one >=90% callback, no >100% callbacks and
-zero sampled SD underruns/drops. This is not a completed ten-minute soak.
-Hints are not retained; independent output, recovery and full acceptance remain open.
-
-**2026-09-29 deferred DSP — isolated candidate not retained:**
-The [owned pending-DSP experiment and address-matched control](callback-performance-log.md#2026-09-29--deferred-voice-dsp-with-an-address-matched-eager-control)
-pass 999 host tests, three device builds and all four short workload screens.
-Deferred peaks are 81.25% / 86.30%, eager 88.46% / 87.87%; mean is unchanged
-and >=80% counts are four versus three. Extra state consumes 2,760 DTCM bytes.
-This does not establish repeatable headroom; no matching SSL capture or longer
-qualification is claimed. Exact image identities, erase-error/retry evidence and
-all workload/window counts are in the linked record. Combined/accepted-placement
-trials, recovery, output/listening and full capacity acceptance remain open.
-
-**2026-09-29 deferred combination — not retained:**
-The [combined pending-DSP trial](callback-performance-log.md#2026-09-29--deferred-dsp-combined-with-grouping-render-and-runtime-changes)
-passes 1,001 tests and both complete short workloads, but outer peaks are 81.62%
-/ 80.93%. Mean rises about 0.18% versus the combination without pending DSP.
-No longer qualification or matching output capture is claimed; recovery,
-accepted-placement testing, output/listening and full capacity remain open.
-
-**2026-09-29 accepted-placement deferred DSP — rejected:**
-The [accepted-placement pair](callback-performance-log.md#2026-09-29--deferred-dsp-on-accepted-placement-not-retained)
-passes both complete workloads but peaks at 83.06% / 99.66%, with mean about
-0.38% higher than the accepted reference. Eleven inner calls reach >=80%, three
-reach >=90%, none exceed budget; SD underruns/drops and missing windows remain
-zero. The candidate is not retained. Accepted source is restored and its three
-binaries reproduce prior reference hashes; final detailed attribution/device
-restoration are separate. Output/listening, recovery and full capacity stay open.
-
-**2026-09-29 final attribution and accepted-image restoration:**
-The [final diagnostic and iteration decision](callback-performance-log.md#2026-09-29--final-deferred-dsp-attribution-and-iteration-decision)
-confirm eight skipped DSP setups in the worst selected callback, with admission,
-queue and rendering costs still dominant. The detailed image reaches 102.76%
-and one over-budget callback; no independent output capture was made on it.
-The concrete experiment round is exhausted without repeated <80% acceptance.
-All 997 accepted-source tests and three builds pass; restore normal image
-`0750670d5d0a2110b560fdb43962bae2573ec5a604595ec5e4522ab1f953d33d`.
-Both boards pass readiness and task loggers stop afterward. This restoration is
-not a new capacity run. The accepted reference's recorded peaks remain 98.68%
-/ 98.76%. Keep full capacity/soak, earlier partial-block attribution, listening
-and the original SRAM/debugger fault open; do not adopt archived experiments.
-
-**2026-09-29 user acceptance — combined candidate retained:**
-The user accepts **81.62% / 80.93%** as sufficient and requests the exact combined
-candidate be committed. This supersedes the rejection/restoration decisions
-above for that bundle. [Retained components, identities and evidence](callback-optimization-notes.md)
-remain explicit; the original two short screens are not relabeled as longer
-qualification. Profile SHA256:
-`435ea62f2b9fab241db645207ea0919dcda4c3f9e4dcfcaf9ac24c4fbb684147`;
-normal SHA256:
-`ee5c8febfd6805323dbe55539434243d671a2de7eccf2a57710f78e8f08a9703`.
-Keep the unreproduced SRAM/debugger fault, longer/mixed capacity and soak,
-exact-image output checks, earlier partial-block findings and listening open.
-The clean SSL capture on the prefetch image does not qualify this bundle.
-Continuation is authorized; none of these validation checks is marked passed.
+Closed experiment history moved to [callback-performance-log.md](callback-performance-log.md#hv-019-allocation-and-capacity-experiments-moved-2026-11-27).
 
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
@@ -3919,19 +3057,7 @@ and full acceptance remain deferred):
    overrun does not waive the existing timing gate. A negative short capture
    only bounds the tested workload and duration.
 
-**2026-09-29 independent SSL acquisition — partial pass:**
-The [idle and loaded output checks](callback-performance-log.md#2026-09-29--independent-ssl-output-check-after-prefetch-trial)
-record zero detected suspect events over 20 seconds idle and 330 seconds bracketing
-186.054 seconds of the complete workload. Direct ALSA capture returns exact frame
-counts, no errors/overruns or clipping; all 275 bursts, three Pattern cycles and
-960,000 recording frames pass. Daisy diagnostic image SHA256 is
-`ce70f416be0d37192ba2920109e1b3051cff1d71bb5fbfffd1f76561f59b6c02`;
-ESP reports 0.5.0 / Sep 22 2026 23:07:33 / ELF prefix `64237e057`.
-The final-left-channel probe bypasses the musical mix. Threshold/sensitivity,
-excluded edges and the earlier synthetic eight-frame miss limit this result;
-earlier physical partial-block findings are not explained or closed. Peak timing
-is 88.67%, so capacity, longer qualification, listening and full acceptance remain
-open. Exact setup, identities and evidence are in the linked performance record.
+Closed experiment history moved to [callback-performance-log.md](callback-performance-log.md#hv-019-allocation-and-capacity-experiments-moved-2026-11-27).
 
 **Remaining gate:** the user confirmed Daisy-to-SSL cabling on 2026-09-28.
 Automated physical capture is available; preserve its image, equipment and
@@ -3943,12 +3069,12 @@ remain open in HV-019.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 **Setup:** Matched persistent QSPI `-O2` profiling images, both boards, mono and
-stereo resident WAVs, an Instrument with overlapping layers, audio capture and
+stereo resident WAVs, a Voice with overlapping layers, audio capture and
 the existing DWT logger. Preserve source fixtures and record exact image hashes.
 
 - [ ] **019a — Before-integration baseline:** Use the replacement card with
   restored WAV fixtures. Run the existing full channel-budget stereo/Mono scenarios
-  with both oscillators, modulation, locks, sequencing, streaming and file
+  with modulation, locks, sequencing, streaming and file
   operations for at least ten minutes each. Separately exercise repeated-note
   and layered trigger bursts at capacity. Record complete profiling windows,
   event/render zones, UART pressure and stream underruns per scenario.
@@ -3963,12 +3089,12 @@ the existing DWT logger. Preserve source fixtures and record exact image hashes.
   note-offs or ownership leaks. Capture audible steal/retrigger transitions,
   worst callback cost and stack/memory headroom; preserve the global budget.
 - [ ] **019c — Saved policy and controls:** After persistence/Apply/Revert/UI
-  integration, save/load/new/reboot Instrument and Project policies, including
+  integration, save/load/new/reboot Voice and Project policies, including
   old files with explicit legacy values and Track inheritance. Change caps
   during held/releasing notes and test Mono fallback/repeated-key identity.
   **Pass:** Saved defaults and overrides follow the documented legacy policy,
   edits apply at a callback boundary, and lowered caps act at the next admission.
-  Pad overrides are tested only if separately adopted.
+  Pad overrides (Pad limit, Steal group, Protect) are adopted and are tested here.
 
 - [ ] **019d — Peak cause and entry latency:** With the same 019a setup, use a
   separate detail image to capture `callback_peak`, `peak_stage`, `peak_dispatch`
@@ -4236,7 +3362,7 @@ open; the full 019b/019c gates are not satisfied by the soak.
 [Track/Instrument model](features/track-and-patch-model.md),
 [sequencer](features/sequencer.md).
 **Setup:** Both boards, two short distinguishable WAVs on a backed-up card,
-unique Instrument/Pattern names, serial and audio capture. The automated case
+unique Voice/Pattern names, serial and audio capture. The automated case
 replaces the live session and preserves saved source files.
 
 **2026-09-20 regression:** The complete 16-pad WXI/Pattern round trip passes
@@ -4276,18 +3402,19 @@ Sequencer reports ready/stopped (`logs/batch-final-smoke.log` / `-result.json`).
 
 - [ ] **020a — Complete kit:** Run `tests/hil/test_kit_sequence.py`. Assign all
   16 pads, alternating two resident samples and setting choke on even pads.
-  Save a WXI copy, load it onto another Track and inspect every pad assignment
+  Save a .wxv copy, load it onto another Track and inspect every pad assignment
   and choke value while a separate Track retains its held note.
   **Pass:** Every mapping survives the copy; the other Track remains bound
   and sounding. Duplicate-save and cancel behavior is additionally covered by
   `tests/hil/test_kit_editor.py`.
+  Kit step entry on the grid is HV-049.
 - [ ] **020b — Pad-addressed pattern:** Program 16 steps on the recalled Kit's
   Track, addressing pads 1 through 16. Save/New/Load the Pattern and inspect
   all enabled bits and note values. Start/Stop and listen through a full loop.
   **Pass:** The expected alternating sounds play in order, choke affects only
   the intended Kit, Pattern recall preserves Track bindings, and no underruns
   or stuck notes occur. Automated voice-count readback is not a listening test.
-- [ ] **020d — Populated saved directory:** With more than 50 WXI entries,
+- [ ] **020d — Populated saved directory:** With more than 50 .wxv entries,
   save a uniquely named Kit after the first 50 directory positions, browse to
   it, select it and recall all pad assignments. Re-enter the browser and repeat.
   **Pass:** The later Kit remains reachable; loading preserves other Tracks.
@@ -4577,6 +3704,8 @@ source file and record the tested binary hashes.
 **Pass:** no skip to the full-file tail, no stale or duplicated slot publication,
 correct region/loop continuation, and no unbounded retry. A compile or an ordinary
 error-free playback run does not satisfy fault-injection or latency acceptance.
+Not runnable until a fault-injection build that forces an SD read failure exists.
+
 **Current result:** code retries the captured `read_at` position instead of
 subtracting region-relative bytes remaining from full-file data size. The
 injected-failure bench procedure is unrun; a deterministic injection build is
@@ -4588,7 +3717,7 @@ still required. The broader CRC-recovery deadline decision remains open.
 [melodic sequencing](features/melodic-sequencing.md),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 **Setup:** Both matching images, the current SD fixtures, one looped keyboard
-Instrument and a short drum sample, MIDI keyboard, audio capture and DWT logger.
+Voice and a short drum sample, MIDI keyboard, audio capture and DWT logger.
 Use unique Pattern/Project save-copy names; preserve source assets.
 
 - [ ] **024a — Lane/editor/persistence:** Open Sequencer → Notes; edit all four
@@ -4711,7 +3840,7 @@ names; recovery tests require a disposable copy, never the only source asset.
   and query status. Confirm unchanged source WAV hash and byte-identical copied
   WAV, independent sidecar, unchanged Track bindings and no automatic reload.
   Reusing the name fails without changing either file.
-- [ ] **025c — Ownership:** compare fresh Instrument dependency import and
+- [ ] **025c — Ownership:** compare fresh Voice dependency import and
   standalone audition with saved defaults. Save a Project, alter the standalone
   sidecar, recall the Project and verify its captured edits still win.
 - [ ] **025d — Failure/recovery:** use a disposable card/copy to interrupt each
@@ -4806,13 +3935,13 @@ a bus fault. Physical power-loss/listening and whole-phase acceptance remain ope
 
 ## HV-026 — Stereo snap, seams and crossfade
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 **Status:** Partial; software checks pass, physical acceptance remains open. **Source:**
 [Phase 1.5](roadmap.md#phase-15--sample-editing),
 [stereo edit semantics](features/offline-sample-editing.md#stereo-markers-seam-checks-and-playback-crossfade).
 
-**Setup:** matching protocol-7 images, stereo monitoring/capture, normal SD
+**Setup:** matching current images, stereo monitoring/capture, normal SD
 card, a stereo PCM16 source with independent L/R phase and an anti-phase/DC
 fixture; mono, 44.1/48 kHz and PCM24 fixtures for streaming. Use unique Save As
 copies. Keep profiling disabled in the final functional images.
@@ -4829,13 +3958,13 @@ copies. Keep profiling disabled in the final functional images.
   streamed auditions and resident notes at unity and fractional pitches. Verify
   linked L/R weights, no out-of-region reads, the documented shorter period,
   matching transition shape and no unexplained click/dropout. Check opposite
-  phase and correlated material; check secondary oscillators and Mono mode.
+  phase and correlated material; check Mono mode.
 - [ ] **026c — Persistence:** Save and Save As, unload and reload; repeat after
   software restart and power cycle. Nonresident streaming and Project recall
   must retain crossfade, with Project snapshots overriding external sidecars.
   Older sidecar 1.0/Project 1.3 files must load with overlap off.
 - [ ] **026d — Callback budget:** Capture before/after DWT with full channel
-  reservations, two oscillators, filters, modulation, locks, note bursts,
+  reservations, filters, modulation, locks, note bursts,
   sequencing and SD audition. Include short loops with the maximum legal
   overlap, mono and stereo. Each accepted workload needs at least ten minutes,
   zero stream underruns and peak callback below 70%; 70–80% requires profiling
@@ -4955,7 +4084,7 @@ was interrupted, corrected to use an empty Track, and excluded from timings.
 
 ## HV-027 — Sample playback channel selection
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 - [ ] **Gain parity regression (2026-09-22):** Use a quiet reference tone,
   compare streamed audition with unity-velocity resident playback at -24,
@@ -4966,7 +4095,7 @@ was interrupted, corrected to use an empty Track, and excluded from timings.
 
 **Introduced:** 2026-09-21. **Gate:** [Phase 1.5](roadmap.md#phase-15--sample-editing).
 **Design:** [playback channels](features/offline-sample-editing.md#playback-channels).
-**Setup:** matching protocol-8 images; asymmetric stereo PCM16 sample and a mono
+**Setup:** matching current images; asymmetric stereo PCM16 sample and a mono
 sample; both serial loggers, panel/audio capture and Daisy DWT profiling.
 
 - [ ] **027a — Channel/control mapping:** Load stereo, open Edit and select
@@ -4976,7 +4105,7 @@ sample; both serial loggers, panel/audio capture and Daisy DWT profiling.
   mono source audition on both outputs. **Pass:** channel identity agrees with
   source PCM, labels and output; no stale waveform or stuck audition.
 - [ ] **027b — Resident ownership:** Trigger held stereo notes, change sample
-  mode, then retrigger. Check both oscillators, oscillator Mono, sequencer/live
+  mode, then retrigger. Check sequencer/live
   admission and fractional-pitch crossfaded loops. **Pass:** old notes keep
   their selection; new notes use the confirmed mode; channel reservations
   match mono/stereo results without expanding the configured budget.
@@ -4985,7 +4114,7 @@ sample; both serial loggers, panel/audio capture and Daisy DWT profiling.
   **Pass:** saved modes and Project authority survive; original PCM remains
   intact. **Blocker:** current four-bit Save As failure recorded in HV-001.
 - [ ] **027d — Timing/soak:** Compare before/after DWT at full channel capacity
-  with both oscillators, filters, locks, modulation, streaming and file jobs.
+  with filters, locks, modulation, streaming and file jobs.
   Exercise local tile adjustments and idle redraws with UI profiling. Apply
   HV-019/HV-026 thresholds; short diagnostic screens do not close the soak gate.
 
@@ -5046,14 +4175,14 @@ controller with mod wheel and channel pressure, stereo monitoring/capture.
 Physical DIN wiring is still a prerequisite. Use a profiling image only for
 DWT capture; restore profiling-disabled images afterwards.
 
-- [ ] In Instrument Mod, choose Mod Wheel → Pan and Pressure → Cutoff. Change
+- [ ] In Voice Mod, choose Mod Wheel → Pan and Pressure → Cutoff. Change
   each source on a held note and listen for the assigned change; zero returns
-  to the unmodulated base. Verify Apply/Revert and a uniquely named WXI recall.
+  to the unmodulated base. Verify Apply/Revert and a uniquely named .wxv recall.
 - [ ] Set separate Tracks to MIDI 1, MIDI 2, Omni and Off. Each physical port
   reaches only matching/Omni Tracks; Off ignores expression. Held/releasing
   and newly triggered notes use the same Track values. DIN/USB share channels.
 - [ ] Send CC121; both supported sources return to zero on matching Tracks.
-  Change routing or replace a Track's Instrument; its old expression clears.
+  Change routing or replace a Track's Preset; its old expression clears.
   Reboot starts at zero. A removed port does not invent a reset message.
 - [ ] Measure MIDI-to-audio latency and DWT under the full voice/modulation,
   sequencer, streaming and file-operation workload, then complete the one-hour
@@ -5079,7 +4208,7 @@ they do not establish physical MIDI timing or listening acceptance.
 
 ## HV-029 — Expanded modulation and live locks
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 **Introduced:** working changes after `90b7329`, 2026-09-21.
 **Gate:** [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
@@ -5087,12 +4216,10 @@ they do not establish physical MIDI timing or listening acceptance.
 **Setup:** matching images, two distinguishable resident oscillator samples,
 MIDI wheel/channel pressure, panel controls, audio capture/listening and DWT logs.
 
-- [ ] Route wheel to Osc mix; sweep both extremes including a base mix of zero.
-  Confirm independent levels, zone gain and an OSC2-only primary source remain
-  correct. Clear routes and Apply/Revert without a retrigger or stuck mix.
+- [ ] Retired 2026-10-08: tested the second oscillator, which was removed.
 - [ ] Route envelopes/LFOs to each LFO rate. Check Hz and Sync, ±4-octave depth,
-  0.01–100 Hz limits, phase continuity and stable self/cross modulation. Save an
-  Instrument and power-cycle/reload; settings and audible movement must return.
+  0.01–100 Hz limits, phase continuity and stable self/cross modulation. Save a
+  Voice and power-cycle/reload; settings and audible movement must return.
 - [ ] Step Notes → Live rec → Play, then move Play-page cutoff/resonance/ADSR.
   Inspect Locks for the armed Track: repeated parameters replace their slot;
   the fifth distinct parameter evicts the first slot. Other Tracks, stopped
@@ -5135,7 +4262,7 @@ controls, listening and save/reboot acceptance remain open.
 
 ## HV-030 — Codec and internal-mix recording
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 - [ ] **030a — Direct assignment:** after a successful codec/internal Save,
   use Shift → To Voice (the TO VOICE card names the cursor Voice; tap it to
@@ -5144,7 +4271,7 @@ controls, listening and save/reboot acceptance remain open.
   and sound settings survive, and other Tracks keep playing. Cancel/back must
   leave maps untouched; unsaved takes disable the shortcut. Disconnect during
   Done must not navigate or replay the action after reconnect. Save/reload the
-  resulting Instrument and listen. Host acknowledgment tests and frontend
+  resulting Voice and listen. Host acknowledgment tests and frontend
   build cover the implementation; this physical check remains open because
   the card write CRC currently prevents reliable save/reload acceptance.
 
@@ -5164,12 +4291,12 @@ resident sequenced material for internal resampling. Record tested image hashes.
   prefix after injected overflow. Check selected-source RMS/peak/clip feedback
   and monitoring without internal feedback. Host partition/publication tests and
   short internal-mix HIL pass; physical signal/content/listening remain unrun.
-- [ ] Stop, audition within 100 ms, save under a unique name, Done, assign to an
-  Instrument/Track, sequence, reboot and reload. Verify stereo content and markers.
+- [ ] Stop, audition within 100 ms, save under a unique name, Done, assign to a
+  Voice/Track, sequence, reboot and reload. Verify stereo content and markers.
 - [ ] Inject full/failed media, allocation refusal, ring overflow, stale take IDs,
   reconnect and delayed callback acknowledgements. Preserve the contiguous RAM
   take on failure; no replayed mutation or freed sounding buffer.
-- [ ] Measure capture/save with eight Mono and four stereo voices, both oscillators,
+- [ ] Measure capture/save with eight Mono and four stereo voices,
   modulation/locks and streaming. Complete capacity and zero-underrun soak gates.
 
 2026-09-21 partial: host capture, writer, ownership, protocol and UI checks pass.
@@ -5195,8 +4322,8 @@ saving and soak remain open. Final image evidence follows below.
 **Design:** [Arpeggiator](features/arpeggiator.md).
 **Status:** partial; host and selected board checks do not close physical acceptance.
 
-Setup: matched images, a gated keyboard Instrument, DIN/USB MIDI chord input and a
-DAW clock source; enable Play → Arp. Record both image hashes (protocol 12).
+Setup: matched images, a gated keyboard Preset, DIN/USB MIDI chord input and a
+DAW clock source; enable Play → Arp. Record both current image hashes.
 
 - [ ] After the 2026-09-22 publication fix, enable Arp from its default-off
   state, change every setting and disable it again while holding a chord.
@@ -5204,7 +4331,7 @@ DAW clock source; enable Play → Arp. Record both image hashes (protocol 12).
   rapid edits; capture before/after callback DWT peaks on the matched workload.
 
 - [ ] **Rounded block-boundary onsets:** with the 2026-09-28 fix, use a short
-  transient Instrument and record audio onset timestamps for free-run and running
+  transient Preset and record audio onset timestamps for free-run and running
   arps. Exercise fractional tempos near 120 BPM and small external MIDI-clock
   corrections, including stopped/running transitions. Compare onset count and
   spacing against the generated grid. **Pass:** no skipped/doubled note where an
@@ -5217,8 +4344,8 @@ DAW clock source; enable Play → Arp. Record both image hashes (protocol 12).
   repeated pitches and stale releases must preserve the current chord/group.
 - [ ] **Track performance ownership (031-owner):** edit all eight fields from
   Play → Arp and toggle from Pads/Keys with Shift. Change Track and verify
-  independent settings. Instrument Apply/Revert, sample assignment, WXI/Bank
-  recall and Program Change must preserve performance; loading legacy WXI must
+  independent settings. Voice Apply/Revert, sample assignment, .wxv/Bank
+  recall and Program Change must preserve performance; loading legacy .wxv must
   not enable it. Save/New/Load a Project: New disables all Tracks, Load restores
   every field. Old Projects without performance default Off. During Project
   jobs GET stays available, SET returns busy and cannot change the saved/live
@@ -5292,7 +4419,7 @@ pass does not close recovery or other physical acceptance.
 [UI architecture](ui-architecture.md).
 **Status:** partial; selected console-driven checks do not close physical acceptance.
 
-Setup: matched images, a modulated Instrument, wired encoders, MIDI input and a
+Setup: matched images, a modulated Voice, wired encoders, MIDI input and a
 one-step Pattern. Preserve image hashes and console/render logs.
 
 2026-09-28 invariant-preparation update: host tests preserve all waveform/division,
@@ -5303,7 +4430,7 @@ including small MIDI-clock servo corrections while synced; pass requires unchang
 phase/restart behavior and no audible stale rate. These checks remain open.
 
 - [ ] Exercise global waveform/Hz/sync/restart/reset; navigate away and back,
-  Apply/Revert/Save an Instrument, and confirm the session settings stay separate.
+  Apply/Revert/Save a Voice, and confirm the session settings stay separate.
   Listen to free/transport/note restart and MIDI-tempo following.
 - [ ] Short-tap and hold steps; turn each encoder while held. No hold toggles a
   note. Release/lost touch, Track change, navigation, reconnect and Pattern
@@ -5351,21 +4478,21 @@ as open follow-up. All 68 native gallery views were refreshed and their
 (`logs/task3-final-global-hil.log`, one test); screenshots verify the corrected
 Global LFO unit labels and state-specific recording help.
 
-## HV-033 — Instrument tags and filtering
+## HV-033 — Voice tags and filtering
 
 **Status:** Pending; host tests and both firmware builds only (2026-09-21).
-**Behavior:** [Instrument tags](features/track-and-patch-model.md#34-tags).
-**Setup:** matched protocol-9 images, several WXI sounds with overlapping tags,
-SFZ imports, folders and more than one page of Instrument entries. Record image
-identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
+**Behavior:** [Voice tags](features/track-and-patch-model.md#34-tags).
+**Setup:** matched current images, several .wxv sounds with overlapping tags,
+SFZ imports, folders and more than one page of Voice entries. Record image
+identities.
 
-- [ ] **033-discover — Visible Instrument browsing** (superseded by Stage 7b: the
+- [ ] **033-discover — Visible Voice browsing** (superseded by Stage 7b: the
   Browse button is gone; Voice import is Browse, Voices, Import, From file, see
   050j): use current paired images
-  containing the Browse-button change. Open Instrument from the main-menu card
-  labelled Browse / Edit sound and from the panel Instrument jump. On Osc, Env,
+  containing the Browse-button change. Open Voice from the main-menu card
+  labelled Browse / Edit sound and from the panel Voice jump. On Osc, Env,
   Amp, Filter, Mod, LFO and Tags, tap the visible Browse button; require the
-  Instrument Browser, unchanged selected Track and no load on entry. Back must
+  Voice browser, unchanged selected Track and no load on entry. Back must
   return to the editor with correct tab/content geometry and no clipped controls.
   Repeat after a sound edit and during a pending update: navigation waits for
   the existing leave guard, and Load still asks before occupied-Track replacement.
@@ -5391,15 +4518,15 @@ close 033-discover or any phase gate.
 
 - [ ] Stage multiple categories, Revert, then Apply while notes sound. Confirm
   tags change only on Apply and sounding voices continue without interruption.
-- [ ] Save a new Instrument copy, reload it and reboot; categories must persist.
-- [ ] Cycle every browser filter; only matching WXI and folders remain, All
+- [ ] Save a new Voice copy, reload it and reboot; categories must persist.
+- [ ] Cycle every browser filter; only matching .wxv and folders remain, All
   includes SFZ, and returning to the page preserves the chosen filter.
 - [ ] Browse beyond one page, select/load a matching sound and enter/leave a
   folder; labels, selection, paging and loaded identity must agree. Account for
   the documented 256-entry prefilter cap.
-- [ ] Change Track, replace its Instrument, disconnect/reconnect the peer and
+- [ ] Change Track, replace its Preset, disconnect/reconnect the peer and
   delay replies while editing; stale edits must not overwrite the new sound.
-- [ ] Interrupt metadata reads with card loss, malformed WXI and a busy storage
+- [ ] Interrupt metadata reads with card loss, malformed .wxv and a busy storage
   job. No crash or audio underrun; filtering resumes or can be refreshed after
   recovery, without loading sample PCM just to classify a sound.
 
@@ -5441,11 +4568,11 @@ Evidence under `logs/post-recovery-20261012/`: `notice-images.sha256`,
 `counter-reboot.log`, `counter-reboot-console.log`, `counter-round-*.xml` and
 the preserved `counter-reboot-direct*` logs. A final full HIL rerun is pending.
 
-- [ ] **034-inst-result — Instrument load completion:** On identified paired
-  images, enter Instrument Browse after boot; require `/wavex/instruments`.
+- [ ] **034-inst-result — Voice load completion:** On identified paired
+  images, enter Voice Browse after boot; require `/wavex/voices`.
   Leave/re-enter after confirmed folder navigation and require restoration.
-  Load a multi-WAV Instrument onto a disposable Track, then repeat replacement;
-  require `Instrument loaded`, no spinning overlay, correct Track identity and
+  Load a multi-WAV Voice onto a disposable Track, then repeat replacement;
+  require `Voice loaded`, no spinning overlay, correct Track identity and
   audible notes. Stress browsing/status traffic during load; terminal results
   must survive backend TX-queue refusal without another load mutation. Suppress
   the completion reply on a test link; at 120 seconds require an unconfirmed
@@ -5522,7 +4649,7 @@ record below. Evidence is the user's bench report in this session. Recovery
 duration, boot nonces and detailed counter measurements were not supplied;
 the advanced recovery checks and other HV-034 procedures remain open.
 
-- [ ] **EP4-001 advanced recovery:** record paired protocol-12 image IDs.
+- [ ] **EP4-001 advanced recovery:** record paired current image IDs.
   Load A and cache its waveform; leave ESP32 on with Edit open and reboot Daisy.
   Load a different B with the same Pool ID, waveform revision and geometry.
   Repeat during a marker drag, pending Snap, page exit/re-entry and browser load.
@@ -5599,7 +4726,7 @@ fixed CDC image also succeeded; USB physical/listening acceptance remains open.
 
 - [ ] FA-004: delay/drop Track binding replies in Sample Manager and Browser.
   Unknown/stale and loading targets cannot authorize an assignment. Confirm an
-  empty target without a replacement prompt, then occupied sample/Instrument
+  empty target without a replacement prompt, then occupied sample/Preset
   targets with a prompt. Change Track, row, binding or its name while the prompt
   is open and while the sample loads; old consent cannot replace the new sound.
   Cancel/exit/re-enter and inject TX refusal. The loaded sample remains in Pool
@@ -5624,7 +4751,7 @@ fixed CDC image also succeeded; USB physical/listening acceptance remains open.
 **Status:** Open; host regressions and builds do not establish physical acceptance.
 **Design:** [frontend remediation](roadmap.md#esp32-frontend-audit--2026-09-22),
 [UI ownership](ui-architecture.md#cross-task-updates), Phase 2.
-**Setup:** paired current images, sustained Instrument on two Tracks, DIN/USB
+**Setup:** paired current images, sustained Preset on two Tracks, DIN/USB
 MIDI source, SD folders exceeding 20 entries, two resident samples and UART
 fault/queue-pressure instrumentation. Record image identities and transport logs.
 
@@ -5652,7 +4779,7 @@ fault/queue-pressure instrumentation. Record image identities and transport logs
   binding must remain unchanged until B's matching reply. Repeat with resident
   reuse, busy refusal and TX pressure; capture the distinct request/Pool IDs.
 - [ ] **HV-034 browser progress bursts:** on paired current images, repeatedly
-  load a small resident/reused WAV and a multi-sample WXI/SFZ while page rendering
+  load a small resident/reused WAV and a multi-sample .wxv/SFZ while page rendering
   delays UI servicing. Inject more than 16 matching progress replies before
   completion/failure, with audition traffic and delayed replies from a prior
   request. Completion must retain the actual Pool ID, assign only the requested
@@ -5676,7 +4803,7 @@ fault/queue-pressure instrumentation. Record image identities and transport logs
   and delay old replies across retries/navigation/card removal. At most three
   attempts per page, 1.5 seconds apart; exhaustion stops loading, clears selection
   and offers Retry. Retry must recover without mixed paths or duplicate entries.
-- [ ] Busy-overlay failure: refuse sample/Instrument loads and suppress replies
+- [ ] Busy-overlay failure: refuse sample/Voice loads and suppress replies
   until timeout. No spinner/bar remains in a terminal state; the reason stays
   visible despite late progress/completion, and Dismiss works on touch. Verify
   a fresh operation completes normally and check the actual backend result.
@@ -5684,7 +4811,7 @@ fault/queue-pressure instrumentation. Record image identities and transport logs
   low/high roots and after transposing/switching Pads/Keys. Middle C is C4;
   Pads spans 16 notes and Keys spans 25, with no note-number changes.
 - [ ] Root context and dependency wiring: boot, load/unload samples and change
-  Track Instruments while moving between root groups. Pool totals and names
+  Track Presets while moving between root groups. Pool totals and names
   follow backend snapshots; offline/missing data is explicit. Exercise encoder,
   Panel diagnostics, calibration and debug console after the component split.
 - [ ] Repeat under sequencer/streaming load; capture UI stack/memory margins,
@@ -5723,92 +4850,26 @@ procedure above and physical/full-load checks remain open.
 
 **Blocker:** remaining physical/fault-injection cases have not run.
 
-## HV-037 — Project-wide MIDI Bank Select
+### HV-034 follow-up — 500-entry browsing and Bank picker (open)
 
-**Status:** Retired 2026-10-07 — Bank Select and the Project map were removed
-when Program Change moved to resident Pool slots ([retirement note](features/bank-persistence.md#retired-features)).
-The procedure below is historical; resident Program Change is HV-048 step 7.
-**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish).
+Design: [correlated directory pages](features/inter-mcu-protocol.md#correlated-directory-pages).
+Use matching current images, record both image identities, and prepare
+255-, 256-, 257- and 500-entry directories plus mixed sample/Voice/Bank
+fixtures. Navigate every page and return to earlier pages using encoder, touch
+and page controls; verify selection, audition and load resolve the displayed
+file, including entries 255, 256, 257 and 499. Change Voice tag filters;
+check empty lists and directory parents. Open a saved Bank from Bank Files,
+then exercise Open name and Back without selection. Delay/drop replies, change
+directory, disconnect the backend and remove/reinsert media while a page is
+pending. Confirm bounded Retry, rejection of stale replies and no delayed Bank
+open after a failed status read. Repeat during resident playback and record
+console drops, stream underruns and foreground service timing.
 
-**Setup:** Matched frontend/backend images containing Bank mapping support,
-reliable backed-up card, two Banks with audibly distinct populated slots,
-MIDI controller or sender capable of raw CC0/CC32/Program Change, listening
-output and callback/underrun diagnostics. Record source revision, build profile,
-both image hashes, controller/port and logs. Use disposable fixtures for missing
-file/media interruption checks. Do not remove the user's only copy of a Bank.
-
-- [ ] **Panel and assignments:** Open Bank A, select MIDI banks, assign MSB/LSB
-  0/0; open Bank B and assign 127/127. Check both header tabs, encoder and physical
-  softkey route (Shift Slot tools, then Shift MIDI banks), bounds/wrap, long
-  filenames, Assign and shifted Clear. Each number retains exactly its chosen
-  file; no sound or file changes occur while editing. Confirm idle polling
-  causes no recurring redraw and disconnect disables mutation controls.
-- [ ] **Physical MIDI:** Route two Tracks to one input, another to a different
-  channel, one to Omni and disable Program Change on one matching Track. Send
-  CC0 and CC32 in both orders, separately, then PC0 and PC127 using DIN and USB.
-  CC alone must leave the Bank/sounds unchanged; accepted PC must install one
-  Project-wide Bank and replace only matching enabled Tracks. Verify current-
-  Bank PC before any CC, and reset to that behavior after manual Open/New/copy.
-  Selection from a second accepted channel must use the same Project-wide
-  latch. An unmatched or disabled-only channel must not alter the latch.
-- [ ] **Save/New/Load/reboot:** Save assignments, create a new Project (empty
-  map), load the saved Project and reboot/reload. Numbers and active Bank must
-  return without loading every mapped file's samples. Unsaved map edits must not
-  leak to another Project. Older Projects must open with empty mappings.
-- [ ] **Refusal and recovery:** Test unmapped number, missing Bank, empty slot,
-  missing sample, full 128-entry table, memory pressure and interrupted recall.
-  Previous active Bank, Track sounds and Pool must survive failure. Full-table
-  replacement and clear must still work. Failed Project load must retain the
-  previous map. Restore media and explicitly retry; no deferred MIDI recall or
-  automatic map mutation may execute after reconnect or a busy storage job.
-- [ ] **Loaded timing/listening:** Repeat mapped changes during resident
-  sequencing and sustained notes while recording foreground job timing, DWT
-  callback maximum and underruns. Note-offs/clock must continue; non-target
-  Tracks must remain audible, and successful recalls must leave independent
-  editable copies. Record actual recall latency; preload does not promise
-  instant switching. This check does not close callback capacity or Phase 2.
-
-**2026-09-25 software evidence:** Shared map protocol/Project codec, backend
-transaction and LVGL widget tests cover bounds, persistence, rollback, stale
-revision, reconnect without replay and unchanged idle polling. Physical ports,
-listening, power loss and full-load timing remain unrun. The existing
-85.3713%/86.5040% capacity findings and all Phase 2 gates remain open.
-
-## Recording a validation session
-
-Append a record for each run and update the relevant boxes and queue status.
-For a quick report, use IDs such as `001a passed; 001b failed — ...`.
-Unrun subcases stay open. No physical tests were run when this checklist was
-created; the checked switching observation above comes from the user.
-
-```text
-Date / tester:
-Check IDs and per-case result (pass / fail / not run):
-ESP32 image / source commit / build profile:
-Daisy image / source commit / build profile:
-Hardware, card, fixtures and relevant configuration:
-Observed behavior / measurements:
-Evidence (log, recording, trace or photo link):
-Failure follow-up / remaining cases:
-```
-
-## Related
-
-- [Roadmap and phase gates](roadmap.md)
-- [Testing guide](testing_guide.md)
-- [Flashing](flashing.md)
-- [Performance monitoring](performance_monitoring.md)
-- [Callback performance evidence](callback-performance-log.md)
-
+Pass: correct identity throughout navigation, no inaccessible final entries,
+no stale mutation, readable controls and recovery without restarting either MCU.
+Host boundary and request-correlation checks do not close panel/audio acceptance.
 
 ## HV-035 — USB MIDI host and port mode
-
-- [ ] FA-002: hold repeated gated/looping Device notes, suspend/disconnect then
-  reconnect with TX full. Repeat Host removal/fault. Only that source's admitted
-  counts retire; DIN notes survive. A colliding DIN/USB channel/pitch press is
-  refused until the prior owner's releases are queued, with no cross-release.
-  Record paired image IDs and physical note-off latency; host tests are partial.
-
 
 **Status:** Partial. Startup/readback verified and user reports the adapter
 working. Source build and eleven ASan/UBSan tests pass; full mode-change,
@@ -5818,8 +4879,14 @@ recovery, persistence and timing acceptance remain open.
 **Setup:** Record date, both image hashes/versions, board revision, adapter
 make/model and USB VID/PID, cable wiring and 5 V VBUS source. Use a directly
 connected class-compliant MIDI 1.0 adapter, MIDI source, MIDI capture/DAW,
-a sustained gated Instrument, headphones and timing capture. Verify the
+a sustained gated Voice, headphones and timing capture. Verify the
 connector's power path and supply budget; no software-switched VBUS is added.
+
+- [ ] FA-002: hold repeated gated/looping Device notes, suspend/disconnect then
+  reconnect with TX full. Repeat Host removal/fault. Only that source's admitted
+  counts retire; DIN notes survive. A colliding DIN/USB channel/pitch press is
+  refused until the prior owner's releases are queued, with no cross-release.
+  Record paired image IDs and physical note-off latency; host tests are partial.
 
 - [ ] **035a — Settings / power cycle:** With Device active, change the mode
   using both touch softkeys and encoder. Exit without saving and confirm no
@@ -5881,49 +4948,30 @@ latency, clock, reconnect or soak result. Adapter model/VID/PID, exact actions
 and MIDI messages exercised were not supplied; the earlier ELF/BIN identities
 identify the installed frontend. Full 035a–035e acceptance remains open.
 
-### HV-034 follow-up — 500-entry browsing and Bank picker (open)
+## HV-036 — Voice save with samples
 
-Design: [correlated directory pages](features/inter-mcu-protocol.md#correlated-directory-pages).
-Use matching protocol 10 images, record both image identities, and prepare
-255-, 256-, 257- and 500-entry directories plus mixed sample/Instrument/Bank
-fixtures. Navigate every page and return to earlier pages using encoder, touch
-and page controls; verify selection, audition and load resolve the displayed
-file, including entries 255, 256, 257 and 499. Change Instrument tag filters;
-check empty lists and directory parents. Open a saved Bank from Bank Files,
-then exercise Open name and Back without selection. Delay/drop replies, change
-directory, disconnect the backend and remove/reinsert media while a page is
-pending. Confirm bounded Retry, rejection of stale replies and no delayed Bank
-open after a failed status read. Repeat during resident playback and record
-console drops, stream underruns and foreground service timing.
-
-Pass: correct identity throughout navigation, no inaccessible final entries,
-no stale mutation, readable controls and recovery without restarting either MCU.
-Host boundary and request-correlation checks do not close panel/audio acceptance.
-
-## HV-036 — Instrument save with samples
-
-**Status:** Partial. **Design:** [Instrument file](features/track-and-patch-model.md#33-persistence-wxv-over-wxcf),
+**Status:** Partial. **Design:** [Voice file](features/track-and-patch-model.md#33-persistence-wxv-over-wxcf),
 [wire flag](features/inter-mcu-protocol.md#voice-editor-introduced-in-protocol-5-extended-in-protocol-9).
-**Setup:** Record the Daisy image identity and card. Use an Instrument whose
+**Setup:** Record the Daisy image identity and card. Use a Voice whose
 samples span two source folders, two sources sharing a file name and one
 sample on several zones, plus the `--hil-sfz` set. Use Pad Map or Key Map
-**Save copy → WAVs: On → Confirm** for the frontend path; the console
+**Save copy → Include WAVs → Confirm** for the frontend path; the console
 `MSG 60` verb remains useful for backend fault isolation.
 
-- [ ] **036a — Portable folder:** Save with samples, then copy the `.wxi` and
+- [ ] **036a — Portable folder:** Save with samples, then copy the `.wxv` and
   its folder to another directory and to another card on a computer. Compare
   every copied WAV byte-for-byte with its source and confirm the suffixed name
-  for the clash. Remove the originals; the moved Instrument must load and play.
+  for the clash. Remove the originals; the moved Voice must load and play.
 - [ ] **036b — Refusal and recovery:** On a near-full card the save must return
   NO_SPACE before creating the folder. Pull the card during a copy: the save
-  fails, no `.wxi` appears and the partial WAV is gone. Reinsert and retry
+  fails, no `.wxv` appears and the partial WAV is gone. Reinsert and retry
   under the same name. Record what the earlier attempt left in the folder.
-- [ ] **036c — Loaded save:** Save a multi-megabyte Instrument while another
+- [ ] **036c — Loaded save:** Save a multi-megabyte Voice while another
   Track plays and the sequencer runs. Record elapsed time, `SDIO` counters,
   console drops, stream underruns and foreground service timing.
 - [ ] **036d — Frontend control:** On Pad Map and Key Map, verify each new Save
-  copy opens with `WAVs: Off`, toggling On copies samples and a later entry
-  defaults Off again. During a long copy, the page stays pending and cannot
+  copy opens with `Exclude WAVs`; selecting Include WAVs copies samples, and a later entry
+  defaults to Exclude WAVs again. During a long copy, the page stays pending and cannot
   submit a second save; completion or failure reaches the visible hint. Test
   touch and panel softkeys, cancellation before Confirm and link loss during
   copying. Record both image identities and inspect for clipped labels.
@@ -5947,12 +4995,63 @@ ESP32 image compiled and the full ESP32 host suite passed. No new image was
 flashed for this control; panel interaction, actual copy timing and the 036d
 checks above remain open.
 
+## HV-037 — Project-wide MIDI Bank Select
+
+**Status:** Retired 2026-10-07 — Bank Select and the Project map were removed
+when Program Change moved to resident Pool slots ([retirement note](features/bank-persistence.md#retired-features)).
+The procedure below is historical; resident Program Change is HV-048 step 7.
+**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish).
+
+**Setup:** Matched frontend/backend images containing Bank mapping support,
+reliable backed-up card, two Banks with audibly distinct populated slots,
+MIDI controller or sender capable of raw CC0/CC32/Program Change, listening
+output and callback/underrun diagnostics. Record source revision, build profile,
+both image hashes, controller/port and logs. Use disposable fixtures for missing
+file/media interruption checks. Do not remove the user's only copy of a Bank.
+
+- [ ] **Panel and assignments:** Open Bank A, select MIDI banks, assign MSB/LSB
+  0/0; open Bank B and assign 127/127. Check both header tabs, encoder and physical
+  softkey route (Shift Slot tools, then Shift MIDI banks), bounds/wrap, long
+  filenames, Assign and shifted Clear. Each number retains exactly its chosen
+  file; no sound or file changes occur while editing. Confirm idle polling
+  causes no recurring redraw and disconnect disables mutation controls.
+- [ ] **Physical MIDI:** Route two Tracks to one input, another to a different
+  channel, one to Omni and disable Program Change on one matching Track. Send
+  CC0 and CC32 in both orders, separately, then PC0 and PC127 using DIN and USB.
+  CC alone must leave the Bank/sounds unchanged; accepted PC must install one
+  Project-wide Bank and replace only matching enabled Tracks. Verify current-
+  Bank PC before any CC, and reset to that behavior after manual Open/New/copy.
+  Selection from a second accepted channel must use the same Project-wide
+  latch. An unmatched or disabled-only channel must not alter the latch.
+- [ ] **Save/New/Load/reboot:** Save assignments, create a new Project (empty
+  map), load the saved Project and reboot/reload. Numbers and active Bank must
+  return without loading every mapped file's samples. Unsaved map edits must not
+  leak to another Project. Older Projects must open with empty mappings.
+- [ ] **Refusal and recovery:** Test unmapped number, missing Bank, empty slot,
+  missing sample, full 128-entry table, memory pressure and interrupted recall.
+  Previous active Bank, Track sounds and Pool must survive failure. Full-table
+  replacement and clear must still work. Failed Project load must retain the
+  previous map. Restore media and explicitly retry; no deferred MIDI recall or
+  automatic map mutation may execute after reconnect or a busy storage job.
+- [ ] **Loaded timing/listening:** Repeat mapped changes during resident
+  sequencing and sustained notes while recording foreground job timing, DWT
+  callback maximum and underruns. Note-offs/clock must continue; non-target
+  Tracks must remain audible, and successful recalls must leave independent
+  editable copies. Record actual recall latency; preload does not promise
+  instant switching. This check does not close callback capacity or Phase 2.
+
+**2026-09-25 software evidence:** Shared map protocol/Project codec, backend
+transaction and LVGL widget tests cover bounds, persistence, rollback, stale
+revision, reconnect without replay and unchanged idle polling. Physical ports,
+listening, power loss and full-load timing remain unrun. The existing
+85.3713%/86.5040% capacity findings and all Phase 2 gates remain open.
+
 ## HV-038 — Bank save with samples
 
 **Status:** Pending. **Design:** [Bank portable copies](features/bank-persistence.md#save-copy-and-new),
 [Phase 5 browser and Bank work](roadmap.md#phase-5--performance-and-polish).
 **Setup:** matched ESP32/Daisy images with the Bank flag, a disposable SD card,
-another card with the same `/wavex/banks` layout, two Instruments sharing a
+another card with the same `/wavex/banks` layout, two Presets sharing a
 WAV and one referencing a unique WAV, serial logs and the physical panel.
 
 - [ ] **038a — Portable copy:** Create a Bank with shared and unique WAV
@@ -5967,7 +5066,7 @@ WAV and one referencing a unique WAV, serial logs and the physical panel.
   copy publishes no `.wxb` and removes its partial WAV; completed earlier
   copies may remain and retry succeeds under the same name.
 - [ ] **038c — Loaded operation:** Repeat the copy during playback, sequencing
-  and streaming, with 128 populated slots and a smaller representative Bank.
+  and streaming, with 128 populated Presets and a smaller representative Bank.
   Record `BANKSTATS` max/sum pump time, callback DWT peak, stream underruns,
   console drops, wall time and free memory. **Pass:** no audio interruption or
   underruns, bounded foreground service, and no capacity regression. This
@@ -5994,23 +5093,23 @@ another Track playing, serial logs and callback/stream counters.
   load, and its loop/region sidecar matches the rebased positions. The source
   WAV, current Pool identity and Track sound remain unchanged. Repeat with
   Range All to confirm a complete byte-for-byte copy.
-- [ ] Select Level: Gain for a PCM16 source, first alone and then with Range Trim.
+- [ ] Select Level: Print gain for a PCM16 source, first alone and then with Range Trim.
   Confirm the output PCM carries the expected level, the new sidecar gain is
   unity, gain-only output retains its original region/loop bounds, and loading
   does not apply gain twice. A PCM24 source must be refused before output
-  creation. Range and Level default to All and Keep on a fresh Save As entry.
-- [ ] Cycle Level to Norm for a quiet PCM16 source with known peaks. Verify
+  creation. Range and Level default to All and Keep gain on a fresh Save As entry.
+- [ ] Cycle Level to Normalize for a quiet PCM16 source with known peaks. Verify
   the printed file reaches full-scale peak without clipping or changing sign,
   a silent source stays silent, and the output sidecar gain is unity. Repeat
   with Range Trim and verify only the selected range determines the peak. During
   the two passes, progress must advance and no file may publish before both
-  the render and sidecar are closed. Level resets to Keep on a fresh entry.
-- [ ] Toggle Fades: Print with saved fade-in/out on PCM16, alone and with
+  the render and sidecar are closed. Level resets to Keep gain on a fresh entry.
+- [ ] Toggle Print fades with saved fade-in/out on PCM16, alone and with
   Trim/Level. Inspect the printed endpoints and unchanged outside-region
   samples, audition the new WAV, and confirm the sidecar fades are zero so
   playback does not apply them twice. Active loop crossfade must refuse the
-  print before creating an output. Fades defaults to Keep on a fresh entry.
-- [ ] Toggle Reverse On for stereo PCM16 and PCM24, with and without Trim.
+  print before creating an output. Print fades defaults off on a fresh entry.
+- [ ] Toggle Reverse On/Off to On for stereo PCM16 and PCM24, with and without Trim.
   Audition the reversed WAV, inspect frame order and mirrored region/loop
   markers, and confirm fade-in/out durations swap. Combine Reverse with Level
   and fade printing on PCM16; verify the source and active Track remain intact.
@@ -6061,7 +5160,7 @@ listening, controls, reboot recovery and full-load acceptance remain open.
 **Setup:** Matched firmware images, both boards, panel/encoder and a known-good
 SD card. Record image identities and card details with the result.
 
-- [ ] From the root menu, hold Shift and open Scenes. Select all eight slots by
+- [ ] Open the Mixer page's Scene chooser. Select all eight slots by
   touch and encoder; verify names, hints and six softkeys fit at physical size.
 - [ ] Set distinct Track level/pan/mute values. Store a named Scene, change the
   mix, then replace it using the second confirmation press. Switching slots
@@ -6075,7 +5174,7 @@ SD card. Record image identities and card details with the result.
 - [ ] Interrupt the link during Store/Clear, reconnect and inspect slots. Require
   no replay, no stale success, no crash and recovery through fresh status.
 - [ ] Navigate away and back, including Project files/Load. Require a fresh Scene
-  snapshot, intact selected Track and no unintended mix or Instrument changes.
+  snapshot, intact selected Track and no unintended mix or Voice/Preset changes.
 
 - [ ] Recall during internal and external-clock playback at several tempos.
   Require no early change, one coherent update within a block of the next
@@ -6117,7 +5216,7 @@ record both image hashes. Use expendable Project copies and note device values.
 - [ ] **041a — Save/reboot/load:** set a non-default global LFO waveform/rate,
   sync division and restart mode plus half-step recording quantization. Save
   copy, restart both boards, Load and verify all values and audible modulation.
-  Instrument Apply/Revert and Bank recall must not change global settings.
+  Voice Apply/Revert and Bank recall must not change global settings.
 - [ ] **041b — Reset/rollback:** New restores LFO defaults and recording defaults.
   A missing/corrupt Project dependency leaves current LFO/settings unchanged.
   Queue an old-revision LFO edit across Load; it must be rejected. Try edits
@@ -6150,7 +5249,7 @@ record both image hashes. Use expendable Project copies and note device values.
   EP4-002 ordering/rollover host regressions pass; physical acceptance is unrun.
 
 - [ ] **041g — Velocity curves:** send a measured velocity sweep through DIN,
-  USB Device and USB Host with a velocity-layered Instrument. Save each curve;
+  USB Device and USB Host with a velocity-layered Voice. Save each curve;
   require Linear/Soft/Hard/Fixed 100 response for future presses only. Hold keys
   across curve changes and release normally, including note-on-zero releases;
   require no stuck notes or duplicate mapping. Pattern/panel velocities must
@@ -6218,7 +5317,7 @@ deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
 
 ## HV-043 — EII offline preparation and tagging
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 **FA-006 / HV-043f Trim admission (open):** On identified paired images, share a
 resident source across two Zones, set a short Zone region/loop override and fill
@@ -6234,7 +5333,7 @@ resident mono/stereo samples beyond 5,760,000 frames, save, reboot and cold-load
 the standalone WAV/sidecar. Verify native rate, exact frame/channel dimensions,
 gain/trim/loop metadata and matching PCM/listening (HV-025). Interrupt/fail a
 save and verify playable result/Undo remain. Recording still refuses captures
-beyond 120 seconds (HV-030); Instrument's 4 MiB admission remains unchanged.
+beyond 120 seconds (HV-030); Voice's 4 MiB admission remains unchanged.
 
 
 **Status:** Partial, 2026-09-29. Host checks cover codec levels, normalization,
@@ -6247,7 +5346,7 @@ Panel/listening, SD recovery and complete loaded-render acceptance remain open.
 silence, a file with its peak outside a selected trim, and a near-full-scale
 source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
 
-- [ ] **043a — Panel workflow:** Key Map / Pad Map → Shift → Process → EII
+- [ ] **043a — Panel workflow:** Key Map / Pad Map → Shift → the Sample → Process tab → EII
   prep must convert the selected zone immediately, with Undo and separate Save.
   Check touch/softkeys, stale/offline state and page reentry. Shared source PCM
   and other bindings must stay unchanged.
@@ -6258,7 +5357,7 @@ source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
   listening levels and verify root pitch and duration. Check high-frequency
   capture filtering and filter overshoot before normalization.
 - [ ] **043c — Persistence:** reload the copy and inspect its preparation flag
-  in single/paged Pool metadata. Save/load an Instrument referencing it, then
+  in single/paged Pool metadata. Save/load a Voice referencing it, then
   save/reboot/load a Project. Keep sample geometry and tag; old untagged files
   default untagged. Copy/save must not persist resident/pinned ownership flags.
 - [ ] **043d — Failure and recovery:** cancel during scan and output, fill/remove
@@ -6278,7 +5377,7 @@ not close Phase 2 capacity or approve held-sample playback. Live held-DAC integr
 
 - [ ] **043f — Immediate resident edits and Undo (partial; complete bench acceptance pending):**
   follow the [common edit lifecycle](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29).
-  Convert a 48 kHz sample to EII from a selected Instrument zone. Verify the new
+  Convert a 48 kHz sample to EII from a selected Voice zone. Verify the new
   buffer reports 27,700 Hz, preserves root pitch/duration and has remapped valid
   markers. Play keys immediately after completion without Save/Assign/Accept;
   inspect dirty state and waveform. Undo must restore the original binding and
@@ -6286,7 +5385,7 @@ not close Phase 2 capacity or approve held-sample playback. Live held-DAC integr
   Exercise repeated edits, page navigation, a source shared by another Track,
   stereo, loops, held notes, low RAM, cancel, target replacement and reconnect.
   Failures must preserve the current sound and prior Undo. Save/reload the sample,
-  Instrument and Project; failed save must leave the edited sound playable.
+  Voice and Project; failed save must leave the edited sound playable.
   Capture baseline/candidate DWT and independent output continuity under load.
   Validate Interpolated/Held separately at multiple pitches when that runtime
   change exists; ordinary interpolated playback must retain its performance gate.
@@ -6307,9 +5406,9 @@ images compile. No connected bench device was available; listening, DWT and the
   while foreground EII rendering and UI traffic run. Task pass requires peak
   **≤85% (408,000 cycles at 480 MHz / 48-frame 48 kHz blocks)**, no underruns
   or independent output discontinuity, responsive note-off and no regression
-  on ordinary untagged interpolation. Inspect both oscillators, all channel
+  on ordinary untagged interpolation. Inspect all channel
   modes, fractional ±1/2-octave pitches, short/high-rate loops and release tails.
-  Switch mode, retrigger from keyboard, save/reload Instrument/Project and use
+  Switch mode, retrigger from keyboard, save/reload Voice/Project and use
   sound Revert. EII process/Undo must not silently change reconstruction mode.
   Match listening levels; expect held stair steps/images rather than the linear
   blend. Sample Edit's streamed audition is not a mode comparison.
@@ -6332,13 +5431,12 @@ cancel/stale-target or complete loaded-render checks.
 - [ ] **043h — Additional sampler capture recipes:** use matching firmware,
   expendable SD and mono/stereo PCM16 sources at 22.05, 44.1, 48 and 96 kHz.
   Follow the [capture recipes](features/offline-sample-editing.md#additional-sampler-capture-recipes-as-built-2026-09-29).
-  From Key/Pad Map → Shift → Process select each Emax, DSS-1 and Mirage recipe.
+  From Key/Pad Map → Shift → the Sample → Process tab, select each Emax, DSS-1 and Mirage recipe.
   Verify actual rate, duration/root pitch and mapped region/loop bounds; inspect
   PCM quantizer levels and compare quiet, silent, near-full-scale and bright
   sources at matched listening levels. Play keys immediately, retain another
   Track's shared source/held voice, navigate, Undo and save/reload the result,
-  Instrument and Project. Keep independent oscillator reconstruction choices.
-  Repeat under full playback/MIDI/sequence load; capture DWT, foreground peaks
+  Voice and Project. Repeat under full playback/MIDI/sequence load; capture DWT, foreground peaks
   and independent output continuity. Exercise low RAM, cancellation, stale
   target, frontend reconnect and failed/removed-card Save. **Pass:** immutable
   source, correct new PCM/rate/markers, no false completion or loss of Undo,
@@ -6388,9 +5486,9 @@ open, including the separate standalone Save As browse/reload failure.
 - [ ] **043i — Mirage DOC32 digital playback:** use matching normal/profiling
   images, expendable SD and the [selected DOC32 profile](features/vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30).
   Load mono/stereo quiet, bright and near-full-scale PCM at known actual rates;
-  select Instrument → Osc → Shift → Use Mirage independently on each oscillator.
+  select Voice → Osc → Shift → Use Mirage.
   Verify next-note application, unchanged held notes, capture independence,
-  sound Revert and WXI/Project/reboot recall. Audition root ±octaves, fine pitch,
+  sound Revert and .wxv/Project/reboot recall. Audition root ±octaves, fine pitch,
   live modulation, short loops, long regions, fades, channel selection and seam
   crossfade. Confirm bounded timing at extreme pitch. Run matched Interpolated,
   Held and DOC32 DWT trials and an independent calibrated physical continuity
@@ -6445,6 +5543,10 @@ This does not close any unchecked factory, listening, recovery or capacity gate.
 
 ## HV-045 — Browser touch navigation and saved-recording loop editing
 
+**Status:** Open — physical checks unrun.
+**Design:** [sample editing](features/offline-sample-editing.md),
+[panel integration](roadmap.md#phase-2--groovebox-core-sequencer-and-pads).
+
 - [x] **045-edit-enqueue — Final encoder value under link pressure:** on
   identified paired images, run `test_stereo_seam_controls_and_crossfade` after
   standalone Sample Save/reload and while waveform replies are active. Repeat
@@ -6474,10 +5576,6 @@ the correct final value. These are console-driven board tests, not physical
 encoder or listening acceptance. Evidence: `edit-enqueue-*` under
 `logs/post-recovery-20261012/` and raw traces
 `logs/hil-20261012-{181619,181721,181823}.log`.
-
-**Status:** Open — physical checks unrun.
-**Design:** [sample editing](features/offline-sample-editing.md),
-[panel integration](roadmap.md#phase-2--groovebox-core-sequencer-and-pads).
 
 **Setup:** Record both tested image identities; use a writable SD card with
 `/wavex/recordings`, nested folders and at least 45 WAVs in one folder. Use the
@@ -6539,7 +5637,7 @@ image hashes and source commit. Back up the current Project before bench tests;
    Load while an empty Track is selected: every Track and
    MIDI route must retain its prior value. The new Sample is pinned and editable.
 2. Occupy a Track, import another WAV and verify no replacement prompt or
-   temporary Instrument creation. Unassign the Track and verify imported
+   temporary Voice creation. Unassign the Track and verify imported
    Samples remain available in the Pool.
 3. Import sixteen distinct drum samples with one selected Track. Verify all
    sixteen resident identities and unchanged Track bindings. Reimport twenty
@@ -6554,8 +5652,8 @@ image hashes and source commit. Back up the current Project before bench tests;
 **Pass criteria:** Import never sends a Track mutation; explicit assignment
 remains available; retained Samples can populate multiple Zones of one Kit.
 Record all failures and leave recovery/listening checks open until exercised.
-The unassigned Instrument and shared-edit cases belong to subsequent migration
-steps; this entry cannot establish that the full Instrument Pool exists.
+The unassigned Voice and shared-edit cases belong to subsequent migration
+steps; this entry cannot establish that the full Voice Pool exists.
 
 **2026-10-05 two-board checks — partial:** on `feature/instrument-pool`, based
 on `c3d688eb` plus this change, all six functional import cases pass: unchanged
@@ -6600,40 +5698,40 @@ recovery, persistence or soak acceptance, and persistent Daisy QSPI was unchange
 
 ## HV-047 — Sample map authoring without Shift
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 **Status:** Open — physical controls, listening, persistence and recovery unrun.
 **Design:** [Sample maps](ui-architecture.md#sample-maps-as-built-2026-10-06),
 [protocol 13](features/inter-mcu-protocol.md#sample-map-authoring-protocol-13),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 
-**Setup:** Matching protocol-13 boards, writable SD, at least sixteen short
+**Setup:** Matching current boards, writable SD, at least sixteen short
 drum WAVs and pitched samples with known roots. Back up the Project; automated
 checks reset resident Samples and Track sounds. Record image hashes, source
 commit, UART logs and audio evidence. Use an occupied second Track to detect
-unintended edits. The current Instrument remains Track-owned; independent
-Instrument Pool ownership and retention are subsequent migration work.
+unintended edits. The current Voice remains Track-owned; independent
+Voice Pool ownership and retention are subsequent migration work.
 
-1. Import Samples into the Pool. Open Instrument → Sample Map; verify the
-   selected oscillator and current Pads/Keys mode. Select an empty destination,
+1. Import Samples into the Pool. Open Voice → Pad Map / Key Map; verify the
+   current Pads/Keys mode. Select an empty destination,
    Choose sample, and tap one Sample. Verify assignment and audition without
    Shift, then repeat through touch and physical controls.
 2. Choose sample → Multiple. Select Samples in a different order from the
    browser, including across pages; verify numbered selection order. Apply
    samples fills consecutive pads from the selected destination. Cancel before
    Apply must leave the map unchanged. Exceed the remaining destinations and
-   verify Apply is disabled. Repeat for sixteen pads and oscillator 2.
+   verify Apply is disabled. Repeat for sixteen pads.
 3. In Keys, assign several Samples using Spread keys, then Keep ranges. Verify
    contiguous spread boundaries, displayed roots, retained custom ranges in
-   Keep ranges, and unchanged other oscillator/Tracks. Exercise all 32 zones.
+   Keep ranges, and unchanged other Tracks. Exercise all 32 zones.
    Apply/Revert range edits and listen at boundaries and velocity limits;
    spread roots are geometric midpoints, not detected Sample pitches.
 4. Switch Pads/Keys using the visible tabs or Use Pads/Use Keys. Confirm that
    populated-map conversion requires confirmation; Cancel preserves the map.
-   Pads uses C4–D#5/full velocity on both oscillators. Keys retains those ranges
+   Pads uses C4–D#5/full velocity. Keys retains those ranges
    and removes one-shot flags; it does not restore earlier key splits. Verify
-   rejection of occupied zones above slot 16 and Wavetable oscillators, then
-   Save copy and test WXI/Project recall and reboot independently.
+   rejection of occupied zones above slot 16, then
+   Save copy and test .wxv/Project recall and reboot independently.
 5. Stop a long batch after several confirmations. Verify only the acknowledged
    prefix changes. Repeat with Track switching, UART loss, peer restart and an
    explicit backend error. No subsequent edit may be replayed or sent to a new
@@ -6666,7 +5764,7 @@ persistence and rendering measurements in step 6 are unrun. No capacity or full 
 
 **Pass criteria:** Common assignment, mode switching and range editing need no
 Shift; the destination, replacement range and selection order are clear.
-Samples and other Track/oscillator data survive the operations described above.
+Samples and other Track data survive the operations described above.
 No notes remain held after audition, conversion, page exit or interrupted edits.
 Physical/listening, save/reboot and recovery results must be recorded separately
 before acceptance; this entry does not close callback capacity or a phase gate.
@@ -6705,14 +5803,14 @@ the Daisy SRAM ELF is unchanged. The three captures above were regenerated on
 these final images (`logs/map-authoring-demo.log`).
 
 **Blockers:** Physical/listening, full-map board batches, interrupted-batch
-recovery, WXI/Project recall, reboot and soak checks remain open. ESP32 flashing
+recovery, .wxv/Project recall, reboot and soak checks remain open. ESP32 flashing
 was followed by a deliberate fresh SRAM load for the known HV-034 UART restart
 issue; recovery is not fixed. Daisy persistent QSPI was unchanged. The separate
 debug Sample Save DMA issue and callback capacity findings remain open.
 
-## HV-048 — Instrument Pool and Project 2.0
+## HV-048 — Voice Pool and Project 2.0
 
-*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Voice); the original acceptance history is kept below.*
 
 **Status:** Open — host/compile validation and selected two-board checks; full
 physical/listening, recovery, reboot and capacity acceptance remain pending.
@@ -6720,35 +5818,36 @@ physical/listening, recovery, reboot and capacity acceptance remain pending.
 [Project persistence](features/project-persistence.md),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 
-**Setup:** Matching protocol-13 firmware on both boards, writable test SD with
+**Setup:** Matching current firmware on both boards, writable test SD with
 short drum and pitched samples. Record image hashes, source commit, UART logs,
 SD failure diagnostics and audio/DWT evidence. Legacy Project files are
-incompatible: inspect and remove only old `.wxp` files and their owned Instrument
-snapshot directories, retaining source Samples, Instruments, Banks and Patterns;
+incompatible: inspect and remove only old `.wxp` files and their owned Voice
+snapshot directories, retaining source Samples, Voices, Banks and Patterns;
 recreate a named Project using current firmware. Never use full-card formatting
 as Project cleanup.
 
-1. Create/import Instruments, replace and unassign Track bindings; verify sounds,
+1. Create/import Voices, replace and unassign Track bindings; verify sounds,
    names, maps, edits and dependencies remain available for explicit reassign.
    Share a sound between Tracks, edit it and verify both playback maps update;
    MIDI routing, allocation override, Arp, pan/pitch trims and mixer stay independent.
 2. Duplicate the sound; verify edits to the duplicate do not change the source,
    while Sample assets remain shared. Refuse removal of assigned or stale-ID/
-   revision objects. Unload must refuse Samples owned by unassigned Instruments,
+   revision objects. Unload must refuse Samples owned by unassigned Voices,
    render Undo or sounding/retired voices.
-3. Save shared, unassigned and empty Instruments; inspect Project format 2.1 and
-   WXI snapshot format 1.1 headers. New/Load/reboot must restore table identity,
-   Track links and Sample edits, including Instruments in table slots above 32.
+3. Save shared, unassigned and empty Voices; inspect Project format 2.1 and
+   .wxv snapshot format 1.1 headers. New/Load/reboot must restore table identity,
+   Track links and Sample edits, including Voices in table slots above 32.
    Load a Project saved as 2.0 by the previous image. Fill all 128 objects with
    fewer than 16 assigned Tracks; further creation/import must refuse
    without evicting state. Record Project Load/Save time with a full table.
+   Current formats are Project 4.0 and Bank 4.0 (HV-050); re-check the version numbers before running.
 4. Make a later unassigned snapshot/dependency unavailable and Load. Verify full
    rollback: old sound identities, PCM, edits, names and Undo remain intact.
    Repeat with cancellation, low memory and card interruption. Retain partial
    results and exercise [HV-007](#hv-007--project-save-load-and-recovery) recovery.
 5. Measure worst-case callback/control timing during shared edits, Pool saturation,
-   Project transactions and Sample ownership updates. Exercise both oscillators,
-   full maps and all Tracks; no deadline/capacity claim follows from host results.
+   Project transactions and Sample ownership updates. Exercise full
+   maps and all Tracks; no deadline/capacity claim follows from host results.
 6. Bank import from the Banks page: check the grid, paging, encoder focus and
    selection on the panel, the Replace preview's Track list and the result
    text. Add a dense selection
@@ -6767,7 +5866,7 @@ as Project cleanup.
    CC0/CC32 are ignored. Measure PC-to-sound latency under load. HIL needs a
    Pool-slot console readback first (roadmap backlog).
 
-8. Sounds page (backlogged, unrun): on the panel, grid paging and focus; Assign
+8. Voices and Presets pages (backlogged, unrun): on the panel, grid paging and focus; Assign
    to an empty Track, Replace on a Track with confirmation and Unassign,
    verifying the Track plays the expected sound; Duplicate; Move to an empty
    slot and onto an occupied one (swap; Tracks keep their sounds); Copy over an
@@ -6789,7 +5888,7 @@ edits are coherent; failed operations preserve live state; versioned persistence
 restores assigned and unassigned definitions. Audio, physical controls, recovery,
 reboot and capacity acceptance require separate recorded hardware results.
 
-**Blockers:** Identity-addressed Pool commands/UI and independent Instrument
+**Blockers:** Identity-addressed Pool commands/UI and independent Voice
 selection/audition are not exposed yet, so their physical procedures await that
 migration step. Legacy test-card cleanup remains pending: the card is not
 host-mounted and the current console exposes no file-delete operation. A new-format
@@ -6845,12 +5944,12 @@ is host-tested and builds for both MCUs; none of it has run on the boards.
 **Design:** [sequencer](features/sequencer.md),
 [Pattern management](features/pattern-management.md),
 [inter-MCU protocol](features/inter-mcu-protocol.md#kit-steps-protocol-20).
-**Setup:** Matching protocol-20 images, a kit Voice on one Track and a keyboard
+**Setup:** Matching current images, a kit Voice on one Track and a keyboard
 Voice on another, short distinct samples per pad, audio capture. Existing
 Pattern and Project files are refused; recreate them.
 
 - [ ] **049a — Pads × steps grid:** focus the kit Track on the Sequencer page.
-  The rows read Pad 1-4 with Pads -/+ paging to Pad 16. Touch cells to add
+  The rows read Pad 1-4 with the Pads > key paging to Pad 16. Touch cells to add
   and remove kick, snare and hat on one step; they sound together at their
   own velocities (change one pad's velocity on the VELOCITY tile and hear it
   alone change). **Pass:** the grid, tiles and sound agree; a keyboard Track
@@ -6876,12 +5975,12 @@ Pattern and Project files are refused; recreate them.
 
 ## HV-050 — Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation
 
-**Status:** Pending — Stages 6a-7d of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+**Status:** Pending — Stages 6a-8b of the [Voice/Preset roadmap](voice-preset-roadmap.md)
 are host-tested and builds for both MCUs; none of it has run on the boards.
 **Design:** [track and Voice model](features/track-and-patch-model.md),
 [inter-MCU protocol](features/inter-mcu-protocol.md#preset-pool-protocol-21),
 [Project persistence](features/project-persistence.md).
-**Setup:** Matching protocol-21 images, a keyboard Voice and a kit Voice in the
+**Setup:** Matching current images, a keyboard Voice and a kit Voice in the
 Voice Pool, audio capture and a MIDI controller. Existing Projects (3.1 and
 older) are refused; recreate them. Stage 6b adds the Presets page and the Preset
 editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
@@ -7820,3 +6919,29 @@ Revisit if such a card turns up.
    failed transfer.
 
 **Pass criteria:** as stated. Record both image hashes.
+
+## Recording a validation session
+
+Append a record for each run and update the relevant boxes and queue status.
+For a quick report, use IDs such as `001a passed; 001b failed — ...`.
+Unrun subcases stay open. No physical tests were run when this checklist was
+created; the checked switching observation above comes from the user.
+
+```text
+Date / tester:
+Check IDs and per-case result (pass / fail / not run):
+ESP32 image / source commit / build profile:
+Daisy image / source commit / build profile:
+Hardware, card, fixtures and relevant configuration:
+Observed behavior / measurements:
+Evidence (log, recording, trace or photo link):
+Failure follow-up / remaining cases:
+```
+
+## Related
+
+- [Roadmap and phase gates](roadmap.md)
+- [Testing guide](testing_guide.md)
+- [Flashing](flashing.md)
+- [Performance monitoring](performance_monitoring.md)
+- [Callback performance evidence](callback-performance-log.md)

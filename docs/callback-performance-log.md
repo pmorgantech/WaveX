@@ -10462,3 +10462,905 @@ The profiling images differ by ITCM +544 B (62,448 → 62,992) and DTCM
 Inter-MCU link over each run: about 1,600 frames each way, with `sync`,
 `crc`, `seqdrop` and `resync` all 0 on both the Daisy (UARTSTATS) and
 the ESP32 (LINK). Under this load the stall flush never fired. No underruns.
+
+## HV-019 allocation and capacity experiments (moved 2026-11-27)
+
+**2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
+and shared exponent memoization pass 1,000 / 999 host tests but increase mean
+callback cost. The latter's 75.14% first peak becomes 88.47% on repeat. Focused
+burst scopes bound setup costs but miss that detail-OFF tail. See
+[full evidence](callback-performance-log.md#2026-09-29--focused-sram-burst-scopes-and-rejected-memoization-trials).
+No source from these trials is retained; capacity, fault diagnosis, output
+continuity, listening and longer/mixed-channel acceptance remain open.
+
+**2026-09-29 incremental D2 qualification — target still unmet:** matched
+sort/voice-setup helper relocation gives 75.13% / 76.82% short peaks, but the
+identical image reaches **87.53%** over 605.9 seconds: seven >=80% callbacks /
+605,000 observed blocks, zero >=90% or overruns, no missing windows. All workload
+checks pass. See [image identities and complete evidence](callback-performance-log.md#2026-09-29--incremental-sram-helpers-and-longer-qualification).
+This does not close independent output, integrated production-layout timing,
+mixed-channel/one-hour, listening or active-import acceptance.
+
+**2026-09-29 exact frame arithmetic — still partial:** 507 shared / 994 Daisy
+tests and all builds pass without growing trigger records. Peaks repeat at
+81.86% / 81.36%; the dense-group combination's 80.54% first peak does not repeat.
+Neither meets the target or is adopted. See
+[identities and results](callback-performance-log.md#2026-09-29--exact-source-frame-arithmetic-without-prepared-record-growth).
+Integrated timing, independent output, mixed-channel soak and listening remain open.
+
+**2026-09-29 planner representation trials — still partial:** native masks,
+dense active-group scans and their combination pass 996/996/998 host tests,
+but the near-target peaks fail to repeat. They are not adopted; see
+[full counts and image identities](callback-performance-log.md#2026-09-29--bounded-admission-working-masks-and-dense-group-views).
+Independent output, integrated qualification and full capacity/listening remain open.
+
+**2026-09-29 broader D2 trial — still partial:** matched placement lowers mean
+about 0.99% and >=70% counts from 1,521 to 831 across paired screens, but
+90.12% / 90.34% peaks miss the target. It remains an unadopted diagnostic; see
+[the comparison and image identities](callback-performance-log.md#wider-owned-code-sram-placement-partial-gain-not-adopted).
+Production layout, independent output and full capacity/listening remain open.
+
+**2026-09-29 admission helper trial — still partial:** helper inlining passes
+994 tests but repeats at 97.51% / 97.35% peaks and is not retained. Address-matched
+live-batch D2 placement repeats at 92.58% / 95.41%, with essentially unchanged
+mean cost against its padded control; it is not retained either. See
+[image identities and timing](callback-performance-log.md#2026-09-29--admission-helper-inlining-and-controlled-d2-placement).
+No new independent output or full-load acceptance is claimed.
+
+**2026-09-29 further burst trials — still partial:** event indices, compact sort
+keys, step-granular recording publication, recording guards and publication
+placement do not establish the requested peak margin and are not retained.
+The coarser reference captures a 492,945-cycle callback with no recorded IRQ
+overlap; capture processing accounts for only 1,520 cycles. See
+[identities and results](callback-performance-log.md#2026-09-29--event-ordering-and-recording-publication-refinements).
+The accepted reference remains `9f44a3bf` / primary `d5c2b797`; no new SSL output
+capture, listening or full capacity acceptance is claimed.
+
+**2026-09-28 bounded burst work — still partial:** the combined Track refresh,
+held-key fallback, small-slot count and debug-USB priority changes pass 994 tests
+and paired screens at 82.24% / 81.80%, with three total >=80% callbacks and no
+observed overruns. The detail image still overruns; no 80% or output-continuity
+pass is claimed. The additional empty-Track clear shortcut is rejected. See
+[identities, comparisons and attribution](callback-performance-log.md#2026-09-28--bounded-burst-work-and-debug-usb-priority).
+Integration onto the concurrent newer develop, longer mixed-channel capacity,
+independent SSL continuity and physical listening remain open.
+
+**2026-09-28 recording publication — still partial:** 993 tests and all three
+builds pass. Paired detail-OFF screens reduce >=80% calls from 1,430 to 47,
+confirmed against a fresh unchanged reference; peaks still exceed 100% and
+mean cost rises about 1.1%. A one-byte detail control independently reduces
+copy/commit cost ([identities and attribution](callback-performance-log.md#2026-09-28--recording-publishes-dirty-tracks)).
+The committed combined recording/scheduler image passes paired short screens
+with 19 total >=80% callbacks, but peaks at 84.4% / 102.3% and has two isolated
+overruns. No new SSL continuity/listening acceptance is claimed. Full
+capacity/soak remains open.
+
+**2026-09-28 ordered-events follow-up — still partial:** the scheduler shortcut
+passes 990 tests and reduces >=80% callback frequency about 15.9% in paired
+short screens, but peaks remain 94.3% / 112.4%. Retain the bounded shortcut;
+[exact evidence and limits](callback-performance-log.md#2026-09-28--strictly-ordered-scheduler-events).
+The 80% target, combined-image retest, full soak and physical output/listening
+acceptance remain open.
+
+**2026-09-28 planner-count follow-up — still partial:** the incremental occupied-
+slot count passes all 990 tests and both short workload screens but leaves
+>=80% frequency unchanged and records an isolated overrun. It is rejected;
+see [images and measurements](callback-performance-log.md#2026-09-28--incremental-admission-slot-count-rejected).
+Full capacity, independent output continuity and listening remain open.
+
+**2026-09-28 shared admission follow-up — still partial:** two full-workload
+short screens pass functional assertions but show no headroom improvement;
+the concrete helper is rejected ([images and counts](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)).
+No additional listening/output-continuity acceptance is claimed.
+
+**2026-09-28 placement follow-up — still partial:** six short combined-load
+screens isolate ordinary live-batch relocation with matching unrelated symbol
+addresses. Means/threshold frequency do not improve; the padded diagnostic is
+not adopted. Lower candidate peaks against its padded control do not establish
+production headroom or output continuity. See [images, counts and limitations](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement).
+The full mixed-channel/one-hour, physical output and listening gates remain open.
+
+**2026-09-28 controlled DSP follow-up — still partial:** a handoff-focused
+capture finds an 18,081-cycle combined refresh/application in a 315,494-cycle
+callback. A one-byte A/B pair reduces local modulation-envelope setup but
+five detail-OFF screens show no consistent whole-callback gain; the prepared
+view is not adopted. See [images, counts, reboot-history controls and decision](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial).
+The prototype passes 993 tests; its data/API/selector changes are removed and
+the accepted source and normal firmware are restored. Next measure remaining QSPI live admission
+placement and scheduling work. Independent SSL output/listening, synchronized
+SAI/IRQ attribution, 019a/019b/019e and active-import HV-042 remain open.
+
+**2026-09-28 burst attribution — still partial:** two full-burst detail screens
+pass functional assertions but peak at 570,831 / 573,423 cycles. New scopes
+separate planner/materialization from actual acquired handoffs; normal and
+detail-OFF images remain byte-identical. See [same-callback evidence](callback-performance-log.md#2026-09-28--burst-admission-and-handoff-attribution).
+All 990 Daisy tests pass. Prepared DSP evaluation and broader handoff attribution
+continue; independent SSL output/listening, synchronized SAI/IRQ tracing,
+019a/019b/019e and HV-042 remain open. No capacity or physical gate closes.
+
+**2026-09-28 lock-work follow-up — still partial:** seven matched 90-second
+screens reject the compact position snapshot (+0.194% pooled mean) and retain
+only the empty-lock fast return, whose -0.014% mean difference is within run
+variation. Peaks still exceed the deadline. See [images, counts and exact
+comparison limits](callback-performance-log.md#2026-09-28--parameter-lock-snapshot-and-empty-list-experiments).
+All 990 Daisy tests pass, including repeated/reordered dual-source position
+locks. These runs do not repeat the physical output check; prior partial-block
+faults remain unresolved. Repeat independent output capture, normal-mix
+listening and position-lock playback after deadline remediation. Complete
+019a/019b/019e, synchronized SAI/IRQ attribution and HV-042 remain open.
+
+**2026-09-28 independent output check — partial / continuity failure:** the
+user-connected SSL 2+ Mk II captured the diagnostic left output on input 2.
+A 20-second stable idle control passes; a 240-second loaded capture contains
+two short anomalies consistent with 7–8 stale frames from the same DMA half's
+previous cycle. The aligned reporting windows each contain an overrun, while
+SD underruns remain zero. The initial full-block detector missed these faults;
+the calibrated threshold and its remaining small-fault blind spot are recorded
+in the [complete evidence and image identities](callback-performance-log.md#2026-09-28--independent-ssl-output-capture-and-partial-block-faults).
+Normal firmware was restored. Repeat after deadline remediation; obtain a
+synchronized SAI/IRQ trace for exact attribution. This checks the downstream
+handoff on a diagnostic image, not normal mix correctness or human listening.
+Complete 019a/019b/019e and HV-042 remain open.
+
+**2026-09-28 trigger-copy follow-up — still partial:** six 90-second screens
+reject the owned return-value candidate despite fewer default copies. Layered
+control/candidate peaks reach 112.9027% / 112.4421%, with two/one isolated
+inner overruns and zero sampled SD underruns. The [trial record](callback-performance-log.md#2026-09-28--owned-trigger-return-value-trial-rejected)
+retains identities, counts and the separate pre-timing debug-reader failure.
+Three-second SSL level checks confirm connected physical inputs, not continuity.
+Independent output, listening, full mixed-channel/soak and HV-042 remain open.
+
+**2026-09-28 measurement follow-up — still partial:** profiling images now report
+complete inner-interval threshold/over-budget counts and consecutive runs, with
+window IDs for missing reports. See the [counter trial](callback-performance-log.md#2026-09-28--callback-budget-frequency-and-observation-cost)
+for image identities, observation cost and short board results. Repeat matched
+candidate/control captures using the same instrumentation before interpreting
+rare maxima; record counts, gaps, outer mean/maximum and the workload exercised.
+These inner counts exclude final output conversion and event-to-entry delay.
+Independent codec/SAI capture/listening, active import (HV-042), mixed-channel
+capacity and full one-hour acceptance remain open; no gate closes here.
+
+**2026-09-27 update — still partial:** clean `4bd8129` combined-load diagnostics
+reached **121.8796%** of the callback deadline with detail OFF. The longer run
+was stopped after the breach; two short detailed runs passed functional
+assertions but exceeded the timing budget, including with USB debug IRQs moved
+below audio. UART TX saturation was also observed. See the [measured workload,
+same-block stages, image identities and evidence](callback-performance-log.md#2026-09-27--combined-load-deadline-breach-and-peak-attribution).
+Repeat 019a/019b after remediation, with IRQ-overlap and entry-latency attribution,
+heap/stack high-water and reduced diagnostic-log pressure. These results do not
+validate active USB import (HV-042), listening or one-hour acceptance.
+
+**2026-09-27 IRQ follow-up — still partial:** the [direct overlap capture](callback-performance-log.md#2026-09-27--direct-irq-overlap-and-exclusive-stage-attribution)
+ran 90.146 seconds with functional checks passing. Its detail-image maximum
+was 125.3244%; another winning block reached 120.5279% with no recorded IRQ
+overlap or overflow. USB FS consumed 48,177 cycles inside the largest detailed
+block. Corrected exclusive scopes show that the old shared trigger scope
+overlapped live queue time. These measurements validate diagnostic attribution
+on this workload, not normal-image capacity or true audio-event entry latency.
+
+**2026-09-27 logging follow-up — still partial:** hot-path logging now defaults
+OFF. Two matched-workload, detail-OFF 90-second screens reached **123.2863%**
+and **125.8208%**, with no loop/note text and zero sampled stream underruns,
+console RX drops or ISR log attempts. Functional checks pass; the callback
+budget still fails. See the [logging comparison, images and evidence](callback-performance-log.md#2026-09-27--hot-path-logging-disabled).
+Repeat stage/IRQ attribution with logging OFF, then remediate burst/render work
+before the complete 019a/019b gates. Physical/listening, true entry-latency,
+long soak and active-import checks remain open.
+
+**2026-09-27 placement follow-up — still partial:** logging-OFF stage/IRQ
+captures confirm a deadline breach without overlapping handlers. Refined scopes
+locate substantial sequencer-driver and batch work. The concrete-driver ITCM
+candidate reduces a comparable no-overlap burst from 626,833 to 536,905 cycles,
+still above the deadline. Two detail-OFF repeats peak at **108.5129% / 108.8279%**
+with zero sampled stream underruns and console drops; these short screens do
+not close the capacity gate. See the [attribution and placement evidence](callback-performance-log.md#2026-09-27--logging-off-attribution-and-sequencer-driver-placement)
+for exact images, workload, detail-OFF comparison and limitations. Repeat full
+019a/019b after remaining CPU/IRQ remediation; listening, true event-entry
+latency, runtime memory and active USB import remain open.
+
+**2026-09-27 filter-inlining follow-up — still partial:** two matched detail-OFF
+screens pass their functional checks but peak at **109.1752% / 105.3942%**.
+Average cost falls slightly; peak ranges overlap the preceding image. See
+[filter evidence](callback-performance-log.md#2026-09-27--filter-kernel-inlining)
+for image identities and limitations. All full HV-019 gates remain open.
+
+**2026-09-27 base-2 math follow-up — still partial:** replacing callback base-2
+powers with libm `exp2f` reduces the two short-run means by about 3.2%. Peaks
+are **105.3544% / 98.4008%**: one remains above deadline, and the passing short
+repeat does not close capacity acceptance. Functional checks and final sampled
+underrun/drop counters pass. See [math evidence](callback-performance-log.md#2026-09-27--base-2-exponential-library-trial)
+for image identities, numerical limits and remaining full-load/listening gates.
+
+**2026-09-27 foreground-pitch follow-up — still partial:** prepared Track
+snapshots remove pitch conversion and temporary copying from callback
+application. Two matched detail-OFF screens pass functional checks, but peak at
+**109.3085% / 100.8819%**. Mean cost falls about 0.24%; neither the variable peaks
+nor zero sampled underrun/drop counters close capacity acceptance. See
+[prepared-pitch evidence](callback-performance-log.md#2026-09-27--foreground-live-pitch-preparation)
+for image identities, memory cost and unrun listening/runtime-memory/soak gates.
+
+**2026-09-27 lock-cache trial — rejected, gates still partial:** a two-entry
+exact-value cache passed functional checks but increased short-run mean cost
+about 0.30–0.37%, with peaks **104.8979% / 107.5650%**. The candidate was not
+adopted; production retains the prepared-pitch build. See
+[trial evidence](callback-performance-log.md#2026-09-27--exact-cutoff-and-pitch-lock-cache-trial-rejected)
+for experimental image identities and comparison limits. Full 019a/019b,
+physical listening, runtime memory and active-import validation remain open.
+
+**2026-09-27 concrete live-drain follow-up — still partial:** the named ITCM
+drain/observer lowers short-run mean callback cost about 4.0%. Functional checks
+pass, but peaks **96.2419% / 103.1119%** still include a deadline breach. See
+[placement evidence](callback-performance-log.md#2026-09-27--concrete-live-note-drain-placement)
+for image identities, memory use and limits. Full 019a/019b, physical listening,
+runtime memory and active-import gates remain open.
+
+**2026-09-27 shared-batch trial — rejected:** a shared ITCM batch with named
+function-table callbacks passes functional tests but increases short-run mean
+callback cost about 0.73–0.79%. Peaks **97.6921% / 101.4221%** overlap the
+concrete-drain reference and retain a breach. See the
+[trial record](callback-performance-log.md#2026-09-27--concrete-shared-trigger-batch-trial-rejected).
+The candidate is not adopted; all full HV-019 and physical gates remain open.
+
+**2026-09-27 forced batch-inlining trial — rejected:** both short-run means
+increase about 0.51%, with peaks **102.3179% / 97.8865%**. The verified ITCM
+placement costs another 9,720 bytes and is not adopted. See the
+[trial record](callback-performance-log.md#2026-09-27--forced-trigger-batch-inlining-rejected).
+Full capacity, runtime memory, listening and active-import gates remain open.
+
+**2026-09-27 named render-slice follow-up — still partial:** verified ITCM
+placement lowers matched mean callback cost about 0.21–0.25%, while peaks
+**102.4998% / 98.4840%** retain a deadline breach. Scratch accumulation is
+unchanged; see [trial evidence](callback-performance-log.md#2026-09-27--named-render-slice-placement).
+Full capacity/soak, runtime memory, physical listening and active-import gates
+remain open.
+
+**2026-09-27 direct accumulation — still partial:** 216 focused host tests and
+all three builds pass. Two clean combined screens reduce mean callback cost
+about 0.64%, with peaks **99.0794% / 93.7225%**, zero sampled stream underruns
+and zero console/USB drops or ISR-log attempts. An earlier attempt aborted
+before timing with four console RX bytes dropped; cause remains unisolated.
+See [image identities and all evidence](callback-performance-log.md#2026-09-27--direct-voice-accumulation).
+Scratch removal frees 384 normal AXI bytes; no runtime-memory or capacity gate
+is closed. Host sample comparisons do not replace 019e below.
+
+**2026-09-28 SAI dispatch placement — still partial:** all three ELF checks
+verify the selected vendor chain in ITCM and early dependencies in QSPI. Matched
+detail-ON screens reduce peak-associated median dispatch **22.22 → 8.87 µs**,
+with an unattributed **26.47 µs** outlier. Per-IRQ attribution starts after
+callback entry, so earlier preemption is not identified. Detail-OFF means are
+effectively flat; peaks **101.4569% / 100.7275%** both breach 1 ms. All four
+functional screens pass with zero sampled stream underruns/console drops and
+final zero USB drops/ISR logs. See
+[identities and comparison limits](callback-performance-log.md#2026-09-28--vendor-sai-dispatch-placement).
+Neither complete IRQ service time, 019a/019b capacity, runtime memory nor
+independent event-to-IRQ latency is accepted.
+
+**2026-09-28 exp2f code-only trial — not retained:** all three builds and ELF
+checks pass; two combined functional screens pass with zero sampled stream
+underruns/console drops and final zero USB drops/ISR logs. Means are effectively
+flat (0.045–0.075% lower); peaks **97.9079% / 99.4742%** do not establish
+worst-case improvement or capacity acceptance. See
+[startup audit, identities and evidence](callback-performance-log.md#2026-09-28--exp2f-code-placement).
+The accepted SAI reference is retained; table placement is separate.
+
+**2026-09-28 exponential table placement — still partial:** all three builds
+and ELF checks pass, with identical coefficient bytes. Two combined functional
+screens lower mean callback cost **0.68–0.70%**, with peaks **99.9667% /
+99.8458%** and zero sampled stream underruns/console drops or final USB drops/
+ISR logs. Retain the 328-byte ITCM table placement; code remains QSPI. See
+[identities and evidence](callback-performance-log.md#2026-09-28--shared-exponential-table-placement).
+The almost-full callback budget excludes dispatch/post-conversion; no capacity,
+runtime-memory or physical-listening acceptance follows.
+
+**2026-09-28 direct scheduler output — still partial:** all three builds and
+31 focused host tests pass, including buffer boundaries, truncation, transport
+transitions and clock-only calls. Matched combined screens lower mean callback
+cost **0.40–0.41%** with peaks **98.6425% / 100.2960%**; the latter breaches
+the deadline. Both functional runs have zero sampled stream underruns/console
+drops and final zero USB drops/ISR logs. See
+[identities, lifetime proof and evidence](callback-performance-log.md#2026-09-28--direct-scheduler-event-output).
+Retain the staging removal; capacity, runtime stack and physical gates stay open.
+
+**2026-09-28 prepared-map publication gating — still partial:** all three
+builds and 39 focused tests pass, including same-address Mono refresh, null
+invalidation and reset. Two combined functional runs reduce mean callback cost
+**0.74–0.78%**, but peaks **100.9175% / 100.4365%** both breach 1 ms. Sampled
+stream underruns/console drops and final USB drops/ISR logs are zero. See
+[ownership proof, identities and evidence](callback-performance-log.md#2026-09-28--prepared-map-publication-gating).
+Retain the gating; full capacity/soak, runtime memory and physical gates stay open.
+
+**2026-09-28 region-fade cache trials — not retained:** both candidates pass
+all three builds and 120 focused host tests. Ten new functional screens pass,
+including a matched fade-enabled baseline and two workloads per candidate.
+Borrowed caches regress both workloads; local copies improve fade-enabled means
+**1.03–1.04%** but regress ordinary crossfade means **0.37–0.38%**, with 384 bytes
+of extra DTCM. Restore the accepted renderer. Peaks include **106.9638%** on the
+baseline and **113.2592%** on a candidate, despite zero sampled stream underruns/
+console drops and final USB-drop/ISR-log counters. See
+[identities, rejected patches and evidence](callback-performance-log.md#2026-09-28--per-source-region-fade-preparation).
+Capacity, runtime memory, physical listening/MIDI and active-import gates stay open.
+
+**2026-09-28 global LFO preparation — still partial:** all three builds and
+18 focused tests pass, including tempo corrections and settings/reset transitions.
+Two combined functional screens lower mean callback cost **0.70–0.72%**, with
+peaks **99.6985% / 99.5413%**. Sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. See
+[identities and evidence](callback-performance-log.md#2026-09-28--global-lfo-invariant-preparation).
+Retain the preparation; near-full budget, dispatch/output conversion, full-load
+soak, runtime memory, HV-032 physical controls/listening and active import remain open.
+
+**2026-09-28 arp rounded-boundary fix — still partial:** all three builds
+and four focused arp tests pass, including a reproduced missing onset at frame
+6,000 with 48 kHz / 120.001 BPM. Two combined functional screens pass with mean
+cost **0.19–0.22% higher**, peaks **97.9788% / 98.5904%**, and zero sampled stream
+underruns/console drops or final USB-drop/ISR-log counters. See
+[identities, inlining guard and evidence](callback-performance-log.md#2026-09-28--arp-rounded-block-boundary-admission).
+Retain the correctness fix; this 120 BPM screen does not validate physical
+fractional-tempo onset timing. HV-031, capacity/soak and active import stay open.
+
+**2026-09-28 shared scheduler/arp timebase — still partial:** all three
+builds and 36 focused scheduler/arp tests pass, including exact frames at three
+sample rates and fine/coarse tempo changes. Two 48 kHz combined screens have
+flat mean cost (**+0.006% / -0.012%**) and peaks **96.8665% / 100.2115%**;
+the latter breaches the deadline. Sampled stream underruns/console drops and
+final USB-drop/ISR-log counters are zero. See
+[identities and evidence](callback-performance-log.md#2026-09-28--shared-scheduler-and-arp-rate-preparation).
+Retain the single timebase and remove the duplicate sample-rate assumption;
+no speed, capacity or physical MIDI/onset acceptance is claimed.
+
+**2026-09-28 Pattern idle experiment — rejected, gate still partial:** all
+three builds and 16 focused Pattern/Song tests pass. Two combined functional
+screens pass, but mean cost rises **0.49–0.53%**, with peaks **98.9629% /
+99.6792%**. Sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. See [identities and evidence](callback-performance-log.md#2026-09-28--idle-pattern-exchange-fast-path).
+The original implementation is restored; no capacity, soak or physical
+acceptance is implied. Active USB import remains untested in these screens.
+
+**2026-09-28 inline timestamp trials — rejected, gate still partial:** plain
+and compiler-barrier inline reads build in all three configurations and pass
+four combined functional screens. Means regress **0.20–0.22%** / **0.13–0.14%**;
+plain-inline peaks are **100.6290% / 97.6004%**, barrier peaks **98.7029% /
+99.1333%**. Sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. See [compiler-boundary limitations, hashes and evidence](callback-performance-log.md#2026-09-28--inline-dwt-timestamp-experiments).
+The original out-of-line timestamp is restored. The over-budget peak, full
+capacity/soak/runtime memory and active-import gate remain open.
+
+**2026-09-28 empty command guard — rejected, gate still partial:** all three
+builds and three queue tests pass. Two combined screens raise mean cost
+**0.13–0.14%**, with peaks **97.6412% / 100.5190%**. A fresh byte-identical
+accepted-reference control returns within **0.052%** of the earlier means,
+with a **98.8360%** peak. All sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. See [durations, image identities and evidence](callback-performance-log.md#2026-09-28--empty-command-queue-initialization).
+Restore the original queue path. No capacity, soak, physical or active-import
+acceptance is claimed; the new deadline breach remains recorded.
+
+**2026-09-28 sine-code placement — rejected, gate still partial:** all three
+builds and 32 LFO tests pass; the linked kernel moves to ITCM with the table
+unchanged in QSPI. Two combined screens show no useful mean gain (**+0.10–0.11%**
+against the paired reference), with peaks **97.6158% / 99.9860%**. Sampled stream
+underruns/console drops and final USB-drop/ISR-log counters are zero. See
+[startup audit, table identity, image hashes and evidence](callback-performance-log.md#2026-09-28--cmsis-sine-code-placement).
+The kernel remains in QSPI. No capacity, soak, listening or active-import
+acceptance is claimed; sine-table placement remains independently unmeasured.
+
+**2026-09-28 sine-table placement — still partial:** all three builds and
+32 LFO tests pass, with byte-identical lookup data in ITCM and the kernel in
+QSPI. Two combined screens reduce mean cost **0.27–0.32%** depending on paired/
+fresh reference, with peaks **94.4079% / 92.8802%**. Sampled stream underruns/
+console drops and final USB-drop/ISR-log counters are zero. See
+[startup proof, memory budgets, hashes and evidence](callback-performance-log.md#2026-09-28--cmsis-sine-table-placement).
+Retain the table, using **56,856 / 56,976 / 56,864 bytes** of ITCM in normal/
+detail-OFF/detail-ON builds. AXI and static DTCM are unchanged. These short
+screens do not pass capacity/soak, physical acceptance or active USB import.
+
+**2026-09-28 mixer-ramp preparation — still partial:** 28 shared mixer tests
+preserve exact gain values and settling across sample rates, changing/zero block
+sizes, target changes and reset. All three Daisy builds fit. Paired combined
+screens reduce mean cost **0.23–0.24%**, with peaks **94.3973% / 97.6965%**.
+Sampled stream underruns/console drops and final USB-drop/ISR-log counters are
+zero. See [identities, memory and evidence](callback-performance-log.md#2026-09-28--exact-mixer-mute-ramp-preparation).
+Retain the cache; mute/Scene listening remains under HV-006 and the existing
+019e comparison, and capacity/soak/active USB import remain open.
+
+**2026-09-28 recorder batching — still partial:** ten recorder tests include
+480 partition cases and concurrent block publication; all three builds fit
+without RAM/ITCM growth. Paired combined screens lower whole-run mean cost
+**0.38–0.40%**, with peaks **95.7635% / 94.5721%**. Each captures 960,000 internal
+mix frames with zero capture errors; sampled stream underruns/console drops and
+final USB-drop/ISR-log counters are zero. See [durations, hashes and evidence](callback-performance-log.md#2026-09-28--contiguous-recorder-copies).
+Retain batching. Recording content/listening remains HV-030; these screens do
+not pass capacity/soak, runtime memory or active USB import.
+
+**2026-09-28 disabled-CV guard — rejected, gate still partial:** all three
+standard builds, a separate enabled-CV compile and thirteen mailbox/envelope
+tests pass. Matched combined means regress **0.63–0.67%**; peaks are
+**100.6462% / 96.9052%**. Sampled stream underruns/console drops and final USB-drop/
+ISR-log counters are zero. See [hashes, workload and evidence](callback-performance-log.md#2026-09-28--disabled-analog-cv-mailbox-work).
+Restore the existing callback path. The deadline breach remains recorded;
+no capacity/soak, physical analog or active-import acceptance is claimed.
+
+**2026-09-28 SVF preparation — both variants rejected, gate still partial:**
+42 filter tests and all three builds pass for each variant. Refresh-on-selection
+lowers means 0.37–0.41% across SVF/ladder, but raises paired run peaks (ladder
+**99.7329% / 99.4015%**) and grows ITCM by about 1.2 KiB. The smaller cached-g
+variant regresses SVF means **0.45–0.46%** and adds 64 DTCM bytes. Six candidate
+screens capture 960,000 frames each with zero capture/stream/console errors;
+final USB-drop/ISR-log counters are zero. See [image identities, window maxima
+and limitations](callback-performance-log.md#2026-09-28--inactive-svf-stage-and-ladder-retune-experiments).
+Original filters remain. No capacity/soak, physical listening or active-import
+acceptance is claimed. The linked ladder already elides the duplicate loop
+calculation; no source rewrite or gain is claimed for that existing behavior.
+
+**2026-09-28 hot-state DTCM trials — not retained, gate still partial:**
+43 focused mixer/master/meter tests and all three builds pass. Combined placement
+uses 624 more DTCM bytes and regresses means **0.25–0.35%**; master-only means are
+flat. Four candidate screens pass their functional checks with zero capture,
+stream, console, USB-drop and ISR-log counters. The fresh reference peak of
+**100.7467%** remains a deadline breach; candidate peaks are **98.7819% / 96.1887%**
+and **92.9206% / 98.3521%** respectively. See [identities, initialization proof,
+budgets and limitations](callback-performance-log.md#2026-09-28--callback-private-mixer-state-in-dtcm).
+Original AXI placements remain. Short timing screens do not establish improved
+tails or pass continuous metering, physical listening, runtime-memory,
+capacity/soak or active USB import acceptance.
+
+**2026-09-28 modulation-table views — both rejected, gate still partial:**
+Each variant passes 109 voice-manager tests and all three builds, preserving
+per-slice sources/destinations and LFO-rate feedback. Generic and concrete
+provider means regress **0.43–0.47%** and **0.83–0.88%** respectively. Observed
+peaks are **88.9158% / 97.7588%** and **90.1988% / 96.9702%**; lower short-run
+maxima do not prove a reliable tail benefit. All four screens pass functional
+checks with zero capture/stream/console errors and final USB-drop/ISR-log
+counters. See [identities, stack costs, workload limits and evidence](callback-performance-log.md#2026-09-28--one-modulation-table-view-per-track-per-callback).
+Existing resolution is restored. The reference **100.7467%** breach and all
+capacity/soak, runtime-memory, physical/listening and active-import gates remain.
+
+**2026-09-28 CPU telemetry consolidation — retained, gate still partial:**
+Four statistics tests and all three builds pass; linked callback code removes
+both duplicate TIM2 reads and static DTCM falls eight bytes. Matched outer-zone
+means are effectively flat (**0.040% / 0.017% lower**), with candidate peaks
+**95.9856% / 98.3817%**. Both exceed the fresh controls; neither tail improvement
+nor a meaningful headroom gain is established. All four control/candidate screens
+pass functional checks with zero capture/stream/console errors and final
+USB-drop/ISR-log counters. See [interval boundary, image identities and evidence](callback-performance-log.md#2026-09-28--cpu-telemetry-from-the-existing-dwt-interval).
+Retain the single-counter accounting with existing 1 Hz smoothing/min/max.
+Earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
+and active-import gates remain open; use outer profiling for cost comparisons.
+
+**2026-09-28 powf logarithm-table trial — rejected, gate still partial:**
+All three builds preserve the original 296-byte coefficients in aligned ITCM
+and pass first-use ordering audits. Matched means regress **0.356% / 0.345%**;
+peaks are **95.3615% / 99.3983%**. Both screens pass functional checks with zero
+capture/stream/console errors and final USB-drop/ISR-log counters. See
+[identities, placement and evidence](callback-performance-log.md#2026-09-28--original-powf-logarithm-table-in-itcm).
+The table returns to QSPI. Earlier deadline breaches and capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
+**2026-09-28 powf code-only trial — rejected, gate still partial:**
+All three builds and startup audits pass; the 840-byte implementation reaches
+ITCM while its logarithm table stays in QSPI. Matched callback means regress
+**0.252% / 0.283%**, with peaks **92.1146% / 98.5487%** and no repeatable tail
+gain. Both screens pass functional checks with zero capture/stream/console
+errors and final USB-drop/ISR-log counters. See [identities and evidence](callback-performance-log.md#2026-09-28--isolated-powf-code-in-itcm).
+Restore the QSPI implementation. Earlier deadline breaches and capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
+**2026-09-28 tanf wrapper/kernel — retained, gate still partial:**
+Three builds and linked startup audits pass. Matched means fall
+**0.150% / 0.185%** (0.89 / 1.10 µs); peaks are **91.7173% / 97.3492%**.
+Both screens pass functional checks with zero capture/stream/console errors
+and final USB-drop/ISR-log counters. See [image identities, placement and evidence](callback-performance-log.md#2026-09-28--tanf-wrapper-and-kernel-in-itcm).
+Retain unchanged math in ITCM, with range helpers still in QSPI. The repeat
+remains near the deadline; no dependable tail or full capacity gain is proved.
+Earlier breaches and capacity/soak, runtime-memory, physical/listening and
+active-import gates remain open.
+
+**2026-09-28 foreground RMS roots — rejected, gate still partial:**
+Three builds pass with unchanged static RAM and 112–136 fewer ITCM bytes.
+Matched callback means regress **0.572% / 0.583%**; peaks are
+**96.5767% / 92.8250%**. The original normal path already uses hardware roots,
+with QSPI calls only as error fallbacks. Both screens pass functional checks
+with zero capture/stream/console errors and final USB-drop/ISR-log counters.
+See [image identities, linked-code evidence and measurements](callback-performance-log.md#2026-09-28--output-rms-roots-in-the-foreground).
+Restore callback RMS calculation. Earlier breaches and capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
+**2026-09-28 concrete voice LFO placement — retained, gate still partial:**
+Fourteen focused tests, three builds and linked startup audits pass. Clean
+paired means fall **0.371% / 0.365%** (2.20 / 2.16 µs), with peaks
+**97.5962% / 96.9981%**. Both clean screens pass with zero capture/stream/
+console errors and final USB-drop/ISR-log counters. The first attempt failed
+before timing with **three console input bytes dropped**; preserve that finding
+and its clean-flash repeats, not just successful captures. See [all attempts,
+identities and evidence](callback-performance-log.md#2026-09-28--concrete-voice-lfo-code-in-itcm).
+Retain placement with unchanged math and state. Console-input attribution,
+earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
+and active-import gates remain open.
+
+**2026-09-28 concrete global LFO placement — retained, gate still partial:**
+[Paired placement screen](callback-performance-log.md#2026-09-28--concrete-global-lfo-tick-in-itcm)
+records unchanged DSP/state with linked Tick in ITCM in all three builds.
+Four focused tests and startup audits pass. Two 90-second combined ladder runs
+reduce mean callback cycles 2.224% / 2.228% (13.12 / 13.14 µs); peaks are
+97.6894% / 94.2317%, with no consistent paired peak improvement. Each completes
+135 MIDI bursts, one Pattern file cycle and 960,000 captured frames without
+capture errors; stream/console/USB/ISR counters are zero. All image identities
+and raw capture paths are in the linked record. Prior deadline breaches and the
+separate console-input setup failure remain recorded. Full capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
+**2026-09-28 firmware-target LTO — rejected, gate still partial:**
+[Linked audits and paired screens](callback-performance-log.md#2026-09-28--firmware-target-link-time-optimization)
+record three successful builds and intact startup/strong HAL/vector/wrapper
+behavior, but concrete hot code moves back to QSPI. Mean callback cycles
+regress **6.435% / 6.439%**, with peaks **145.7544% / 148.3190%**.
+Clean repeats complete the workload with zero capture/stream/console errors
+and USB-drop/ISR-log counters; the functional pass is not deadline acceptance.
+An initial untimed setup failure with one console-input byte dropped is also
+preserved. Restore non-LTO. Prior breaches, console-input attribution, full
+capacity/soak, runtime-memory, physical/listening and active-import gates stay open.
+
+**2026-09-28 foreground recording normalization — rejected, gate still partial:**
+[Snapshot model, identities and paired evidence](callback-performance-log.md#2026-09-28--recording-normalization-in-foreground-snapshots)
+record eight passing focused tests and three builds. Linked Process loses two
+64-bit divisions, but larger snapshots add 64 bytes to the recording session.
+Paired whole-workload means regress **0.482% / 0.488%**; peaks are
+**94.2169% / 96.7744%**, with opposing paired changes. Both runs complete with
+zero capture/stream/console errors and USB-drop/ISR-log counters. Capture runs
+for its 20-second limit within the 90-second screens; this is not continuous
+recording acceptance. Restore original code/storage. Prior breaches, console
+attribution, capacity/soak, runtime-memory, physical/listening and active-import
+gates remain open.
+
+**2026-09-28 scheduler anchor conversion cache — rejected, gate still partial:**
+[Exact cache model, identities and measurements](callback-performance-log.md#2026-09-28--scheduler-frame-anchor-conversion-cache)
+record 78 passing scheduler/transport tests and three builds. Linked conversion
+sites decrease, but paired whole-callback means are flat (**+0.021% / +0.020%**);
+peaks **97.2577% / 96.4571%** do not establish a consistent improvement.
+Both runs complete with zero capture/stream/console errors and USB-drop/ISR-log
+counters. Restore the original scheduler state. Event/gate-deadline caching is
+a separate experiment requiring complete invalidation. Prior breaches,
+console-input attribution, capacity/soak, runtime-memory, physical/listening
+and active-import gates remain open.
+
+**2026-09-28 tanf range-reduction placement — rejected, gate still partial:**
+[Linked placement, startup audits and paired evidence](callback-performance-log.md#2026-09-28--tanf-range-reduction-code-in-itcm)
+record 51 passing focused tests and three builds. Mean callback cycles rise
+**0.177% / 0.192%** for 608 more ITCM bytes. Peaks are **97.3700% / 87.6548%**,
+but the worst is essentially unchanged from the reference's 97.6894%; two
+short screens do not establish dependable worst-case headroom. Both runs have
+zero capture/stream/console errors and USB-drop/ISR-log counters. Restore only
+the range helper to QSPI; accepted wrapper/kernel placement remains. Large-angle
+paths are unmeasured. Prior breaches, console-input attribution, capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
+**2026-09-28 cutoff exp2 mapping — rejected, gate still partial:**
+[Numerical sweep, image identities and fresh controls](callback-performance-log.md#2026-09-28--cutoff-lock-exp2-mapping)
+record eight passing tests and three builds. Candidate means are effectively
+flat (**-0.001% / +0.011%**) against fresh controls; peaks **88.4102% / 95.4675%**
+versus **88.0421% / 96.8946%** change in opposite directions. All four screens
+have zero capture/stream/console errors and USB-drop/ISR-log counters. Restore
+the original cutoff mapping; host numerical coverage does not establish physical
+response/listening acceptance. Earlier breaches, console-input attribution,
+capacity/soak, runtime-memory, physical/listening and active-import gates remain open.
+
+**2026-09-28 modulation exponential polynomial — rejected, gate still partial:**
+[Numerical/placement evidence, identities and paired measurements](callback-performance-log.md#2026-09-28--scalar-modulation-exponential-polynomial)
+record 136 passing focused tests and three startup-audited builds. Means rise
+**0.280% / 0.285%**, with mixed peaks **95.5652% / 90.8067%**. Numerical sweeps
+meet the existing 1.2e-7 bound; this does not establish target-wide numerical or
+listening acceptance. Both screens have zero capture/stream/console errors and
+USB-drop/ISR-log counters. Restore libm and retain its accepted ITCM table.
+Earlier breaches, console-input attribution, capacity/soak, runtime-memory,
+physical/listening and active-import gates remain open.
+
+**2026-09-28 bounded sine polynomial — rejected, gate still partial:**
+[Numerical bounds, linked placement, identities and timing](callback-performance-log.md#2026-09-28--bounded-lfo-sine-polynomial)
+record 140 passing focused tests and three startup-audited builds. Means rise
+**0.307% / 0.311%** for 208 more ITCM bytes; peaks **96.9169% / 94.3725%** show
+no consistent improvement. Both screens have zero capture/stream/console errors
+and USB-drop/ISR-log counters. Restore CMSIS and retain its accepted ITCM table.
+The numerical sweep does not replace listening or full-load validation. Earlier
+breaches, console-input attribution, capacity/soak, runtime-memory, physical/
+listening and active-import gates remain open.
+
+**2026-09-28 Mono capacity count — rejected, gate still partial:**
+[Ownership, linked code, identities and matched comparisons](callback-performance-log.md#2026-09-28--mono-held-key-capacity-count)
+record 22 passing focused tests and three builds without static RAM growth.
+Callback means rise 0.163% / 0.169%; the worst peak rises from 96.15% to 97.78%.
+Both screens complete MIDI bursts, file cycling and 20-second internal capture
+with sampled/final counters zero. The candidate is restored. Full 64-key ledger
+behavior is host-tested only; this workload does not fill that ledger. A future
+full-ledger timing comparison needs matched controls. Earlier breaches and all
+full-load, physical/listening and active-import acceptance remain open.
+
+**2026-09-28 LFO sample-rate limits cache — rejected, gate still partial:**
+[Ownership, linked code, identities and pitch-follow comparisons](callback-performance-log.md#2026-09-28--voice-lfo-sample-rate-limits-cache)
+record 121 passing focused tests and three builds. With pitch-follow verified
+ON in every LFO, means rise **0.174% / 0.193%**. Peaks **88.7858% / 95.9194%**
+are both lower, but worst-case headroom is effectively unchanged from 96.1458%.
+All four candidate/reference screens have zero capture/stream/console errors
+and USB-drop/ISR-log counters. Restore the cache implementation; retain the
+optional benchmark flag with default OFF. Earlier breaches, console-input
+attribution, capacity/soak, runtime-memory, physical/listening and active-import
+gates remain open.
+
+**2026-09-28 committed release summary — rejected, gate still partial:**
+[Ownership, boundary tests, identities and timing](callback-performance-log.md#2026-09-28--committed-sequence-release-summary)
+record 65 passing focused tests and three builds without static RAM growth.
+Means rise **1.559% / 1.554%**; peaks rise to **98.2340% / 98.5704%**. Both
+screens complete bursts, file cycling and internal capture with zero sampled/
+final error counters. Restore the row scan. Pending edits must remain inaudible
+until their existing commit boundary in any future summary. Earlier breaches
+and all full-load, physical/listening and active-import acceptance remain open.
+
+**2026-09-28 inline LFO idle paths — rejected, gate still partial:**
+[Scope, linked code, identities and fresh controls](callback-performance-log.md#2026-09-28--inline-voice-lfo-idle-paths)
+record 121 passing focused tests and three builds. Means rise **0.166% / 0.164%**
+against fresh controls; peaks **94.6290% / 97.0325%** have opposing changes.
+All four screens complete bursts, file cycling and internal capture with zero
+sampled/final error counters. The supported workload uses enabled LFOs, not a
+user Off mode. Restore the existing ITCM Advance. Earlier breaches and all
+full-load, physical/listening and active-import acceptance remain open.
+
+**2026-09-28 guarded arp insertion — rejected, gate still partial:**
+[Ordering contract, linked code, identities and timing](callback-performance-log.md#2026-09-28--bounded-arp-insertion-with-original-tie-ordering)
+record 43 passing focused tests and three builds. Means rise **0.442% / 0.429%**;
+peaks **91.7223% / 91.4935%** improve the observed worst but have mixed paired
+changes. Both screens complete bursts, file cycling and internal capture with
+zero sampled/final counters. Restore the existing sort. Full 64+16 event bounds
+are host-tested, not measured with sixteen active arps on device. Any future
+burst comparison must preserve equal-key admission order and use matched
+controls. Earlier breaches and all full-load, physical/listening and active-
+import acceptance remain open.
+
+**2026-09-28 arpeggiator order cache — rejected, gate still partial:**
+[Invalidation, linked state, identities and timing](callback-performance-log.md#2026-09-28--cached-arpeggiator-pitch-ordering)
+record 43 passing focused tests and three builds. Means rise **0.081% / 0.063%**;
+peaks **94.7298% / 87.6485%** are slightly lower, without dependable tail
+qualification. Both screens complete bursts, file cycling and internal capture
+with zero sampled/final counters. Restore the original sort. The workload uses
+one active arp; any full-chord/sixteen-arp comparison needs matched controls.
+Earlier breaches and all full-load, physical/listening and active-import
+acceptance remain open.
+
+**2026-09-28 primary-event deadlines — rejected, gate still partial:**
+[Mapping rules, linked code, identities and timing](callback-performance-log.md#2026-09-28--cached-primary-event-frame-deadlines)
+record 110 passing focused tests and three builds. Means improve **0.185% /
+0.187%**, but both paired peaks worsen to **97.7133% / 91.6675%**. Restore
+original scheduling. Both clean screens finish bursts, file cycling and capture
+with zero sampled/final counters. An earlier untimed setup dropped five console
+input bytes; its failed capture/counters are preserved separately. Any revisit
+must compare bursts and external-MIDI-servo timing as well as internal-clock
+means. Earlier breaches, console-input attribution and all full-load,
+physical/listening and active-import acceptance remain open.
+
+**2026-09-28 voice gate deadlines — rejected, gate still partial:**
+[Ownership, linked state, identities and melodic timing](callback-performance-log.md#2026-09-28--cached-voice-gate-deadlines)
+record 230 passing focused tests and three builds. Fresh controls use two
+four-lane Poly Tracks with 96-tick gates, rather than ungated drum rows.
+Candidate means rise **0.719% / 0.720%**, with worse paired peaks **93.4783% /
+94.5731%**. All four screens complete bursts, file cycling and capture with
+zero sampled/final counters. Restore original gate calculations and DTCM
+usage. Exact release timing is host-tested; external MIDI timing and all
+full-load, physical/listening and active-import acceptance remain open.
+
+**2026-09-28 prepared source fades — rejected, gate still partial:**
+[Rate/lock semantics, ARM layouts, identities and timing](callback-performance-log.md#2026-09-28--foreground-source-fade-frame-preparation)
+record 307 Daisy and six shared tests plus three builds. Fresh controls show
+mean regressions **1.494% / 1.536%**; lower observed peaks **96.8554% / 87.2685%**
+do not qualify reliable tail savings. All four screens finish bursts, file
+cycling and capture with zero sampled/final counters. Restore callback
+conversion and original 312-byte records. The measured workload has active
+crossfades and zero fade-in/out; any revisit after record compaction needs both
+ordinary and fade-enabled comparisons. Earlier breaches and all full-load,
+physical/listening, external-MIDI and active-import acceptance remain open.
+
+**2026-09-28 compact prepared zones — rejected, gate still partial:**
+[Ownership, equivalence, ARM layouts and matched timing](callback-performance-log.md#2026-09-28--compact-prepared-zone-records)
+record 292 focused tests and three builds. Four maps save 799,744 SDRAM bytes,
+but means rise **1.553% / 1.559%**. Observed peaks **92.3073% / 93.1817%**
+do not establish reliable tail savings. Both screens complete bursts, file
+cycling and capture with zero sampled/final counters. Restore original records;
+direct output accumulation remains active. Any record-split revisit must avoid
+the extra full-template/source copy and repeat timing before adding derived DSP
+state. Earlier breaches and all full-load, physical/listening, external-MIDI
+and active-import acceptance remain open.
+
+**2026-09-28 typed compact composition — rejected, gate still partial:**
+[Typed ownership, linked copies, identities and fresh controls](callback-performance-log.md#2026-09-28--typed-compact-trigger-composition)
+record all 976 Daisy tests passing and three builds. Four maps save 814,080
+SDRAM bytes, but means rise **0.974% / 0.961%** and paired peaks are mixed
+(**86.6388% / 90.7575%** versus **97.9406% / 85.5121%**). All four screens
+finish bursts, file cycling and capture with zero sampled/final counters.
+Restore original records; direct accumulation remains active. The one-layer
+workload does not qualify full-zone pressure, and zero stream underruns/internal
+recording do not establish output continuity. Earlier breaches, independent
+output capture/listening, external-MIDI, full-load/soak and active-import gates
+remain open.
+
+**2026-09-29 sample-memory diagnostic — gate still partial:**
+The [byte-controlled source comparison](callback-performance-log.md#2026-09-29--byte-controlled-resident-sample-memory-comparison)
+passes four interleaved 90-second screens and 998 Daisy tests. SRAM reduces
+mean about 0.54%, but peaks remain 86.90% / 86.58%. The diagnostic reserves and
+copies one 512-frame fixture per boot; it is not retained as a production cache.
+No new SSL acquisition was made. Output continuity, the provisional D2 fault,
+longer/full load, physical listening and complete HV-019 acceptance stay open.
+
+**2026-09-29 batch grouping/frame arithmetic — gate still partial:**
+The [integrated independent trials](callback-performance-log.md#2026-09-29--owned-batch-group-cache-and-integrated-exact-frame-arithmetic)
+pass four 90-second screens. Group-cache peaks are 83.89% / 84.89%; exact-frame
+peaks are 75.05% / 88.86%. No candidate reaches repeatable sub-80% peaks, and
+neither is adopted. Combined/longer timing, output capture, the provisional
+SRAM fault, listening and full capacity acceptance remain open.
+
+**2026-09-29 source reset/cache retention — rejected, gate still partial:**
+The [independent reset/memo trials](callback-performance-log.md#2026-09-29--source-reset-and-retained-exponent-cache-trials)
+pass four 90-second screens and 998 Daisy tests per candidate. Peaks remain
+86.9–88.7%, with negligible mean change. Original behavior is restored; there
+is no new independent output acquisition. Longer/full load, output continuity,
+physical listening and the provisional SRAM fault remain unresolved.
+
+**2026-09-29 render-offset trial — rejected, gate still partial:**
+The [loop-start comparison](callback-performance-log.md#2026-09-29--starting-the-render-loop-at-the-active-offset-rejected)
+passes 997 Daisy tests and two workload screens, but mean rises about 5.04%
+and peaks are 92.00% / 79.70%. Original code is restored. No output acquisition
+was made; the 80% target and complete output/listening/capacity gates stay open.
+
+**2026-09-29 combined burst trial — gate still partial:**
+The [group-cache/exact-frame combination](callback-performance-log.md#2026-09-29--combined-group-cache-and-exact-frame-arithmetic-not-retained)
+passes 998 Daisy / 514 shared tests and two workload screens. Peaks remain
+86.65% / 83.10%, with no mean gain. It is not retained; longer/full load,
+independent output, physical listening and the provisional SRAM fault stay open.
+
+**2026-09-29 runtime-helper placement — promising short pair, gate partial:**
+The [matched runtime-helper comparison](callback-performance-log.md#2026-09-29--address-controlled-runtime-helper-sram-placement)
+reduces mean about 0.33% and repeats at 75.30% / 75.66% peaks. The padded
+diagnostic is not adopted: integrated and longer-load timing, independent
+output, the provisional SRAM fault and full capacity/listening gates remain
+open. The initially unsafe shared constructor dependency was excluded before
+any flash; retain the startup and narrow unwind-descriptor constraints.
+
+**2026-09-29 two-body ITCM trial — not retained, gate partial:**
+The [matched live-batch placement](callback-performance-log.md#2026-09-29--matched-two-body-live-batch-itcm-placement-not-retained)
+passes four workload screens and all build/address checks. Mean changes only
+about -0.03%, and candidate peaks remain 82.81% / 94.18%. The layout is not
+retained. Independent output, longer/full load, listening and full HV-019
+acceptance remain open.
+
+**2026-09-29 integrated runtime helpers — partial gain, gate open:**
+The [unpadded retest](callback-performance-log.md#2026-09-29--integrated-runtime-helper-placement-partial-gain)
+passes two screens at 74.96% / 85.68% peaks, with about 0.61% lower mean than
+the earlier D2 pair. This does not qualify the 80% target. No SSL acquisition
+was made; the debugger fault, independent output, longer/full load and human
+listening remain open. Placement is still provisional.
+
+**2026-09-29 specialized render loops — longer qualification fails target:**
+The [Mono/stereo specialization](callback-performance-log.md#2026-09-29--specialized-monostereo-sample-loops)
+passes 998 Daisy tests and two short screens at 74.66% / 74.75%, but a fresh
+600-second run reaches 86.37%. Seven of 600,000 inner callbacks are >=80%,
+none overruns; all 120 windows are present and workload assertions pass.
+The additional 4.2 KiB of ITCM is not adopted on this evidence. No independent
+output capture was made; the debugger fault, output, full capacity and human
+listening gates remain open. Continue with longer burst attribution.
+
+**2026-09-29 longer burst attribution — diagnostic evidence, gate open:**
+The [600-second focused capture](callback-performance-log.md#2026-09-29--longer-focused-burst-attribution)
+passes 895 bursts, nine Pattern cycles and all 120 timing windows. Eleven
+selected >=80% callbacks contain 19/35 admissions and 12/16 starts, with no
+recorded IRQ overlap; the worst inner callback is 458,008 cycles. Detail timing
+does not qualify normal-image capacity. Output, debugger fault, full-load and
+human listening checks remain open.
+
+**2026-09-29 debugger controls — original fault remains unresolved:**
+The [matched attach/halt/read/resume checks](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
+complete five times on the unchanged image and five times on the provisional
+SRAM image. Both respond after each resume; all five SRAM code dumps match the
+ELF. A control-side probe connection failure succeeds on retry. The original
+UNALIGNED fault neither recurs nor gains a demonstrated cause; recovery and
+full hardware acceptance remain open.
+
+**2026-09-29 held-key bitmap — rejected, gate open:**
+The [free-slot bitmap](callback-performance-log.md#2026-09-29--held-key-free-slot-bitmap-rejected)
+passes 999 tests and both 90-second screens, but mean rises about 1.07% and
+peaks remain 88.51% / 87.54%. Original scans are restored. No independent output
+capture was made; peak margin, recovery, full load and human listening stay open.
+
+**2026-09-29 held-policy reuse — rejected, gate open:**
+The [immutable policy cache](callback-performance-log.md#2026-09-29--immutable-held-policy-reuse-rejected)
+passes 998 tests and both 90-second screens, but mean is unchanged and peaks
+remain 89.71% / 90.05%. Original lookup is restored. No output acquisition
+was made; peak margin, recovery, full load and human listening remain open.
+
+**2026-09-29 combined burst candidate — target unmet:**
+The [group/render/runtime combination](callback-performance-log.md#2026-09-29--combined-group-cache-specialized-render-and-runtime-placement)
+passes 999 tests and both short screens. Mean improves about 1.27% versus the
+provisional D2 pair, but peaks are 74.24% / 81.93%; no longer qualification or
+SSL acquisition follows this pair. Recovery, output and full acceptance remain open.
+
+**2026-09-29 cached validation — not retained:**
+The [private proof reuse](callback-performance-log.md#2026-09-29--reusing-private-batch-validation-not-retained)
+passes 999 tests and both short screens, but mean rises about 0.44% against the
+group-cache comparison and peaks remain 86.60% / 85.55%. No output acquisition
+was made. Independent output, recovery and full capacity remain open.
+
+**2026-09-29 validation-cache combination — not retained:**
+The [combined proof-cache trial](callback-performance-log.md#2026-09-29--validation-cache-combination-not-retained)
+passes 1,000 tests and both short screens but peaks at 73.86% / 83.87%. Mean
+changes only -0.09% against the preceding combination. No independent output
+capture was made; longer capacity, output, recovery and listening remain open.
+
+**2026-09-29 matched prefetch — qualification failed:**
+The [PLD/NOP comparison](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed)
+keeps all addresses fixed and passes 997 tests. Short PLD peaks are 76.76% /
+76.72%, but fresh longer qualification reaches 91.01% and is deliberately
+interrupted after the target failure. Saved evidence has 43 complete windows /
+215,000 inner calls, two >=80% and one >=90% callback, no >100% callbacks and
+zero sampled SD underruns/drops. This is not a completed ten-minute soak.
+Hints are not retained; independent output, recovery and full acceptance remain open.
+
+**2026-09-29 deferred DSP — isolated candidate not retained:**
+The [owned pending-DSP experiment and address-matched control](callback-performance-log.md#2026-09-29--deferred-voice-dsp-with-an-address-matched-eager-control)
+pass 999 host tests, three device builds and all four short workload screens.
+Deferred peaks are 81.25% / 86.30%, eager 88.46% / 87.87%; mean is unchanged
+and >=80% counts are four versus three. Extra state consumes 2,760 DTCM bytes.
+This does not establish repeatable headroom; no matching SSL capture or longer
+qualification is claimed. Exact image identities, erase-error/retry evidence and
+all workload/window counts are in the linked record. Combined/accepted-placement
+trials, recovery, output/listening and full capacity acceptance remain open.
+
+**2026-09-29 deferred combination — not retained:**
+The [combined pending-DSP trial](callback-performance-log.md#2026-09-29--deferred-dsp-combined-with-grouping-render-and-runtime-changes)
+passes 1,001 tests and both complete short workloads, but outer peaks are 81.62%
+/ 80.93%. Mean rises about 0.18% versus the combination without pending DSP.
+No longer qualification or matching output capture is claimed; recovery,
+accepted-placement testing, output/listening and full capacity remain open.
+
+**2026-09-29 accepted-placement deferred DSP — rejected:**
+The [accepted-placement pair](callback-performance-log.md#2026-09-29--deferred-dsp-on-accepted-placement-not-retained)
+passes both complete workloads but peaks at 83.06% / 99.66%, with mean about
+0.38% higher than the accepted reference. Eleven inner calls reach >=80%, three
+reach >=90%, none exceed budget; SD underruns/drops and missing windows remain
+zero. The candidate is not retained. Accepted source is restored and its three
+binaries reproduce prior reference hashes; final detailed attribution/device
+restoration are separate. Output/listening, recovery and full capacity stay open.
+
+**2026-09-29 final attribution and accepted-image restoration:**
+The [final diagnostic and iteration decision](callback-performance-log.md#2026-09-29--final-deferred-dsp-attribution-and-iteration-decision)
+confirm eight skipped DSP setups in the worst selected callback, with admission,
+queue and rendering costs still dominant. The detailed image reaches 102.76%
+and one over-budget callback; no independent output capture was made on it.
+The concrete experiment round is exhausted without repeated <80% acceptance.
+All 997 accepted-source tests and three builds pass; restore normal image
+`0750670d5d0a2110b560fdb43962bae2573ec5a604595ec5e4522ab1f953d33d`.
+Both boards pass readiness and task loggers stop afterward. This restoration is
+not a new capacity run. The accepted reference's recorded peaks remain 98.68%
+/ 98.76%. Keep full capacity/soak, earlier partial-block attribution, listening
+and the original SRAM/debugger fault open; do not adopt archived experiments.
+
+**2026-09-29 user acceptance — combined candidate retained:**
+The user accepts **81.62% / 80.93%** as sufficient and requests the exact combined
+candidate be committed. This supersedes the rejection/restoration decisions
+above for that bundle. [Retained components, identities and evidence](callback-optimization-notes.md)
+remain explicit; the original two short screens are not relabeled as longer
+qualification. Profile SHA256:
+`435ea62f2b9fab241db645207ea0919dcda4c3f9e4dcfcaf9ac24c4fbb684147`;
+normal SHA256:
+`ee5c8febfd6805323dbe55539434243d671a2de7eccf2a57710f78e8f08a9703`.
+Keep the unreproduced SRAM/debugger fault, longer/mixed capacity and soak,
+exact-image output checks, earlier partial-block findings and listening open.
+The clean SSL capture on the prefetch image does not qualify this bundle.
+Continuation is authorized; none of these validation checks is marked passed.
+
+**2026-09-29 independent SSL acquisition — partial pass:**
+The [idle and loaded output checks](callback-performance-log.md#2026-09-29--independent-ssl-output-check-after-prefetch-trial)
+record zero detected suspect events over 20 seconds idle and 330 seconds bracketing
+186.054 seconds of the complete workload. Direct ALSA capture returns exact frame
+counts, no errors/overruns or clipping; all 275 bursts, three Pattern cycles and
+960,000 recording frames pass. Daisy diagnostic image SHA256 is
+`ce70f416be0d37192ba2920109e1b3051cff1d71bb5fbfffd1f76561f59b6c02`;
+ESP reports 0.5.0 / Sep 22 2026 23:07:33 / ELF prefix `64237e057`.
+The final-left-channel probe bypasses the musical mix. Threshold/sensitivity,
+excluded edges and the earlier synthetic eight-frame miss limit this result;
+earlier physical partial-block findings are not explained or closed. Peak timing
+is 88.67%, so capacity, longer qualification, listening and full acceptance remain
+open. Exact setup, identities and evidence are in the linked performance record.

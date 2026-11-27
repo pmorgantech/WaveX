@@ -5,7 +5,7 @@ screen and the foreground session owner. Both firmware images compile; host test
 exercise the real codec, file job, session, Bank owner and UI lifecycle. Reboot, card
 interruption, memory-pressure recovery and callback timing remain open in
 [HV-007](../hardware-validation.md#hv-007--project-save-load-and-recovery) and the
-Project 4.0 checks in [HV-050](../hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-30-the-global-cursor-and-the-browse--edit--play-root)
+Project 4.0 checks in [HV-050](../hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation)
 (050k). [Pattern management and queued launch](pattern-management.md) are connected;
 [Song management and execution](song-sequencing.md) use the same persisted records.
 
@@ -323,5 +323,5 @@ Two live transaction documents (current and scratch) consume about 14.6 MiB of t
 shared SDRAM arena (7.30 MiB each), plus the Bank owner's candidate while a Load
 runs. Allocation failure must preserve the current session rather than evicting its
 dependencies. Physical validation of the Pool-based Project remains open in
-[HV-048](../hardware-validation.md#hv-048--instrument-pool-and-project-20) and
-[HV-050](../hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-30-the-global-cursor-and-the-browse--edit--play-root).
+[HV-048](../hardware-validation.md#hv-048--voice-pool-and-project-20) and
+[HV-050](../hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation).
