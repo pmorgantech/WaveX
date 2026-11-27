@@ -226,6 +226,9 @@ void OnCvCalGet(const WaveX::Protocol::CvCalGetMessage& m);
 void OnCvTest(const WaveX::Protocol::CvTestMessage& m);
 // Load the persisted calibration table (call once at boot, after SD mount).
 void LoadCvCalFromSd();
+// Main loop: writes a requested CV calibration save once storage is idle and
+// reports the outcome in MSG_CV_CAL_RESP (CvCalSaveSchedule).
+void PumpCvCalSave();
 // Storage arbitration (storage/storage_arbiter.hpp). Main-loop only.
 WaveX::Storage::Owners BusyStorageOwners();
 bool StorageBusy(WaveX::Storage::Owners conflicts);

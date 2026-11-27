@@ -40,6 +40,9 @@ constexpr Owners kExclusive = kAllOwners;
 // the retired-PCM collector, the browse tag filter and the debug SD verbs.
 constexpr Owners kAnyJob = kAllOwners & ~kCardFormat;
 constexpr Owners kRecording = kAllOwners & ~Owner::kRecording;
+// The CV calibration table's deferred save writes one small file: anything
+// but the Voice audition, which holds Sample leases, not the card, waits it out.
+constexpr Owners kCvCalSave = kAllOwners & ~kVoicePreview;
 constexpr Owners kProject = kAllOwners & ~Owner::kProject;
 // The Bank's own Loader use is part of its job, so kLoader counts only while
 // the Bank is idle (AudioEngine applies that).

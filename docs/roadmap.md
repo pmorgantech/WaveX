@@ -520,11 +520,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Low**
 
-- **CV calibration save blocks the main loop:** `OnCvCalSet` with
-  `persist` runs `CheckSaveSpace` (`f_getfree`, which can scan the FAT)
-  and an open/write/close inline in the message handler. The response does
-  not report whether the save succeeded. Moving it to a deferred save is a
-  behaviour decision.
 - **SFZ:**
   - `#include` is rejected, not followed. Following it needs the loader to
     read nested files.

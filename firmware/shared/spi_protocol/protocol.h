@@ -2187,9 +2187,16 @@ struct SampleMemStatusMessage {
 // CV calibration for one analog group (Stage A/B - mirrors CvCal in
 // firmware/daisy/src/cv/cv_cal.hpp; see analog-voice-board.md §3).
 // Used by MSG_CV_CAL_SET (E->D) and MSG_CV_CAL_RESP (D->E).
+// MSG_CV_CAL_RESP's `persist` byte: what the reply reports besides the
+// group's current table. The Daisy answers a persisting SET at once with
+// kCvCalRespValues, then again with the save's outcome once storage is idle.
+constexpr uint8_t kCvCalRespValues = 0;
+constexpr uint8_t kCvCalRespSaved = 1;
+constexpr uint8_t kCvCalRespSaveFailed = 2;
+
 struct CvCalMessage {
     uint8_t group;        // 0..WAVEX_ANALOG_CV_GROUPS_MAX-1
-    uint8_t persist;      // SET only: 1 = also write the table to SD
+    uint8_t persist;      // SET: 1 = also write the table to SD; RESP: kCvCalResp*
     uint8_t reserved[2];  // alignment/future
     float vcf_cut_gain;
     float vcf_cut_off;

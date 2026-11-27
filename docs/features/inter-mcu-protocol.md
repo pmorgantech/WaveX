@@ -116,9 +116,9 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_META | 0x3D | D→E | `SampleMetadata{sample_id, generation, sample_rate, total_frames, start_frame, end_frame, loop_start, loop_end, gain_db_x10, fade_in_ms, fade_out_ms, channels, bits_per_sample, loop_enabled, channel_mode, flags, loop_crossfade_ms, used_by, name[48], backend_session}` | authoritative per-sample record (roadmap 1.5.5 item 1), owned by the Daisy and pushed on every change — geometry, edit markers, fades, and load/resident state in one place so playback and display paths cannot disagree. `generation` bumps on PCM or channel-mapping changes, not on marker edits, so a waveform cache scoped to one backend session and keyed on (sample_id, generation) survives region-only edits. Since protocol 2 the record carries `used_by` (Track mask) and `flags` bit 0 resident / bit 1 pinned; a record pushed with the resident bit clear means "unloaded, forget it" |
 | MSG_SAMPLE_META_REQ | 0x3E | E→D | `SampleMetaReqMessage{sample_id}` | request a metadata resend; `sample_id` 0 means "every loaded sample" (how the frontend repopulates after its own restart) |
 | MSG_ENVELOPE_REQ | 0x3F | E→D | `EnvelopeReqMessage{sample_id, columns, start_frame, end_frame, backend_session}` | request a min/max envelope for a frame window (roadmap 1.5.5 item 2), not decimated samples — avoids the aliasing the decimated preview it replaced (`MSG_PREVIEW_REQ` 0x0A / `MSG_WAVE_CHUNK` 0x11, retired in protocol 3; values not reused) was prone to. `sample_id` 0 = most recently loaded; `columns` clamped to `MAX_ENVELOPE_COLUMNS` (1280) |
-| MSG_CV_CAL_SET | 0x40 | E→D | `CvCalMessage{group, persist, 7×float}` | apply one group's CV calibration; `persist=1` also writes the table to SD; Daisy replies with MSG_CV_CAL_RESP |
+| MSG_CV_CAL_SET | 0x40 | E→D | `CvCalMessage{group, persist, 7×float}` | apply one group's CV calibration; `persist=1` also requests an SD save of the whole table; Daisy replies with MSG_CV_CAL_RESP at once, and again with the save outcome once storage is idle |
 | MSG_CV_CAL_GET | 0x41 | E→D | `CvCalGetMessage{group}` | request one group's calibration |
-| MSG_CV_CAL_RESP | 0x42 | D→E | `CvCalMessage` (persist unused) | reply to SET and GET |
+| MSG_CV_CAL_RESP | 0x42 | D→E | `CvCalMessage` (`persist` = `kCvCalRespValues` / `kCvCalRespSaved` / `kCvCalRespSaveFailed`) | reply to SET and GET; a persisting SET gets a second reply carrying the save outcome |
 | MSG_CV_TEST | 0x43 | E→D | `CvTestMessage{group, enable, cutoff, resonance, vca}` | calibration procedure: while enabled, the control tick stages these fixed CVs instead of the paraphonic law |
 | MSG_ENVELOPE_CHUNK | 0x44 | D→E | `EnvelopeChunkMessage{sample_id, generation, start_frame, end_frame, total_columns, first_column, columns, channels, encoding, backend_session}` + `EnvelopeColumn8{min_sample, max_sample}[columns × channels]`, channel-interleaved per column | reply to `MSG_ENVELOPE_REQ`; self-describing (repeats the whole window + generation) so a frontend that missed a chunk or has since moved the view can tell without keeping request state |
 | MSG_SAMPLE_SELECT | 0x45 | E→D | `SampleSelectMessage{sample_id, slot, reserved}` | binds `sample_id` for playback on `slot` (0..15, matches `MSG_NOTE_ON`'s channel & 0x0F); `sample_id` 0 clears that slot's binding, so its note-on drops rather than falling back to any other slot's or the most-recently-loaded sample (roadmap Phase 2.5 item 1, "retire the fallback" - the any-channel single-selection behaviour this replaced) |
@@ -516,9 +516,9 @@ confirmed ID is no longer present. See [architecture](../architecture.md#card-sa
 for foreground timing and resident-sample behavior.
 
 Save admission adds `VOICE_ERROR_NO_SPACE` and `SEQ_FILE_NO_SPACE`; query
-failure remains an I/O error. CV calibration uses its existing boolean storage
-result/logging path; `MSG_CV_CAL_RESP` still reports the runtime table, not
-successful persistence.
+failure remains an I/O error. CV calibration saves are deferred to the main loop until no storage job owns
+the card; the follow-up `MSG_CV_CAL_RESP` reports `kCvCalRespSaved` or
+`kCvCalRespSaveFailed` (no-space and I/O failures both read as failed).
 
 ## Track page readback (additive to protocol 6)
 

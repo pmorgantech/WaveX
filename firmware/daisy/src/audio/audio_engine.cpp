@@ -36,6 +36,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "sys/dma.h"  // For cache management
 
 #include "../bss_static.hpp"
+#include "../cv/cv_cal_save.hpp"
 #include "../cv/cv_cal_store.hpp"
 #include "../cv/cv_group_router.hpp"
 #include "../sequencer/sequencer_transport.hpp"
@@ -390,6 +391,7 @@ static SnapshotMailbox<CvTestParams> s_cv_test_mailbox;
 
 // Dedicated FIL for the calibration table (main-loop file I/O only).
 static FIL s_cvcal_file;
+static WaveX::Cv::CvCalSaveSchedule s_cvcal_save;
 
 // Explicit initialization before audio starts; CPU-only, no DMA access.
 static LiveNoteRuntime s_live_notes WAVEX_DTCM_DATA;
@@ -2053,7 +2055,9 @@ static bool refill_sd_buffer() {
     // succeed. 20 ms is well inside the ring's ~42 ms of headroom, so a
     // transient error costs no audio if the next attempt works.
     if (s_io_backoff_until_ms != 0) {
-        if (System::GetNow() < s_io_backoff_until_ms) {
+        // Signed difference: a deadline set just before GetNow() wraps would
+        // otherwise read as ~49 days away and stall the refill.
+        if (static_cast<int32_t>(System::GetNow() - s_io_backoff_until_ms) < 0) {
             return false;
         }
         s_io_backoff_until_ms = 0;
@@ -3027,13 +3031,13 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
 
 // --- CV calibration workflow (item 5 stage 4; analog-voice-board.md §3).
 // All main-loop message-handler context: SetGroupCal publishes the backend's
-// complete calibration table for the next control tick; SD I/O is blocking
-// FatFS on the main loop.
+// complete calibration table for the next control tick. The SD save is
+// deferred to PumpCvCalSave, out of the message handler.
 
-static void SendCvCalResp(uint8_t group) {
+static void SendCvCalResp(uint8_t group, uint8_t status = WaveX::Protocol::kCvCalRespValues) {
     const CvCal& c = s_cv_backend.GroupCal(group);
     CvCalMessage resp(group,
-                      0,
+                      status,
                       c.vcf_cut_gain,
                       c.vcf_cut_off,
                       c.vcf_q_gain,
@@ -3060,19 +3064,25 @@ void OnCvCalSet(const CvCalMessage& m) {
     cal.cutoff_k = m.cutoff_k;
     s_cv_backend.SetGroupCal(m.group, cal);
 
-    if (m.persist) {
-        CloseWav();  // free-space discovery and writes own the foreground SD path
-        CvCal table[WAVEX_ANALOG_CV_GROUPS_MAX];
-        for (uint8_t g = 0; g < WAVEX_ANALOG_CV_GROUPS_MAX; ++g) {
-            table[g] = s_cv_backend.GroupCal(g);
-        }
-        const bool saved = WaveX::Cv::SaveCvCalTable(s_cvcal_file, table);
-        (void)saved;  // Saving is required even when its diagnostic is disabled.
-        if (s_hw)
-            WAVEX_HOT_PATH_LOG(
-                "CV CAL: group %u applied, persist %s", (unsigned)m.group, saved ? "OK" : "FAILED");
-    }
+    if (m.persist)
+        s_cvcal_save.Request(m.group, System::GetNow());
     SendCvCalResp(m.group);
+}
+
+void PumpCvCalSave() {
+    if (!s_cvcal_save.Due(System::GetNow(), StorageBusy(Storage::Conflicts::kCvCalSave)))
+        return;
+    const uint8_t group = s_cvcal_save.Take();
+    CloseWav();  // free-space discovery and writes own the foreground SD path
+    CvCal table[WAVEX_ANALOG_CV_GROUPS_MAX];
+    for (uint8_t g = 0; g < WAVEX_ANALOG_CV_GROUPS_MAX; ++g) {
+        table[g] = s_cv_backend.GroupCal(g);
+    }
+    const bool saved = WaveX::Cv::SaveCvCalTable(s_cvcal_file, table);
+    if (s_hw)
+        WAVEX_HOT_PATH_LOG("CV CAL: table save %s", saved ? "OK" : "FAILED");
+    SendCvCalResp(group,
+                  saved ? WaveX::Protocol::kCvCalRespSaved : WaveX::Protocol::kCvCalRespSaveFailed);
 }
 
 void OnCvCalGet(const CvCalGetMessage& m) {

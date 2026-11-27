@@ -52,6 +52,13 @@ versioning and release process.
     headers already read without bounding the stall.
   - A linker assert keeps the CDC class records and other background
     data outside the non-cacheable DMA window.
+- CV calibration Save no longer writes the SD card inside the Daisy's
+  message handler. The Daisy applies the values and replies at once, then
+  writes the table once no storage job owns the card and reports the
+  outcome. The ESP32 Save softkey shows Saving, Saved or Save failed;
+  before, a failed save was invisible.
+- WAV audition's 20 ms SD retry back-off survives the millisecond tick
+  wrap; a failure just before the wrap stalled the refill for ~49 days.
 
 - Sequencer timing and capture on the Daisy:
   - `LIVE_ERASE` erases the step the held Track fires in the coming

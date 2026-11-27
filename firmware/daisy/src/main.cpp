@@ -1282,6 +1282,7 @@ int main(void) {
         // It follows the deadline-driven streaming refill; a LOAD closes the
         // audition first, while a lightweight PROBE yields between files.
         WaveX::AudioEngine::PumpSaveRecovery();
+        WaveX::AudioEngine::PumpCvCalSave();
         WaveX::AudioEngine::PumpRecording();
         WaveX::AudioEngine::PumpProjectSession();
         WaveX::AudioEngine::PumpSampleFile();

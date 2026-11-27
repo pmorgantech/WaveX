@@ -5,7 +5,9 @@
 //    chain reflects the calibration live;
 //  - a CV test mode (MSG_CV_TEST) drives steady CVs for corner-frequency
 //    measurement ("Cut=0"/"Cut=1" softkeys) and VCA-silence verification;
-//  - "Save" persists the table to the Daisy's SD card (persist=1);
+//  - "Save" persists the table to the Daisy's SD card (persist=1). The
+//    Daisy saves once its storage is idle and reports the outcome in a
+//    second CAL_RESP; the softkey shows Saving / Saved / Save failed;
 //  - on entry the current table is fetched (MSG_CV_CAL_GET) and applied via
 //    the deferred-update pattern (the CAL_RESP callback runs on the UART
 //    task and must not touch LVGL; an lv_timer applies it in UI context).
@@ -47,11 +49,19 @@ struct CalModel {
 CalModel s_model;
 bool s_test_active = false;
 
+// Save softkey state, UI context only. An edit after a finished save
+// returns it to Idle so "Saved" never describes values that changed since.
+enum class SaveState { Idle, Saving, Saved, Failed };
+SaveState s_save_state = SaveState::Idle;
+
 // CAL_RESP handoff: written by the UART task, applied by the page's
 // lv_timer in UI context.
 WaveX::Protocol::CvCalMessage s_pending_cal;
 std::mutex s_pending_mutex;
 bool s_pending_flag = false;
+// A save outcome is kept apart from the values so a GET reply landing in
+// the same timer period cannot overwrite it.
+uint8_t s_pending_save_status = WaveX::Protocol::kCvCalRespValues;
 
 WaveX::Protocol::CvCalMessage ModelToMessage(uint8_t persist) {
     return WaveX::Protocol::CvCalMessage(static_cast<uint8_t>(s_model.group),
@@ -68,7 +78,28 @@ WaveX::Protocol::CvCalMessage ModelToMessage(uint8_t persist) {
 void SendCal(uint8_t persist) {
     if (inter_mcu_send_cv_cal_set(ModelToMessage(persist)) != ESP_OK) {
         ESP_LOGW(TAG, "CV cal send failed");
+        if (persist)
+            s_save_state = SaveState::Failed;
+    } else if (persist) {
+        s_save_state = SaveState::Saving;
+    } else if (s_save_state != SaveState::Saving) {
+        s_save_state = SaveState::Idle;
     }
+    UINavigator::instance().refreshSoftkeys();
+}
+
+const char* SaveLabel() {
+    switch (s_save_state) {
+        case SaveState::Saving:
+            return "Saving";
+        case SaveState::Saved:
+            return "Saved";
+        case SaveState::Failed:
+            return "Save failed";
+        case SaveState::Idle:
+            break;
+    }
+    return "Save";
 }
 
 void SendTest() {
@@ -87,6 +118,8 @@ void OnCalResp(const WaveX::Protocol::CvCalMessage& cal, void* /*user_data*/) {
     std::lock_guard<std::mutex> lock(s_pending_mutex);
     s_pending_cal = cal;
     s_pending_flag = true;
+    if (cal.persist != WaveX::Protocol::kCvCalRespValues)
+        s_pending_save_status = cal.persist;
 }
 
 class UICvCalPage : public UISettingsPage {
@@ -150,7 +183,9 @@ class UICvCalPage : public UISettingsPage {
             // Initialize the task mutex before RX can enter the listener.
             std::lock_guard<std::mutex> lock(s_pending_mutex);
             s_pending_flag = false;
+            s_pending_save_status = WaveX::Protocol::kCvCalRespValues;
         }
+        s_save_state = SaveState::Idle;
         inter_mcu_set_cv_cal_listener(OnCalResp, nullptr);
         inter_mcu_send_cv_cal_get(static_cast<uint8_t>(s_model.group));
         // Applies a pending CAL_RESP in UI/LVGL context (onEnter runs under
@@ -190,7 +225,7 @@ class UICvCalPage : public UISettingsPage {
         // corner at cutoff = 0 and 1 with the VCA fully open).
         keys[3] = {"Cut=0", [this]() { setTestCutoff(0); }};
         keys[4] = {"Cut=1", [this]() { setTestCutoff(100); }};
-        keys[5] = {"Save", []() { SendCal(1); }};
+        keys[5] = {SaveLabel(), []() { SendCal(1); }};
         return keys;
     }
 
@@ -207,6 +242,7 @@ class UICvCalPage : public UISettingsPage {
 
     void applyPendingCal() {
         WaveX::Protocol::CvCalMessage c;
+        uint8_t save_status = WaveX::Protocol::kCvCalRespValues;
         {
             std::lock_guard<std::mutex> lock(s_pending_mutex);
             if (!s_pending_flag) {
@@ -214,6 +250,14 @@ class UICvCalPage : public UISettingsPage {
             }
             c = s_pending_cal;
             s_pending_flag = false;
+            save_status = s_pending_save_status;
+            s_pending_save_status = WaveX::Protocol::kCvCalRespValues;
+        }
+        // The save outcome covers the whole table, whichever group asked.
+        if (save_status != WaveX::Protocol::kCvCalRespValues) {
+            s_save_state = save_status == WaveX::Protocol::kCvCalRespSaved ? SaveState::Saved
+                                                                           : SaveState::Failed;
+            UINavigator::instance().refreshSoftkeys();
         }
         if (c.group != s_model.group) {
             return;  // stale response for a previously-selected group

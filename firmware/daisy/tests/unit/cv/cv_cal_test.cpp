@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "cv/cv_cal_save.hpp"
 #include <cmath>
 #include <limits>
 
@@ -145,4 +146,22 @@ TEST(CvCalTest, ShapeCutoffOverflowsToNaNButTheOuterClampContainsIt) {
     CvCal c;
     c.cutoff_k = 1e6f;
     EXPECT_FLOAT_EQ(ShapedCutoff(0.5f, c), 0.0f);
+}
+
+// The SET handler only requests the save; the main loop writes it once the
+// request has settled and storage is idle, across the tick wrap too.
+TEST(CvCalSaveSchedule, WaitsToSettleAndForIdleStorageThenFiresOnce) {
+    WaveX::Cv::CvCalSaveSchedule save;
+    EXPECT_FALSE(save.Due(1000, false));
+    const uint32_t t0 = 0xFFFFFF00u;  // 256 ms before the wrap
+    save.Request(2, t0);
+    EXPECT_FALSE(save.Due(t0 + 100, false)) << "still settling";
+    save.Request(3, t0 + 100);  // a second Save coalesces and restarts the wait
+    EXPECT_FALSE(save.Due(t0 + 300, false));
+    const uint32_t after = t0 + 100 + WaveX::Cv::CvCalSaveSchedule::kSettleMs;  // wrapped
+    EXPECT_FALSE(save.Due(after, true)) << "a storage job owns the card";
+    ASSERT_TRUE(save.Due(after, false));
+    EXPECT_EQ(save.Take(), 3u);
+    EXPECT_FALSE(save.Pending());
+    EXPECT_FALSE(save.Due(after + 1000, false));
 }
