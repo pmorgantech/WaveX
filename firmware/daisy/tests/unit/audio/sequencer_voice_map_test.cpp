@@ -441,8 +441,70 @@ TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesChannelCostAndChoke) {
             const bool stereo_source = p.channels == 2 && !p.mono && p.channel_mode == 0;
             EXPECT_EQ(description.layers[i].channels, stereo_source ? 2 : 1);
             EXPECT_EQ(description.layers[i].choke, p.choke_group);
+            EXPECT_EQ(description.layers[i].choked_by, ResolveChokedBy(p.choke_group, p.choked_by));
         }
     }
+}
+
+// SFZ round robin: each zone of a seq_length=3 set plays on its own turn, the
+// set cycles, a re-prepared Track restarts at turn one, and a stateless
+// resolve plays the first turn only. As in SFZ the count is per region, so
+// every note the regions span shares one cycle.
+TEST_F(SequencerVoiceMapTest, RoundRobinZonesTakeTurnsPerRegion) {
+    voice = Voice{};
+    voice.origin = VoiceOrigin::Built;
+    for (uint8_t i = 0; i < 3; ++i) {
+        auto& z = voice.osc.zones[i];
+        z.in_use = true;
+        z.sample_id = i + 1;
+        z.key_lo = 60;
+        z.key_hi = 62;
+        z.root_note = 60;
+        z.seq_length = 3;
+        z.seq_position = i + 1;
+    }
+    TestSupport::PrepareOneRef(map, 4, voice, resolver);
+    SequencerVoiceMap::RoundRobin rr;
+    for (uint8_t round = 0; round < 7; ++round) {
+        const auto selected = map.Select(4, 60, 100, kMaxLayerTriggers, &rr);
+        ASSERT_EQ(selected.count, 1);
+        EXPECT_EQ(selected.zones[0], round % 3) << int(round);
+    }
+    EXPECT_EQ(map.Select(4, 61, 100, kMaxLayerTriggers, &rr).zones[0], 1);
+    EXPECT_EQ(map.Select(4, 60, 100).zones[0], 0);
+    EXPECT_EQ(map.Select(4, 60, 100).zones[0], 0);
+
+    TestSupport::PrepareOneRef(map, 4, voice, resolver);
+    EXPECT_EQ(map.Select(4, 60, 100, kMaxLayerTriggers, &rr).zones[0], 0);
+
+    VoiceTriggerParams expected[4];
+    ASSERT_EQ(ResolveNoteOn(voice, 4, 60, 100, resolver, expected, 4), 1);
+    EXPECT_EQ(expected[0].sample, samples[0]);
+}
+
+// lorand/hirand split one draw: exactly one of two complementary windows plays.
+TEST_F(SequencerVoiceMapTest, RandomWindowsPartitionOneDraw) {
+    voice = Voice{};
+    voice.origin = VoiceOrigin::Built;
+    for (uint8_t i = 0; i < 2; ++i) {
+        auto& z = voice.osc.zones[i];
+        z.in_use = true;
+        z.sample_id = i + 1;
+        z.key_lo = 0;
+        z.key_hi = 127;
+        z.rand_lo = i ? 128 : 0;
+        z.rand_hi = i ? 255 : 128;
+    }
+    TestSupport::PrepareOneRef(map, 1, voice, resolver);
+    SequencerVoiceMap::RoundRobin rr;
+    uint32_t hits[2] = {};
+    for (int n = 0; n < 2000; ++n) {
+        const auto selected = map.Select(1, 60, 100, kMaxLayerTriggers, &rr);
+        ASSERT_EQ(selected.count, 1);
+        ++hits[selected.zones[0]];
+    }
+    EXPECT_GT(hits[0], 800u);
+    EXPECT_GT(hits[1], 800u);
 }
 
 // Stage 4: the bound Voice's mode alone decides how a Track row plays; the

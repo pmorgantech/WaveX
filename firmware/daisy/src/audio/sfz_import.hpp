@@ -56,6 +56,10 @@ struct Status {
     uint32_t line = 0;
     uint16_t region_count = 0;
     uint16_t unknown_opcodes = 0;
+    // Regions left out because nothing here can play them: trigger=release,
+    // first, legato or release_key; sw_down/sw_up/sw_previous; or an sw_last
+    // keyswitch other than the one the import plays (Document::keyswitch).
+    uint16_t skipped_regions = 0;
     uint8_t item = 0;
 
     bool ok() const { return error == Error::None; }
@@ -68,6 +72,9 @@ struct OptionalValue {
 };
 
 enum class LoopMode : uint8_t { Unset, NoLoop, OneShot, Continuous, Sustain };
+// SFZ trigger=. Only attack regions play: release triggers need a note-off
+// path (roadmap), and first/legato depend on held-note state.
+enum class Trigger : uint8_t { Attack, Release, First, Legato, ReleaseKey };
 
 // Parsed/cascaded opcodes for one region. Values remain independent of Zone so
 // parsing and semantic conversion can be tested separately.
@@ -95,14 +102,28 @@ struct RegionOpcodes {
     OptionalValue<float> decay;
     OptionalValue<float> sustain_percent;
     OptionalValue<float> release;
+    OptionalValue<int32_t> seq_length;
+    OptionalValue<int32_t> seq_position;
+    OptionalValue<float> lorand;
+    OptionalValue<float> hirand;
+    OptionalValue<int32_t> sw_last;
+    OptionalValue<int32_t> sw_default;
+    bool sw_held = false;  // sw_down, sw_up or sw_previous: needs a pressed keyswitch
     LoopMode loop_mode = LoopMode::Unset;
+    Trigger trigger = Trigger::Attack;
 };
 
 struct Document {
     RegionOpcodes regions[kMaxZones];
     uint16_t stored_regions = 0;
-    uint16_t total_regions = 0;
+    uint16_t total_regions = 0;  // regions kept, stored or not
     uint16_t unknown_opcodes = 0;
+    uint16_t skipped_regions = 0;
+    // The one keyswitch an import plays, as nothing switches at runtime yet:
+    // sw_default, else the first sw_last met. Regions without sw_last always
+    // play. (A strict reading of SFZ plays no sw_last region until a key is
+    // pressed, which would import a silent instrument.)
+    OptionalValue<int32_t> keyswitch;
 };
 
 namespace detail {
@@ -412,6 +433,12 @@ inline bool ResolvePath(const char* sfz_path,
     return true;
 }
 
+// An SFZ lorand/hirand value (0..1) on Zone's 0..255 draw, 255 meaning 1.
+inline uint8_t RandByte(float value) {
+    const float scaled = ClampFloat(value, 0.0f, 1.0f) * 256.0f + 0.5f;
+    return scaled >= 255.0f ? 255 : static_cast<uint8_t>(scaled);
+}
+
 }  // namespace detail
 
 class Parser {
@@ -534,6 +561,7 @@ class Parser {
         }
         status_.region_count = document_.total_regions;
         status_.unknown_opcodes = document_.unknown_opcodes;
+        status_.skipped_regions = document_.skipped_regions;
         if (document_.total_regions > kMaxZones) {
             return Fail(Error::TooManyRegions, status_.line);
         }
@@ -556,6 +584,7 @@ class Parser {
         status_.line = line;
         status_.region_count = document_.total_regions;
         status_.unknown_opcodes = document_.unknown_opcodes;
+        status_.skipped_regions = document_.skipped_regions;
         return false;
     }
 
@@ -704,13 +733,31 @@ class Parser {
         if (!region_active_) {
             return true;
         }
+        region_active_ = false;
+        status_.line = line;
+        if (!Playable(current_)) {
+            ++document_.skipped_regions;
+            return true;
+        }
         ++document_.total_regions;
         if (document_.stored_regions < kMaxZones) {
             document_.regions[document_.stored_regions++] = current_;
         }
-        region_active_ = false;
-        status_.line = line;
         return true;
+    }
+
+    // Whether this import can play `region` (Status::skipped_regions).
+    bool Playable(const RegionOpcodes& region) {
+        if (region.trigger != Trigger::Attack || region.sw_held)
+            return false;
+        auto& keyswitch = document_.keyswitch;
+        if (!keyswitch.present && region.sw_default.present)
+            keyswitch = region.sw_default;
+        if (!region.sw_last.present)
+            return true;
+        if (!keyswitch.present)
+            keyswitch = region.sw_last;
+        return region.sw_last.value == keyswitch.value;
     }
 
     RegionOpcodes* TargetFor(const char* key) {
@@ -784,6 +831,37 @@ class Parser {
             valid = detail::SetFloat(target->sustain_percent, value);
         } else if (detail::Equal(key, "ampeg_release")) {
             valid = detail::SetFloat(target->release, value);
+        } else if (detail::Equal(key, "seq_length")) {
+            valid = detail::SetInt(target->seq_length, value);
+        } else if (detail::Equal(key, "seq_position")) {
+            valid = detail::SetInt(target->seq_position, value);
+        } else if (detail::Equal(key, "lorand")) {
+            valid = detail::SetFloat(target->lorand, value);
+        } else if (detail::Equal(key, "hirand")) {
+            valid = detail::SetFloat(target->hirand, value);
+        } else if (detail::Equal(key, "sw_last")) {
+            valid = detail::SetInt(target->sw_last, value, true);
+        } else if (detail::Equal(key, "sw_default")) {
+            valid = detail::SetInt(target->sw_default, value, true);
+        } else if (detail::Equal(key, "sw_down") || detail::Equal(key, "sw_up") ||
+                   detail::Equal(key, "sw_previous")) {
+            OptionalValue<int32_t> note;
+            valid = detail::SetInt(note, value, true);
+            target->sw_held = true;
+        } else if (detail::Equal(key, "trigger")) {
+            if (detail::Equal(value, "attack")) {
+                target->trigger = Trigger::Attack;
+            } else if (detail::Equal(value, "release")) {
+                target->trigger = Trigger::Release;
+            } else if (detail::Equal(value, "first")) {
+                target->trigger = Trigger::First;
+            } else if (detail::Equal(value, "legato")) {
+                target->trigger = Trigger::Legato;
+            } else if (detail::Equal(value, "release_key")) {
+                target->trigger = Trigger::ReleaseKey;
+            } else {
+                valid = false;
+            }
         } else if (detail::Equal(key, "loop_mode")) {
             if (detail::Equal(value, "no_loop")) {
                 target->loop_mode = LoopMode::NoLoop;
@@ -835,9 +913,27 @@ inline bool MapDocument(const Document& document,
     status = Status{};
     status.region_count = document.total_regions;
     status.unknown_opcodes = document.unknown_opcodes;
+    status.skipped_regions = document.skipped_regions;
     if (document.total_regions > kMaxZones) {
         status.error = Error::TooManyRegions;
         return false;
+    }
+    // SFZ group/off_by: a region with off_by=B stops when a region of
+    // group=B starts; group= alone chokes nothing. Only the numbers some
+    // off_by names take part, renumbered 1..N in first-use order, so any int
+    // an .sfz uses fits a Zone byte without two groups colliding.
+    int32_t off_groups[kMaxZones];
+    uint8_t off_group_count = 0;
+    const auto off_group = [&](int32_t value) -> uint8_t {
+        for (uint8_t i = 0; i < off_group_count; ++i)
+            if (off_groups[i] == value)
+                return static_cast<uint8_t>(i + 1);
+        return 0;
+    };
+    for (uint16_t i = 0; i < document.stored_regions; ++i) {
+        const auto& off_by = document.regions[i].off_by;
+        if (off_by.present && off_by.value != 0 && !off_group(off_by.value))
+            off_groups[off_group_count++] = off_by.value;
     }
 
     for (uint16_t i = 0; i < document.stored_regions; ++i) {
@@ -920,11 +1016,24 @@ inline bool MapDocument(const Document& document,
         } else if (source.loop_mode == LoopMode::OneShot) {
             zone.flags |= ZONE_FLAG_ONE_SHOT;
         }
-        if (source.group.present && source.group.value > 0) {
-            zone.choke_group = static_cast<uint8_t>(detail::ClampInt(source.group.value, 1, 255));
+        // group defaults to 0, which an off_by=0 cannot name (see above).
+        zone.choke_group = off_group(source.group.present ? source.group.value : 0);
+        zone.choked_by = source.off_by.present ? off_group(source.off_by.value) : 0;
+        if (source.seq_length.present) {
+            zone.seq_length =
+                static_cast<uint8_t>(detail::ClampInt(source.seq_length.value, 1, 100));
         }
-        // Asymmetric off_by cannot be represented by Zone. The common
-        // group=N/off_by=N case already collapses to the symmetric group above.
+        if (source.seq_position.present) {
+            zone.seq_position =
+                static_cast<uint8_t>(detail::ClampInt(source.seq_position.value, 1, 100));
+        }
+        // lorand/hirand on Zone's 0..255 draw; a window reaching 1 is inclusive.
+        if (source.lorand.present) {
+            zone.rand_lo = detail::RandByte(source.lorand.value);
+        }
+        if (source.hirand.present) {
+            zone.rand_hi = detail::RandByte(source.hirand.value);
+        }
         if (source.cutoff.present) {
             zone.cutoff_hz = detail::ClampFloat(source.cutoff.value, 0.0f, 20000.0f);
         }

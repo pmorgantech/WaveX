@@ -11,7 +11,9 @@ namespace WaveX::AudioEngine {
 struct TriggerDescription {
     uint8_t track = 0, count = 0;
     struct Layer {
-        uint8_t channels = 1, choke = 0;
+        // choke: the group this layer's trigger chokes; choked_by: the group
+        // that chokes the voice it starts (resolved, 0 = never).
+        uint8_t channels = 1, choke = 0, choked_by = 0;
     };
     std::array<Layer, WAVEX_NUM_VOICE_INSTANCES> layers{};
     Allocation::Policy policy;
@@ -26,7 +28,7 @@ class NoteTriggerBatch {
         uint64_t id = 0;  // zero is free
         Allocation::Owner owner;
         uint16_t request = kExisting;
-        uint8_t layer = 0, channels = 0, choke = 0;
+        uint8_t layer = 0, channels = 0, choked_by = 0;  // see Layer
         bool releasing = false;
         Allocation::Pad pad;
     };
@@ -58,10 +60,10 @@ class NoteTriggerBatch {
             channels += note.layers[i].channels;
         }
         const auto chokes = [&](const Slot& slot) {
-            if (!slot.choke || slot.owner.track != note.track)
+            if (!slot.choked_by || slot.owner.track != note.track)
                 return false;
             for (uint8_t i = 0; i < note.count; ++i)
-                if (note.layers[i].choke == slot.choke)
+                if (note.layers[i].choke == slot.choked_by)
                     return true;
             return false;
         };
@@ -103,7 +105,7 @@ class NoteTriggerBatch {
                         request,
                         layer,
                         note.layers[layer].channels,
-                        note.layers[layer].choke,
+                        note.layers[layer].choked_by,
                         false,
                         note.pad};
                 ++layer;

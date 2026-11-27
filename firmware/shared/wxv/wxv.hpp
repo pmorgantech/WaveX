@@ -157,6 +157,11 @@ struct Zone {
     uint8_t pad_limit = 0;    // 0 = Inherit (no pad cap), 1..8
     uint8_t steal_group = 0;  // 0 = the pad alone, 1..8
     bool protect = false;     // never stolen by another pad, Kit cap or Track
+    // SFZ selection (appended to the 2.1 record; see kZoneWireSize). 0xFF
+    // choked_by is the symmetric choke_group, 0 never choked.
+    uint8_t choked_by = 0xFF;
+    uint8_t seq_length = 1, seq_position = 1;  // round robin, 1/1 = every note
+    uint8_t rand_lo = 0, rand_hi = 255;        // 0..255 draw window, 255 inclusive
 };
 
 struct Oscillator {
@@ -241,15 +246,21 @@ static constexpr uint32_t kOscHeaderWireSize = 18;
 // Derived from the fields, not typed as a literal: the path is the only
 // variable-length part of it, and a literal here silently disagreed with the
 // encoder the moment kPathBytes moved.
-static constexpr uint32_t kZoneWireSize = 1 +           // index
-                                          kPathBytes +  // path
-                                          5 +           // key/vel/root
-                                          2 +           // coarse, fine
-                                          8 +           // gain, pan
-                                          16 +          // start/end/loop x2
-                                          4 +           // loop_mode..flags
-                                          20 +          // cutoff + ADSR
-                                          3;            // pad limit, steal group, protect
+static constexpr uint32_t kZoneWireSizeV21 = 1 +           // index
+                                             kPathBytes +  // path
+                                             5 +           // key/vel/root
+                                             2 +           // coarse, fine
+                                             8 +           // gain, pan
+                                             16 +          // start/end/loop x2
+                                             4 +           // loop_mode..flags
+                                             20 +          // cutoff + ADSR
+                                             3;            // pad limit, steal group, protect
+// The record this build writes: the 2.1 record above plus the SFZ selection
+// fields (choked_by, seq_length, seq_position, rand_lo, rand_hi). It grew by
+// the stride rule, not a version: a 2.1 reader skips the tail, and a reader
+// meeting a 2.1-wide record keeps those fields' defaults. Narrower than 2.1
+// is still corruption.
+static constexpr uint32_t kZoneWireSize = kZoneWireSizeV21 + 5;
 static constexpr uint32_t kFiltWireSize = 23;
 static constexpr uint32_t kAmpWireSize = 1;
 static constexpr uint32_t kEnvWireSize = 16;
@@ -430,9 +441,15 @@ inline void EncodeZone(const Zone& z, uint8_t* b) {
     b[i++] = z.pad_limit;
     b[i++] = z.steal_group;
     b[i++] = z.protect ? 1 : 0;
+    b[i++] = z.choked_by;
+    b[i++] = z.seq_length;
+    b[i++] = z.seq_position;
+    b[i++] = z.rand_lo;
+    b[i++] = z.rand_hi;
 }
 
-inline void DecodeZone(const uint8_t* b, Zone& z) {
+// `extended`: the record carries the SFZ selection fields (kZoneWireSize).
+inline void DecodeZone(const uint8_t* b, Zone& z, bool extended = true) {
     size_t i = 0;
     z.index = b[i++];
     ReadFixedString(z.path, kPathBytes, b + i);
@@ -479,6 +496,16 @@ inline void DecodeZone(const uint8_t* b, Zone& z) {
     z.steal_group = b[i] <= 8 ? b[i] : 0;
     ++i;
     z.protect = b[i++] != 0;
+    if (!extended)
+        return;
+    z.choked_by = b[i++];
+    // A zero turn count or turn is meaningless: play every note.
+    z.seq_length = b[i] ? b[i] : 1;
+    ++i;
+    z.seq_position = b[i] ? b[i] : 1;
+    ++i;
+    z.rand_lo = b[i++];
+    z.rand_hi = b[i++];
 }
 
 inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {
@@ -734,8 +761,9 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
     // A stride narrower than ours could only come from a writer that dropped
     // a Zone field, which the wire-stability rule forbids; treat it as
     // corruption rather than decoding garbage into the trailing fields.
-    if (zone_count > 0 && zone_stride < kZoneWireSize)
+    if (zone_count > 0 && zone_stride < kZoneWireSizeV21)
         return Result::BadChunk;
+    const uint32_t record = zone_stride < kZoneWireSize ? zone_stride : kZoneWireSize;
     if (zone_count * zone_stride != body)
         return Result::BadChunk;
     if (zone_count > kMaxZonesPerOsc)
@@ -747,9 +775,9 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
     out.zone_count = static_cast<uint8_t>(zone_count);
     uint32_t seen_indices = 0;
     for (uint32_t i = 0; i < zone_count; ++i) {
-        if (r.ReadPayload(buf, kZoneWireSize) != Wxcf::Result::Ok)
+        if (r.ReadPayload(buf, record) != Wxcf::Result::Ok)
             return Result::IoError;
-        if (r.SkipPayload(zone_stride - kZoneWireSize) != Wxcf::Result::Ok)
+        if (r.SkipPayload(zone_stride - record) != Wxcf::Result::Ok)
             return Result::IoError;
         // `index` names a slot in the engine's zone array. A value this build
         // cannot address is rejected rather than clamped: clamping would
@@ -761,7 +789,7 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
         if ((seen_indices & bit) != 0)
             return Result::BadChunk;  // two records cannot own one engine slot
         seen_indices |= bit;
-        DecodeZone(buf, out.zones[i]);
+        DecodeZone(buf, out.zones[i], record == kZoneWireSize);
     }
     return Result::Ok;
 }

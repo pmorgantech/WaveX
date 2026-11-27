@@ -504,10 +504,18 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   has started. It needs every callback holder of pool PCM enumerated (voices,
   queued triggers, the resident audition) and a DWT check.
 - **SFZ import:**
-  - `group=` is treated as a choke group.
-  - `trigger`, round-robin and keyswitch opcodes are ignored.
   - The missing-sample search blocks.
-  - Velocity layers collapse into one.
+  - Velocity layers collapse into one, but only through that search: it
+    matches a basename alone, so `soft/C4.wav` and `hard/C4.wav` resolve
+    to one file. The layers themselves already map correctly.
+  - Not played yet: regions with `trigger=release`, `first`, `legato`
+    or `release_key`, and regions with `sw_down`, `sw_up` or
+    `sw_previous`. They are skipped and counted. Release triggers need a
+    note-off path.
+  - Keyswitches are fixed at import. Only the `sw_default` articulation
+    plays (or the first `sw_last` met when the file has no default; strict
+    SFZ would be silent until a key is pressed). Switching at runtime needs a
+    per-Track keyswitch state.
 
 **Low**
 

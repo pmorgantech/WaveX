@@ -78,17 +78,41 @@ Line-oriented, not a real grammar — SFZ has no nesting beyond header→opcodes
 | `end_frame` | `end=` (frames) | Direct; `end=-1` in SFZ means "disabled region" — treat as skip-this-region, not zero |
 | `loop_start`, `loop_end` | `loop_start=`, `loop_end=` | The current shared WAV parser does not read `smpl` chunks, so absent SFZ loop points remain absent in v1; embedded-loop fallback is follow-up work rather than assumed behavior. |
 | `loop_mode` | `loop_mode=` (`no_loop`, `one_shot`, `loop_continuous`, `loop_sustain`) | Map `loop_continuous`/`loop_sustain` → `1`, else `0`. `one_shot` should also set `ZoneFlags::ZONE_FLAG_ONE_SHOT` |
-| `choke_group` | `group=` + `off_by=` | SFZ's polyphonic mute: a region with `group=N` is choked by any other region firing with `off_by=N`. This is inverted from `Zone::choke_group` (which chokes same-group on trigger) — see §5.1 |
+| `choke_group`, `choked_by` | `group=` + `off_by=` | A region with `off_by=N` stops when a region with `group=N` starts. See §5.1 |
+| `seq_length`, `seq_position` | `seq_length=`, `seq_position=` | Round robin. Each is clamped to 1..100 |
+| `rand_lo`, `rand_hi` | `lorand=`, `hirand=` (0..1) | Scaled to a 0..255 draw. `hirand=1` is stored as 255, which is inclusive |
+| (skipped) | `trigger=`, `sw_last=`, `sw_default=`, `sw_down=`, `sw_up=`, `sw_previous=` | See §5.3 |
 | `cutoff_hz` | `cutoff=` (Hz) | Direct; if absent, leave `Zone`'s default (20000.0f, i.e. no filtering) |
 | `attack_s`,`decay_s`,`sustain`,`release_s` | `ampeg_attack=`, `ampeg_decay=`, `ampeg_sustain=` (0-100), `ampeg_release=` | `sustain = ampeg_sustain / 100.0f`; times pass through in seconds |
 
 ### 5.1 `group`/`off_by` vs `choke_group`
 
-SFZ's model is "region A has `group=1`; region B has `off_by=1`" — B firing chokes anything currently sounding with `group=1`. `Zone::choke_group` (per `voice-model.md` §3 step 4 / `Voice::Choke`) is symmetric — same nonzero group chokes itself. For v1, treat SFZ `group=N` as `choke_group=N` directly and **ignore `off_by`** unless it names the same group (the common case, e.g. hihat open/closed both using `group=1`/`off_by=1`) — that collapses to the existing symmetric behavior for free. Document any SFZ file using asymmetric `off_by` groups as unsupported for now.
+SFZ choking is one-way. When a region starts, it stops every sounding region whose `off_by` names the starting region's `group`. A Zone represents this with two fields:
+
+- `choke_group`: the group the zone emits when it starts.
+- `choked_by`: the group that stops it. 0 means never choked. 0xFF means the same as `choke_group`, the symmetric choke that Kit pads and pre-SFZ-selection files use.
+
+The mapper numbers only the `group` values that some `off_by` names, from 1 to N in first-use order. As a result:
+
+- Any SFZ integer fits in a byte.
+- A `group=` that no `off_by` names chokes nothing, as in the spec.
+- An `off_by` that names a group no region uses still chokes nothing.
 
 ### 5.2 Note-name convention
 
 Standard SFZ (and this implementation) uses **c4 = 60** (`pitch_keycenter=c4` means MIDI note 60). Some other tools/libraries use `c3 = 60`. This is the single most common real-world bug source (an instrument sounding an octave off) — write the note-name parser once, unit-test it against the c4=60 table explicitly, and if a bench-tested `.sfz` sounds an octave wrong, that's the first thing to check before assuming a bug elsewhere.
+
+
+### 5.3 Selection opcodes
+
+- **Round robin.** `seq_length`/`seq_position` keep one turn counter per region per Track. The counter advances on every note that matches the region's key and velocity range. It lives in the audio callback and resets when the Track's Voice is prepared again.
+- **Random.** `lorand`/`hirand` test one 0..255 draw per note. A region outside its window plays nothing and takes no turn.
+- **Stateless paths.** Preview and `ResolveNoteOn` play only the first turn: `seq_position=1` and a window starting at 0.
+- **Skipped regions.** Regions with any `trigger` other than `attack`, and regions that need a held keyswitch (`sw_down`, `sw_up`, `sw_previous`), are skipped. They do not count toward the 32-region cap and are reported in `Status::skipped_regions`.
+- **Keyswitches.** These are fixed at import:
+  - Regions without `sw_last` always play.
+  - Of the `sw_last` regions, only those matching `sw_default` play. With no `sw_default`, the first `sw_last` value met is used.
+  - Deviation: strict SFZ plays no `sw_last` region until a keyswitch is pressed, which would import a silent instrument.
 
 ---
 
@@ -151,6 +175,6 @@ No parsing, mapping, filesystem work, allocation, or instrument mutation runs in
 ## 11. Open questions / follow-ups (not blocking, don't gold-plate now)
 
 - Merging same-sample adjacent regions to fit >32-region instruments (piano-style libraries) — revisit only if a concrete instrument needs it.
-- `off_by` groups that don't collapse to symmetric `choke_group` (§5.1) — note as unsupported until a real file needs it.
+- Release triggers and runtime keyswitching (§5.3). Both are skipped at import today.
 - Multi-slot refcounted instruments and editable zone UI remain with `voice-model.md` stages 4-7; this browser slice owns one replaceable resident bank.
 - `.wxv` persistence of an SFZ-imported instrument (skip re-parsing on every boot) — trivial once `voice-model.md` §5's WXCF writer exists; not worth building early.

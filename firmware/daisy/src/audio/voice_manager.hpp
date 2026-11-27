@@ -187,9 +187,11 @@ struct VoiceInstance : VoiceSampleState {
     uint16_t start_offset_frames = 0;  // consumed by the next Render() call
     uint8_t track = 0;                 // Track that owns this voice
     uint8_t layer = 0;                 // Preset ref (0-7) this voice instance was admitted from
-    uint8_t choke_group = 0;           // 0 = none; 1..N = mutual-exclusion group (open/closed hat)
-    Allocation::Pad pad;               // note-group pad identity, stamped for the whole group
-    bool own_filter_env = false;       // zone overrides survive Voice live edits
+    // The group whose trigger chokes this voice (SFZ off_by; natively its own
+    // choke group). 0 = never choked.
+    uint8_t choked_by = 0;
+    Allocation::Pad pad;          // note-group pad identity, stamped for the whole group
+    bool own_filter_env = false;  // zone overrides survive Voice live edits
     uint16_t param_lock_mask = 0;
     VoiceAmpParams amp_params;
     float base_resonance = 0;
@@ -273,6 +275,13 @@ struct VoiceInstance : VoiceSampleState {
 // precedent elsewhere in this codebase for why named fields over positional
 // sprawl). Only `sample`/`sample_frames` are required; everything else has
 // a sensible default for a plain one-shot voice.
+// VoiceTriggerParams/Zone choked_by: choked by the same group the trigger
+// chokes, the native symmetric choke.
+constexpr uint8_t kChokedByOwnGroup = 0xFF;
+constexpr uint8_t ResolveChokedBy(uint8_t choke_group, uint8_t choked_by) {
+    return choked_by == kChokedByOwnGroup ? choke_group : choked_by;
+}
+
 struct VoiceSampleParams {
     const int16_t* sample = nullptr;
     uint32_t sample_frames = 0, sample_rate_hz = 0;
@@ -300,7 +309,10 @@ struct VoiceTriggerParams : VoiceSampleParams {
     uint8_t trigger_note = 0xFF, velocity = 127;
     uint16_t start_offset_frames = 0;
     float pan = 0.5f;
-    uint8_t track = 0, choke_group = 0;
+    // choke_group: the group this trigger chokes (0 = none). choked_by: the
+    // group whose trigger chokes this voice; kChokedByOwnGroup is the
+    // symmetric open/closed-hat case, 0 = never choked (SFZ group/off_by).
+    uint8_t track = 0, choke_group = 0, choked_by = kChokedByOwnGroup;
     uint8_t layer = 0;  // Preset ref index (0-7); live edits address (track, layer)
     // Kit pad allocation, prepared from the zone (drum Voices only).
     uint8_t pad_limit = 0, steal_group = 0;
@@ -639,9 +651,9 @@ class VoiceManager {
             bool releasing = v.envelope.IsReleasing();
             // Preserve choke-before-steal priority without mutating envelopes
             // until admission succeeds. A partly choked group remains held.
-            if (has_choke && v.track == track && v.choke_group)
+            if (has_choke && v.track == track && v.choked_by)
                 for (uint8_t layer = 0; layer < count; ++layer)
-                    releasing = releasing || layers[layer].choke_group == v.choke_group;
+                    releasing = releasing || layers[layer].choke_group == v.choked_by;
             g.releasing = g.releasing && releasing;
         }
         const auto plan = Allocation::Admission<>::Build(
@@ -698,7 +710,7 @@ class VoiceManager {
                                NoteTriggerBatch::kExisting,
                                0,
                                v.render_channels,
-                               v.choke_group,
+                               v.choked_by,
                                v.envelope.IsReleasing(),
                                v.pad});
         }
@@ -798,7 +810,7 @@ class VoiceManager {
         v.sequence_lane = params.sequence_lane;
         v.sequence_gate_tick = params.sequence_gate_tick;
         v.sequence_release_offset = params.sequence_release_offset;
-        v.choke_group = params.choke_group;
+        v.choked_by = ResolveChokedBy(params.choke_group, params.choked_by);
         v.one_shot = params.one_shot;
         v.own_filter_env = params.own_filter_env;
         v.param_lock_mask = params.param_lock_mask;
@@ -1416,7 +1428,7 @@ class VoiceManager {
         if (group == 0)
             return;
         for (auto& v: voices_) {
-            if (v.state == VoiceState::Playing && v.choke_group == group &&
+            if (v.state == VoiceState::Playing && v.choked_by == group &&
                 (track == 0xFF || v.track == track) && !v.envelope.IsReleasing()) {
                 ChokeVoice(v, fast_release_s);
             }

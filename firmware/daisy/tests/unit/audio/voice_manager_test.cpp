@@ -1122,7 +1122,34 @@ TEST(VoiceManagerTest, SlotAndChokeGroupAreStored) {
     int idx = FindVoiceForNote(vm, 42);
     ASSERT_GE(idx, 0);
     EXPECT_EQ(VoiceAt(vm, idx).track, 3);
-    EXPECT_EQ(VoiceAt(vm, idx).choke_group, 2);
+    EXPECT_EQ(VoiceAt(vm, idx).choked_by, 2);  // a symmetric group chokes itself
+}
+
+// SFZ off_by: the open hat is choked by group 2 but chokes nothing itself.
+TEST(VoiceManagerTest, ChokedByIsOneWay) {
+    VoiceManager vm;
+    vm.Init(48000);
+    auto sample = MakeRampSample(48000, 1000, 0);
+    auto open_hat = FlatParams(sample.data(), sample.size(), 46, 100, 0.5f);
+    open_hat.choke_group = 0;
+    open_hat.choked_by = 2;
+    open_hat.release_s = 2.0f;
+    auto closed_hat = FlatParams(sample.data(), sample.size(), 42, 100, 0.5f);
+    closed_hat.choke_group = 2;
+    closed_hat.choked_by = 0;
+    closed_hat.release_s = 2.0f;
+
+    vm.Trigger(closed_hat);
+    vm.Trigger(open_hat);  // does not choke the closed hat
+    const int closed_idx = FindVoiceForNote(vm, 42);
+    const int open_idx = FindVoiceForNote(vm, 46);
+    ASSERT_GE(closed_idx, 0);
+    ASSERT_GE(open_idx, 0);
+    EXPECT_FALSE(VoiceAt(vm, closed_idx).envelope.IsReleasing());
+
+    vm.Trigger(closed_hat);  // chokes the open hat, and not itself
+    EXPECT_TRUE(VoiceAt(vm, open_idx).envelope.IsReleasing());
+    EXPECT_FALSE(VoiceAt(vm, closed_idx).envelope.IsReleasing());
 }
 
 TEST(VoiceManagerTest, ChokeGroupCutsOffPreviousVoiceInSameGroup) {

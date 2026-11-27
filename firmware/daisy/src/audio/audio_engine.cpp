@@ -393,6 +393,8 @@ static FIL s_cvcal_file;
 
 // Explicit initialization before audio starts; CPU-only, no DMA access.
 static LiveNoteRuntime s_live_notes WAVEX_DTCM_DATA;
+// Round-robin turns and draws, shared by live and sequenced notes (callback-owned).
+static SequencerVoiceMap::RoundRobin s_round_robin WAVEX_DTCM_DATA;
 static LiveNoteProducerState s_live_note_producer WAVEX_ENGINE_BACKGROUND_DATA;
 // Foreground-owned received MIDI events; UI Track notes are excluded.
 static uint32_t s_midi_notes = 0, s_midi_ccs = 0, s_midi_clocks = 0;
@@ -439,14 +441,16 @@ static bool drain_note_queue() {
             SeqTransport().SetDrumTracks(map->DrumTracks());
         s_seq_map_synced = true;
     }
-    bool triggered = s_live_notes.Drain(map,
-                                        s_voice_manager,
-                                        ObserveLiveInput,
-                                        nullptr,
-                                        refresh_map,
-                                        [](const LiveNoteEvent& event, VoiceManager& voices) {
-                                            return s_voice_preview.Note(event, voices);
-                                        });
+    bool triggered = s_live_notes.Drain(
+        map,
+        s_voice_manager,
+        ObserveLiveInput,
+        nullptr,
+        refresh_map,
+        [](const LiveNoteEvent& event, VoiceManager& voices) {
+            return s_voice_preview.Note(event, voices);
+        },
+        &s_round_robin);
     triggered = s_voice_preview.FinishBlock(s_voice_manager, [](LiveNoteId id) {
         return s_live_notes.OverflowReleased(id);
     }) || triggered;
@@ -692,7 +696,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                 [&](uint16_t request) {
                     CALLBACK_DETAIL_SCOPE(SeqResolve);
                     const auto& event = events[begin + request];
-                    selected[request] = voice_map.Select(event.track, event.note, event.velocity);
+                    selected[request] = voice_map.Select(
+                        event.track, event.note, event.velocity, kMaxLayerTriggers, &s_round_robin);
                     return voice_map.Describe(selected[request]);
                 },
                 [&](uint16_t request, uint8_t layer, VoiceTriggerParams& params) {

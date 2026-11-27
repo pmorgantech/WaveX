@@ -28,6 +28,10 @@ struct SequencerVoiceMap {
         // ramps still run across the zone's span.
         uint8_t layer = 0, fade_lo = 1, fade_hi = 127;
         Allocation::Policy policy;  // the key's Voice policy (a Track override wins)
+        // Resolved choked-by group (0 = never) and the zone's round-robin turn
+        // and random window (Zone::seq_length..rand_hi).
+        uint8_t choked_by = 0;
+        uint8_t seq_length = 1, seq_position = 1, rand_lo = 0, rand_hi = 255;
     };
     // Resolves a Preset ref's Voice Pool slot to its Voice (null for an empty
     // slot). Foreground only; a function pointer so tests need no 600 KB pool.
@@ -51,6 +55,7 @@ struct SequencerVoiceMap {
     struct PreparedOscillator {
         uint8_t count = 0;
         bool direct_drum = false;
+        bool round_robin = false;  // some key has a sequence turn or random window
         uint8_t drum_base = 0;
         uint8_t drum_zones[kDirectDrumKeys]{};
         Key keys[kMaxPresetKeys]{};
@@ -119,6 +124,7 @@ struct SequencerVoiceMap {
                             uint8_t track) {
         dest.count = 0;
         dest.direct_drum = false;
+        dest.round_robin = false;
         if (!preset)
             return true;
         uint8_t contributing = 0;
@@ -170,6 +176,13 @@ struct SequencerVoiceMap {
                 key.pad_limit = trigger.pad_limit;
                 key.steal = trigger.steal_group;
                 key.protect = trigger.protect;
+                key.choked_by = ResolveChokedBy(trigger.choke_group, trigger.choked_by);
+                key.seq_length = zone.seq_length ? zone.seq_length : 1;
+                key.seq_position = zone.seq_position;
+                key.rand_lo = zone.rand_lo;
+                key.rand_hi = zone.rand_hi;
+                dest.round_robin = dest.round_robin || key.seq_length > 1 || key.rand_lo != 0 ||
+                                   key.rand_hi != 255;
             }
             if (dest.count != before) {
                 ++contributing;
@@ -226,20 +239,49 @@ struct SequencerVoiceMap {
         uint8_t zones[kMaxLayerTriggers]{};
     };
 
+    // Callback-owned round-robin state, shared by sequencer and live notes so a
+    // Track's turns advance whichever plays it. Not part of the immutable map:
+    // a Track's turns restart when its prepared keys change revision.
+    struct RoundRobin {
+        uint64_t revision[kNumTracks]{};
+        uint8_t turns[kNumTracks][kMaxPresetKeys]{};
+        uint32_t seed = 0x2545F491u;
+        uint8_t Draw() {  // xorshift32, one draw per note (SFZ lorand/hirand)
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            return static_cast<uint8_t>(seed >> 24);
+        }
+    };
+
+    // Without `round_robin` state every key plays as on its first turn with a
+    // zero draw, which is what a stateless resolver plays (Zone::FirstTurn).
     WAVEX_ITCM_CODE_NAMED("resolve.Select")
     Selection Select(uint8_t track,
                      uint8_t note,
                      uint8_t velocity,
-                     uint8_t max = kMaxLayerTriggers) const {
+                     uint8_t max = kMaxLayerTriggers,
+                     RoundRobin* round_robin = nullptr) const {
         if (track >= kNumTracks)
             return {};
-        return SelectFrom(tracks[track], track, note, velocity, max);
+        const auto& source = tracks[track];
+        if (!source.round_robin || !round_robin)
+            return SelectFrom(source, track, note, velocity, max);
+        auto& state = *round_robin;
+        if (state.revision[track] != source.revision) {
+            for (auto& turn: state.turns[track])
+                turn = 0;
+            state.revision[track] = source.revision;
+        }
+        return SelectFrom(source, track, note, velocity, max, state.turns[track], state.Draw());
     }
     [[gnu::always_inline]] static inline Selection SelectFrom(const PreparedOscillator& source,
                                                               uint8_t track,
                                                               uint8_t note,
                                                               uint8_t velocity,
-                                                              uint8_t max = kMaxLayerTriggers) {
+                                                              uint8_t max = kMaxLayerTriggers,
+                                                              uint8_t* turns = nullptr,
+                                                              uint8_t draw = 0) {
         Selection selected;
         if (note > 127 || velocity == 0 || velocity > 127)
             return selected;
@@ -261,9 +303,14 @@ struct SequencerVoiceMap {
         uint8_t count = 0;
         for (uint8_t i = begin; i < end && count < max; ++i) {
             const auto& key = source.keys[i];
-            if (note >= key.key_lo && note <= key.key_hi && velocity >= key.vel_lo &&
-                velocity <= key.vel_hi)
-                selected.zones[count++] = i;
+            if (note < key.key_lo || note > key.key_hi || velocity < key.vel_lo ||
+                velocity > key.vel_hi)
+                continue;
+            // Matching keys past the layer cap are not reached, so their turns
+            // do not advance; a round-robin set stays within kMaxLayerTriggers.
+            if (source.round_robin && !OnTurn(key, turns ? turns + i : nullptr, draw))
+                continue;
+            selected.zones[count++] = i;
         }
         selected.count = count;
         return selected;
@@ -283,6 +330,7 @@ struct SequencerVoiceMap {
             auto& layer = result.layers[i];
             layer.channels = key.channels;
             layer.choke = key.choke;
+            layer.choked_by = key.choked_by;
             result.pad.protect = result.pad.protect || key.protect;
         }
         if (selected.count) {
@@ -327,6 +375,18 @@ struct SequencerVoiceMap {
     }
 
    private:
+    // SFZ: a key outside the draw's random window does not play and takes no
+    // turn; inside it, the key's sequence advances and it plays on its turn.
+    [[gnu::always_inline]] static inline bool OnTurn(const Key& key, uint8_t* turn, uint8_t draw) {
+        if (draw < key.rand_lo || (key.rand_hi != 255 && draw >= key.rand_hi))
+            return false;
+        if (key.seq_length <= 1)
+            return true;
+        const uint8_t current = turn ? *turn : 0;
+        if (turn)
+            *turn = current + 1 >= key.seq_length ? 0 : static_cast<uint8_t>(current + 1);
+        return current == key.seq_position - 1;
+    }
     static void ApplyNote(VoiceSampleParams& p, const Key& key, uint8_t note) {
         p.note = key.drum ? p.root_note : note;
         p.key_note = p.drum ? p.root_note : note;
@@ -363,6 +423,7 @@ struct SequencerVoiceMap {
     static void CopyOscillator(PreparedOscillator& dest, const PreparedOscillator& src) {
         dest.count = src.count < kMaxPresetKeys ? src.count : kMaxPresetKeys;
         dest.direct_drum = src.direct_drum;
+        dest.round_robin = src.round_robin;
         dest.drum_base = src.drum_base;
         if (src.direct_drum)
             for (uint8_t i = 0; i < kDirectDrumKeys; ++i)

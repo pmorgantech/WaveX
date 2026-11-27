@@ -249,7 +249,9 @@ TEST(SfzMapperTest, MapsSupportedOpcodesAndUnitConversions) {
     EXPECT_EQ(zone.loop_start, 100u);
     EXPECT_EQ(zone.loop_end, 900u);
     EXPECT_EQ(zone.loop_mode, ZONE_LOOP_FORWARD);
-    EXPECT_EQ(zone.choke_group, 3);
+    // group=3/off_by=3: the only off_by number, renumbered to choke group 1.
+    EXPECT_EQ(zone.choke_group, 1);
+    EXPECT_EQ(zone.choked_by, 1);
     EXPECT_FLOAT_EQ(zone.cutoff_hz, 8000.0f);
     EXPECT_FLOAT_EQ(zone.attack_s, 0.01f);
     EXPECT_FLOAT_EQ(zone.decay_s, 0.2f);
@@ -330,6 +332,79 @@ TEST(SfzMapperTest, NoLoopIsAnExplicitOffNotInherit) {
     const MappedVoice mapped = ParseAndMap({"<region> loop_mode=no_loop sample=hit.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
     EXPECT_EQ(mapped.voice.osc.zones[0].loop_mode, ZONE_LOOP_OFF);
+}
+
+// SFZ off_by is one-way: the open hat (off_by=2) stops when the closed hat
+// (group=2) starts, but the open hat starting leaves the closed hat ringing.
+// A group no off_by names chokes nothing.
+TEST(SfzMapperTest, OffByIsAsymmetricAndGroupAloneChokesNothing) {
+    const MappedVoice mapped = ParseAndMap({"<region> key=46 group=1 off_by=200 sample=open.wav",
+                                            "<region> key=42 group=200 sample=closed.wav",
+                                            "<region> key=36 group=7 sample=kick.wav"});
+    ASSERT_EQ(mapped.zone_count, 3);
+    const Zone* z = mapped.voice.osc.zones;
+    EXPECT_EQ(z[0].choke_group, 0);
+    EXPECT_EQ(z[0].choked_by, 1);
+    EXPECT_EQ(z[1].choke_group, 1);
+    EXPECT_EQ(z[1].choked_by, 0);
+    EXPECT_EQ(z[2].choke_group, 0);
+    EXPECT_EQ(z[2].choked_by, 0);
+}
+
+TEST(SfzMapperTest, MapsRoundRobinAndRandomWindows) {
+    const MappedVoice mapped = ParseAndMap({"<group> key=38 seq_length=3",
+                                            "<region> seq_position=2 sample=a.wav",
+                                            "<region> seq_position=500 sample=b.wav",
+                                            "<region> lorand=0.5 hirand=1 sample=c.wav",
+                                            "<region> lorand=0 hirand=0.25 sample=d.wav"});
+    ASSERT_EQ(mapped.zone_count, 4);
+    const Zone* z = mapped.voice.osc.zones;
+    EXPECT_EQ(z[0].seq_length, 3);
+    EXPECT_EQ(z[0].seq_position, 2);
+    EXPECT_EQ(z[1].seq_position, 100);  // clamped
+    EXPECT_EQ(z[2].rand_lo, 128);
+    EXPECT_EQ(z[2].rand_hi, 255);  // hirand=1 is inclusive
+    EXPECT_EQ(z[3].rand_lo, 0);
+    EXPECT_EQ(z[3].rand_hi, 64);
+    EXPECT_FALSE(z[0].FirstTurn());
+    EXPECT_TRUE(z[3].FirstTurn());
+}
+
+// Nothing here can play a release trigger or a held keyswitch, so those
+// regions are left out (and counted) rather than played on note-on.
+TEST(SfzParserTest, SkipsRegionsThatNeedReleaseTriggersOrHeldKeyswitches) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser,
+                     {"<region> key=60 sample=attack.wav",
+                      "<region> key=60 trigger=release sample=release.wav",
+                      "<region> key=60 trigger=legato sample=legato.wav",
+                      "<region> key=60 sw_down=24 sample=held.wav",
+                      "<region> key=60 trigger=attack sample=explicit.wav"}));
+    const auto& document = parser.GetDocument();
+    EXPECT_EQ(document.total_regions, 2);
+    EXPECT_EQ(document.skipped_regions, 3);
+    EXPECT_STREQ(document.regions[1].sample, "explicit.wav");
+}
+
+TEST(SfzParserTest, PlaysTheDefaultKeyswitchOrElseTheFirst) {
+    Parser parser;
+    parser.Reset();
+    ASSERT_TRUE(Feed(parser,
+                     {"<global> sw_default=25",
+                      "<region> sw_last=24 sample=sustain.wav",
+                      "<region> sw_last=25 sample=staccato.wav",
+                      "<region> sample=noise.wav"}));
+    EXPECT_EQ(parser.GetDocument().total_regions, 2);
+    EXPECT_EQ(parser.GetDocument().skipped_regions, 1);
+    EXPECT_STREQ(parser.GetDocument().regions[0].sample, "staccato.wav");
+
+    parser.Reset();
+    ASSERT_TRUE(Feed(
+        parser,
+        {"<region> sw_last=24 sample=sustain.wav", "<region> sw_last=25 sample=staccato.wav"}));
+    EXPECT_EQ(parser.GetDocument().total_regions, 1);
+    EXPECT_STREQ(parser.GetDocument().regions[0].sample, "sustain.wav");
 }
 
 TEST(SfzSamplePlanTest, DeduplicatesPathsAndAssignsStableIds) {

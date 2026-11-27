@@ -106,6 +106,11 @@ VoiceFile MakeFullDoc() {
         zn.pad_limit = static_cast<uint8_t>(z % 9);
         zn.steal_group = static_cast<uint8_t>((z + 3) % 9);
         zn.protect = z % 2 == 1;
+        zn.choked_by = static_cast<uint8_t>(z % 3 ? z : 0xFF);
+        zn.seq_length = static_cast<uint8_t>(z + 1);
+        zn.seq_position = static_cast<uint8_t>(z / 2 + 1);
+        zn.rand_lo = static_cast<uint8_t>(z * 7);
+        zn.rand_hi = static_cast<uint8_t>(200 + z);
         zn.output_bus = static_cast<uint8_t>(z);
         zn.flags = static_cast<uint8_t>(1u << z);
         zn.cutoff_hz = 800.0f * static_cast<float>(z + 1);
@@ -171,6 +176,11 @@ void ExpectZoneEq(const Zone& a, const Zone& b) {
     EXPECT_EQ(a.pad_limit, b.pad_limit);
     EXPECT_EQ(a.steal_group, b.steal_group);
     EXPECT_EQ(a.protect, b.protect);
+    EXPECT_EQ(a.choked_by, b.choked_by);
+    EXPECT_EQ(a.seq_length, b.seq_length);
+    EXPECT_EQ(a.seq_position, b.seq_position);
+    EXPECT_EQ(a.rand_lo, b.rand_lo);
+    EXPECT_EQ(a.rand_hi, b.rand_hi);
     EXPECT_EQ(a.output_bus, b.output_bus);
     EXPECT_EQ(a.flags, b.flags);
     EXPECT_FLOAT_EQ(a.cutoff_hz, b.cutoff_hz);
@@ -564,6 +574,42 @@ TEST(WxvCodec, WalksAWiderZoneStride) {
     EXPECT_STREQ(dst.osc.zones[0].path, "0:/wavex/samples/a.wav");
     EXPECT_EQ(dst.osc.zones[0].root_note, 48);
     EXPECT_EQ(dst.osc.zones[1].root_note, 49);
+}
+
+// A 2.1 file's zone record ends before the SFZ selection fields: it reads,
+// and those fields keep the defaults that play like 2.1 did (symmetric
+// choke, every note). One byte narrower than 2.1 is still corrupt.
+TEST(WxvCodec, ReadsATwoOneZoneRecordWithSelectionDefaults) {
+    for (const uint32_t stride: {Wxv::kZoneWireSizeV21, Wxv::kZoneWireSizeV21 - 1}) {
+        std::vector<uint8_t> osc;
+        PutU16(osc, static_cast<uint16_t>(Wxv::kOscHeaderWireSize));
+        PutU16(osc, static_cast<uint16_t>(stride));
+        osc.push_back(1);
+        osc.resize(Wxv::kOscHeaderWireSize, 0);
+        std::vector<uint8_t> zone(stride, 0);
+        const char* p = "0:/wavex/samples/a.wav";
+        std::memcpy(zone.data() + 1, p, std::strlen(p));
+        osc.insert(osc.end(), zone.begin(), zone.end());
+
+        std::vector<uint8_t> bytes;
+        PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
+        PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
+        PutChunk(bytes, Wxv::kChunkOsc1, osc);
+        VoiceFile dst;
+        if (stride < Wxv::kZoneWireSizeV21) {
+            EXPECT_EQ(ReadBytes(bytes, dst), Result::BadChunk);
+            continue;
+        }
+        ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
+        ASSERT_EQ(dst.osc.zone_count, 1);
+        const auto& z = dst.osc.zones[0];
+        EXPECT_STREQ(z.path, p);
+        EXPECT_EQ(z.choked_by, 0xFF);
+        EXPECT_EQ(z.seq_length, 1);
+        EXPECT_EQ(z.seq_position, 1);
+        EXPECT_EQ(z.rand_lo, 0);
+        EXPECT_EQ(z.rand_hi, 255);
+    }
 }
 
 // The 1.x oscillator header carried a type byte and the HEAD a trailing mix

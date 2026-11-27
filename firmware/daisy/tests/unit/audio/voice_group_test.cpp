@@ -326,10 +326,14 @@ TEST(VoiceGroup, BatchMatchesSequentialAdmissionChokesRandomnessAndAudio) {
                 auto& p = notes[n][i];
                 p = Layer(description.track, next() % 2);
                 p.choke_group = static_cast<uint8_t>(next() % 4);
+                // Mix symmetric groups with one-way SFZ off_by chokes.
+                const auto choked_by = static_cast<uint8_t>(next() % 5);
+                p.choked_by = choked_by == 4 ? kChokedByOwnGroup : choked_by;
                 p.one_shot = next() % 2;
                 p.start_offset_frames = 13;
                 p.lfo[0].wave = 4;  // sample and hold
-                description.layers[i] = {p.channels, p.choke_group};
+                description.layers[i] = {
+                    p.channels, p.choke_group, ResolveChokedBy(p.choke_group, p.choked_by)};
             }
             const auto id =
                 sequential.TriggerGroup(notes[n], description.count, description.policy);
@@ -351,7 +355,7 @@ TEST(VoiceGroup, BatchMatchesSequentialAdmissionChokesRandomnessAndAudio) {
             EXPECT_EQ(a.age, b.age);
             EXPECT_EQ(a.track, b.track);
             EXPECT_EQ(a.render_channels, b.render_channels);
-            EXPECT_EQ(a.choke_group, b.choke_group);
+            EXPECT_EQ(a.choked_by, b.choked_by);
             EXPECT_EQ(a.envelope.IsReleasing(), b.envelope.IsReleasing());
             EXPECT_FLOAT_EQ(a.mod_random, b.mod_random);
         }
@@ -493,7 +497,7 @@ TEST(VoiceGroup, BatchCachedGroupsMatchFreshGroupingAfterRejectionsAndExplicitWr
             ASSERT_EQ(x.request, y.request);
             ASSERT_EQ(x.layer, y.layer);
             ASSERT_EQ(x.channels, y.channels);
-            ASSERT_EQ(x.choke, y.choke);
+            ASSERT_EQ(x.choked_by, y.choked_by);
             ASSERT_EQ(x.releasing, y.releasing);
         }
     }
@@ -554,7 +558,8 @@ TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
                 for (uint8_t layer = 0; layer < count; ++layer)
                     description.layers[layer] = {
                         static_cast<uint8_t>(layers[layer].channels == 2 ? 2 : 1),
-                        layers[layer].choke_group};
+                        layers[layer].choke_group,
+                        ResolveChokedBy(layers[layer].choke_group, layers[layer].choked_by)};
                 const auto describe = [&](uint16_t) { return description; };
                 const auto materialize = [&](uint16_t, uint8_t layer, VoiceTriggerParams& out) {
                     out = layers[layer];

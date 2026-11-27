@@ -83,7 +83,14 @@ struct Zone {
     uint8_t root_note = 60;
     int8_t coarse_tune = 0;  // semitones
     int8_t fine_tune = 0;    // cents
-    float gain = 1.0f;       // linear, pre-velocity
+    // SFZ off_by: the group whose trigger chokes this zone. kChokedByOwnGroup
+    // is the native symmetric choke; 0 = never choked. (The three bytes here
+    // and the two after in_use fill padding, so sizeof(Zone) is unchanged.)
+    uint8_t choked_by = kChokedByOwnGroup;
+    // SFZ seq_length/seq_position round robin: of every seq_length notes that
+    // match this zone, it plays turn seq_position. 1/1 plays every note.
+    uint8_t seq_length = 1, seq_position = 1;
+    float gain = 1.0f;  // linear, pre-velocity
     float pan = 0.5f;
     // Region/loop. 0 = use the resolved sample's own value (SampleRef below);
     // nonzero is a per-zone override of it.
@@ -100,7 +107,14 @@ struct Zone {
     float cutoff_hz = 20000.0f;
     float attack_s = 0.001f, decay_s = 0.05f, sustain = 0.8f, release_s = 0.1f;
     bool in_use = false;
+    // SFZ lorand/hirand on one 0..255 draw per note: plays when
+    // rand_lo <= draw < rand_hi, with rand_hi 255 inclusive (hirand=1).
+    uint8_t rand_lo = 0, rand_hi = 255;
+    // Plays on the first turn of a fresh sequence with a zero draw: what a
+    // stateless resolver (ResolveNoteOn, a preview) plays.
+    bool FirstTurn() const { return seq_position == 1 && rand_lo == 0; }
 };
+static_assert(sizeof(Zone) == 68, "the SFZ selection fields fill Zone padding");
 
 // Where a Voice's zones came from - for the UI ("imported" vs "built
 // on-device") and for what replacing it means. Since the Sample Pool
@@ -296,6 +310,7 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Voice& ins,
     p.voice_gain = ins.trim_gain;
     p.track = track;
     p.choke_group = zone.choke_group;
+    p.choked_by = zone.choked_by;
     if (ins.mode == VoiceMode::Drum) {
         p.pad_limit = zone.pad_limit;
         p.steal_group = zone.steal_group;
@@ -413,7 +428,8 @@ inline void PrepareVoiceLive(const Voice& ins, VoiceLiveParams& live) {
 // Trigger(). Returns the count filled. A zone matches when it is in_use and
 // the note+velocity fall in its ranges; overlapping ranges layer (both fire),
 // non-overlapping velocity ranges switch. Zones whose sample doesn't resolve
-// are skipped (they don't consume a layer slot). Pure function - no state, no
+// are skipped (they don't consume a layer slot). Without round-robin state a
+// zone plays only on its first turn (Zone::FirstTurn). Pure function - no state, no
 // allocation or I/O. Use from the foreground: tuning preparation includes pow().
 //
 // Filter and envelope come from the Voice unless the zone overrides
@@ -435,7 +451,7 @@ inline uint8_t ResolveNoteOn(const Voice& ins,
     for (uint8_t z = 0; z < kMaxZones && count < max; ++z) {
         const Zone& zone = ins.osc.zones[z];
         if (!zone.in_use || note < zone.key_lo || note > zone.key_hi || velocity < zone.vel_lo ||
-            velocity > zone.vel_hi)
+            velocity > zone.vel_hi || !zone.FirstTurn())
             continue;
         const auto ref = resolver.Get(zone.sample_id);
         if (!ref.valid())

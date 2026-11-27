@@ -11,7 +11,26 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Added
+
+- SFZ round robin and random selection: `seq_length`, `seq_position`,
+  `lorand` and `hirand`. Turns are counted per region per Track in the
+  audio callback. Stateless resolvers such as preview play the first turn.
+- `.wxv` zones carry the new selection fields (`choked_by`, `seq_length`,
+  `seq_position`, `rand_lo`, `rand_hi`) through a wider zone stride.
+  Files written before the change still read, with defaults that play as
+  before.
+
 ### Fixed
+
+- SFZ `group`/`off_by` now follow the spec. `off_by=N` stops a region when
+  a region of `group=N` starts, and the reverse no longer happens. A
+  `group=` that no `off_by` names no longer chokes its own group.
+- SFZ regions with `trigger=release`, `first`, `legato` or
+  `release_key`, or with `sw_down`, `sw_up` or `sw_previous`, are skipped
+  instead of playing on note-on, and are no longer counted toward the
+  32-region cap. Keyswitched files play only their `sw_default`
+  articulation, instead of every articulation at once.
 
 - Daisy saves now survive a power cut at any point:
   - A Project Save writes its `.wxp` to a temporary in full before either Bank

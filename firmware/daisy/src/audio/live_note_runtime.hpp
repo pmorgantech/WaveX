@@ -40,7 +40,8 @@ class LiveNoteRuntime {
                Observe observe = nullptr,
                void* context = nullptr,
                bool refresh_map = true,
-               Preview preview = nullptr) {
+               Preview preview = nullptr,
+               SequencerVoiceMap::RoundRobin* round_robin = nullptr) {
         bool any_trigger = false;
         // Skip only while the caller retains the same immutable acquired map.
         // Refresh on first use, publication, reset or a change to/from nullptr.
@@ -144,7 +145,8 @@ class LiveNoteRuntime {
             for (uint8_t track = 0; track < kNumTracks; ++track) {
                 if (!(event.tracks & (1u << track)))
                     continue;
-                selected[prepared] = prepared_map.Select(track, event.id.note, event.velocity);
+                selected[prepared] = prepared_map.Select(
+                    track, event.id.note, event.velocity, kMaxLayerTriggers, round_robin);
                 identities[prepared++] = event.id;
             }
         }

@@ -64,6 +64,7 @@ inline void Assign(Voice& ins, uint8_t pad, uint16_t sample, uint8_t choke) {
     z.vel_lo = 1;
     z.vel_hi = 127;
     z.choke_group = choke;
+    z.choked_by = kChokedByOwnGroup;  // a pad's choke is the symmetric hat group
     z.flags |= ZONE_FLAG_ONE_SHOT;
 }
 // Effective readback is quantized for controls only; an untouched float
