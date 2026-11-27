@@ -485,11 +485,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
   the bypass.
 - **CC republishes the voice map:** every routed CC rebuilds and republishes
   the sequencer voice map. A CC stream turns that into main-loop churn.
-- **Storage conflict gaps (needs a decision):** the arbiter's table
-  (`storage/storage_arbiter.hpp`) kept the old lists' exceptions. Pattern
-  slot and Song ops still run during a Voice audition and a recording, and
-  Scene ops during a Voice audition. Decide whether recording should block
-  Pattern and Song file writes, which compete with it for card bandwidth.
 - **Save durability:** the `.wxp.old` rotation, the `sounds.wxb` write
   order, the recording sidecar order and the temp-file sweep can each leave a
   half-written state after a power cut.

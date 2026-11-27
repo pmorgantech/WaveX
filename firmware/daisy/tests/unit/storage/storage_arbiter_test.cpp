@@ -52,6 +52,14 @@ TEST(StorageArbiterTest, SequenceAndSceneOpsIgnoreTheAuditionAsBefore) {
     EXPECT_TRUE(Blocks(kRecording, Conflicts::kScene));
 }
 
+// Recording and Pattern file writes compete for card bandwidth: each blocks the other.
+TEST(StorageArbiterTest, RecordingAndPatternFileWritesExcludeEachOther) {
+    EXPECT_TRUE(Blocks(kRecording, Conflicts::kPatternFile));
+    EXPECT_TRUE(Blocks(kRecording, Conflicts::kProject));  // the Project save
+    EXPECT_TRUE(Blocks(kPatterns, Conflicts::kRecording));
+    EXPECT_TRUE(Blocks(kProject, Conflicts::kRecording));
+}
+
 TEST(StorageArbiterTest, LinkGatedOpsCheckOnlyWhatTheGateLetsThrough) {
     EXPECT_EQ(Conflicts::kPatternFile, kRecording | kSampleLoad);
     EXPECT_EQ(Conflicts::kVoiceOp, kVoicePreview | kRecording | kSampleLoad);

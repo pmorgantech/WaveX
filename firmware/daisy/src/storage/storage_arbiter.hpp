@@ -43,11 +43,13 @@ constexpr Owners kProject = kAllOwners & ~Owner::kProject;
 // The Bank's own Loader use is part of its job, so kLoader counts only while
 // the Bank is idle (AudioEngine applies that).
 constexpr Owners kBank = kAllOwners & ~Owner::kBank;
-// Pattern slot and Song ops: the Voice audition and recording do not block
-// them (as before arbitration; see roadmap). The Project checks itself.
+// Pattern slot and Song ops edit only the retained Project, never the card,
+// so the Voice audition and recording do not block them. Pattern file writes
+// go through PatternStore (kPatternFile) and the Project save (kProject),
+// both of which recording blocks. The Project checks itself.
 constexpr Owners kSequence = kAllOwners & ~(kVoicePreview | Owner::kRecording | Owner::kProject);
-// Scene ops: the Voice audition does not block them; the Project checks
-// itself and the Bank through the session.
+// Scene ops edit only the retained Project: the Voice audition does not block
+// them. The Project checks itself and the Bank through the session.
 constexpr Owners kScene = kAllOwners & ~(kVoicePreview | Owner::kBank | Owner::kProject);
 // Pattern file and Voice ops: the link gate already drops them while a Bank,
 // Project, sample file, USB or card format job runs, so only the rest count.
