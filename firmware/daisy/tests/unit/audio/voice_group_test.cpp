@@ -403,6 +403,45 @@ TEST(VoiceGroup, SequenceGateReleasesAtExactFrameIncludingOneShotAndLeavesLiveKe
     voices.Render(l, r, 1);
     EXPECT_EQ(Members(voices, held), 1u);
 }
+TEST(VoiceGroup, PatternChangeEndsOnlyHeldSequenceVoices) {
+    VoiceManager voices;
+    voices.Init(48000);
+    auto hold = Layer();
+    hold.release_s = 1;
+    hold.sequence_lane = 0;
+    const auto held = voices.TriggerGroup(&hold, 1);
+    auto gated = Layer();
+    gated.release_s = 1;
+    gated.sequence_lane = 1;
+    gated.sequence_gate_tick = 24;
+    const auto ringing = voices.TriggerGroup(&gated, 1);
+    auto key = Layer();
+    const auto live = voices.TriggerGroup(&key, 1);
+    float l[48], r[48];
+    voices.Render(l, r, 1);
+    voices.EndSequence(0xffff, 0, true);
+    voices.Render(l, r, 1);
+    EXPECT_EQ(Members(voices, held, true), 1u);
+    EXPECT_EQ(Members(voices, ringing), 1u);
+    EXPECT_EQ(Members(voices, live), 1u);
+    // The gated voice still releases at its own tick.
+    voices.PrepareSequenceGates(
+        6000, 48, [](double tick) { return static_cast<uint64_t>(tick * 250); });
+    voices.Render(l, r, 1);
+    EXPECT_EQ(Members(voices, ringing, true), 1u);
+    // Stop still cuts everything sequenced.
+    auto again = Layer();
+    again.release_s = 1;
+    again.sequence_lane = 2;
+    again.sequence_gate_tick = 1000;
+    const auto late = voices.TriggerGroup(&again, 1);
+    voices.Render(l, r, 1);
+    EXPECT_EQ(Members(voices, late), 1u);
+    voices.EndSequence();
+    voices.Render(l, r, 1);
+    EXPECT_EQ(Members(voices, late, true), 1u);
+    EXPECT_EQ(Members(voices, live), 1u);
+}
 TEST(VoiceGroup, StolenSequenceDeadlineCannotReleaseReusedLiveSlot) {
     VoiceManager voices;
     voices.Init(48000);

@@ -6901,8 +6901,15 @@ Quick Voice with the default 1 ms attack, which hides the fault.
    Daisy reboot: UI pages answer and the Daisy `UARTSTATS` `frames` count keeps
    rising. `sync` may rise by at most one per reset (a frame cut by the reset),
    and `crc` should stay flat.
+3. **Pattern changes keep gated notes.** Give a Pattern on Track 1 a note
+   with a gate of four steps on its last step, and queue a second Pattern
+   that leaves Track 1's first steps empty. On the recording, the note must
+   sound through the launch and release at its own end, not at the boundary.
+   Repeat with a held (gate 0) note: it must end at the boundary. Then set
+   swing to 66 % with full-step gates on steps 1 and 2: each note must end
+   where the next swung note starts, with no gap. Stop must still cut both.
 
-**Pass criteria:** both as stated. Record both image hashes. The SD downgrade check moved to HV-054.
+**Pass criteria:** all three as stated. Record both image hashes. The SD downgrade check moved to HV-054.
 
 ## HV-054 — SD downgrade skipped during a card job (2026-11-25)
 

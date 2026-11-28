@@ -584,9 +584,11 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     const uint64_t block_start_frame = SeqTransport().scheduler().CurrentFrame();
     static uint32_t run_epoch = 0, pattern_epoch = 0;
     const auto current_run = SeqTransport().scheduler().RunEpoch();
-    if (run_epoch != current_run || pattern_epoch != SeqTransport().PatternEpoch() ||
-        !SeqTransport().IsPlaying()) {
-        s_voice_manager.EndSequence();
+    const bool run_changed = run_epoch != current_run || !SeqTransport().IsPlaying();
+    if (run_changed || pattern_epoch != SeqTransport().PatternEpoch()) {
+        // Stop, seek, restart and song end cut every sequenced voice; a Pattern
+        // change ends only holds, and gated voices ring to their own end.
+        s_voice_manager.EndSequence(0xffff, 0, !run_changed);
         run_epoch = current_run;
         pattern_epoch = SeqTransport().PatternEpoch();
     }
@@ -608,6 +610,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                                     ? SeqTransport().scheduler().QueuedBoundaryFrame()
                                     : block_start_frame;
     uint16_t cleanup_offset = UINT16_MAX;
+    bool cleanup_holds_only = false;
     size_t event_count;
     {
         CALLBACK_DETAIL_SCOPE(SeqTick);
@@ -625,7 +628,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                                               boundary_frame < block_start_frame + block_size
                                           ? boundary_frame - block_start_frame
                                           : 0);
-            s_voice_manager.EndSequence(0xffff, cleanup_offset);
+            cleanup_holds_only = run_epoch == SeqTransport().scheduler().RunEpoch();
+            s_voice_manager.EndSequence(0xffff, cleanup_offset, cleanup_holds_only);
             pattern_epoch = SeqTransport().PatternEpoch();
             run_epoch = SeqTransport().scheduler().RunEpoch();
         }
@@ -713,11 +717,15 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                         ApplyParamLocks(params, event.param_locks, event.param_lock_count);
                         params.start_offset_frames = 0;
                         params.sequence_lane = event.lane;
-                        if (!event.arp && cleanup_offset != UINT16_MAX && offset < cleanup_offset)
+                        if (!event.arp && cleanup_offset != UINT16_MAX && offset < cleanup_offset &&
+                            (!cleanup_holds_only || !event.gate_ticks))
                             params.sequence_release_offset =
                                 static_cast<uint16_t>(cleanup_offset - offset);
                         params.sequence_gate_tick =
-                            !event.arp && event.gate_ticks ? event.tick + event.gate_ticks : 0;
+                            !event.arp && event.gate_ticks
+                                ? event.tick +
+                                      (event.gate_span > 0 ? event.gate_span : event.gate_ticks)
+                                : 0;
                     }
                 },
                 [&](uint16_t request, uint64_t group) {

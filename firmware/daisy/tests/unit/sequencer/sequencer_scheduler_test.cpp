@@ -213,6 +213,51 @@ TEST(SequencerSchedulerTest, SwingDelaysOddStepsOnly) {
     EXPECT_EQ(e2[1].frame - e1[1].frame, 1920u);
 }
 
+// Gate ends follow swing. Sixteenths at swing 66 delay odd steps by 7.68
+// ticks, so step 0 spans 31.68 swung ticks and step 1 spans 16.32. An end a
+// fraction into an unswung step lands the same fraction into its swung span.
+TEST(SequencerSchedulerTest, SwingMovesGateEndsWithTheSwungGrid) {
+    auto run = [](uint8_t swing, int8_t micro) {
+        Pattern p;
+        p.length = 2;
+        p.scale = StepScale::Sixteenth;
+        p.swing = swing;
+        auto& row = p.tracks[15];
+        row.steps[0].on = true;
+        row.steps[0].micro_offset = micro;
+        row.steps[0].notes[0] = {60, 100, 24};  // one full step
+        row.steps[0].notes[1] = {62, 100, 12};  // half a step
+        row.steps[0].notes[2] = {64, 100, 48};  // the whole Pattern
+        row.steps[1].on = true;
+        row.steps[1].notes[0] = {65, 100, 24};  // ends on the next loop's step 0
+        row.steps[1].notes[1] = {67, 100, 36};  // crosses the loop
+        row.steps[1].notes[2] = {69, 100, 0};   // a hold has no span
+        SequencerScheduler sched;
+        sched.Init(48000, 48);
+        sched.SetDrumTracks(0x7fff);
+        sched.SetTempo(120.0f);
+        sched.SetPattern(&p);
+        sched.Start();
+        return RunAll(sched, 200);  // 38.4 ticks: loop 0 only
+    };
+    const auto swung = run(66, 0);
+    ASSERT_EQ(swung.size(), 6u);
+    const float expected[] = {31.68f, 15.84f, 48.0f, 16.32f, 32.16f, 0.0f};
+    for (size_t i = 0; i < 6; ++i)
+        EXPECT_NEAR(swung[i].gate_span, expected[i], 1e-3) << "event " << i;
+    EXPECT_NEAR(swung[3].tick + swung[3].gate_span, 48.0, 1e-3);
+    // Micro offset moves start and end together.
+    const auto shifted = run(66, 2);
+    ASSERT_EQ(shifted.size(), 6u);
+    EXPECT_DOUBLE_EQ(shifted[0].tick, 2.0);
+    EXPECT_NEAR(shifted[0].gate_span, 31.68f, 1e-3);
+    // Straight timing keeps the written gate.
+    const auto straight = run(50, 0);
+    ASSERT_EQ(straight.size(), 6u);
+    for (size_t i = 0; i < 5; ++i)
+        EXPECT_NEAR(straight[i].gate_span, straight[i].gate_ticks, 1e-4) << "event " << i;
+}
+
 // Per-step micro-timing offset shifts that step's trigger independent of
 // swing. At 120 BPM, 1 internal PPQN tick = (1/0.192) blocks =
 // 5.208333... blocks = 250 frames exactly (1 tick / 0.192 ticks-per-block *

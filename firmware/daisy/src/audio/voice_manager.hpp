@@ -967,13 +967,16 @@ class VoiceManager {
                 v.sequence_gate_tick == 0)
                 v.sequence_release_offset = std::min(v.sequence_release_offset, offset);
     }
-    void EndSequence(uint16_t tracks = 0xffff, uint16_t offset = 0) {
+    // holds_only is a Pattern change: only held (gate 0) voices end, because
+    // the new Pattern may never retrigger their lane; gated voices release at
+    // their own tick.
+    void EndSequence(uint16_t tracks = 0xffff, uint16_t offset = 0, bool holds_only = false) {
         // Voice tracks run 0..kAuditionOwner; the shift below must stay
         // inside an unsigned int for every one of them.
         static_assert(Allocation::kAuditionOwner < 32, "track bit shift");
         for (auto& v: voices_)
             if (v.state == VoiceState::Playing && v.sequence_lane != 0xff &&
-                (tracks & (1u << v.track)))
+                (tracks & (1u << v.track)) && (!holds_only || v.sequence_gate_tick == 0))
                 v.sequence_release_offset = std::min(v.sequence_release_offset, offset);
     }
     template <typename FrameAtTick>

@@ -478,19 +478,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Decided 2026-11-27, in work order:**
 
-- **Pattern changes stop cutting notes (Low):** a song section change and a
-  Pattern launch currently release every sequenced voice at the boundary
-  (`EndSequence(0xffff)` on a `PatternEpoch` change), so pads and drones cut.
-  Each sequenced voice already stores its gate end as a tick and converts it
-  to a frame every block, so the end follows tempo changes. New behaviour:
-  - On a Pattern change, a voice with a gate end keeps sounding and releases
-    at that tick. A gate-0 (hold) voice still ends at the boundary, because the
-    new Pattern may never retrigger its lane.
-  - Stop, seek, restart and song end still cut everything. A Track muted or
-    disabled in the new Pattern still goes silent.
-  - Gate ends follow swing: the end sits at the same fraction of its swung
-    step as it would unswung, so a full-step gate ends exactly on the next
-    swung step. Micro offset still shifts start and end together.
 - **Filter at Nyquist (Medium):** clamp only modulated cutoffs (envelope,
   LFO, modulation) just below Nyquist, so a sweep stays continuous. A static
   cutoff at maximum keeps the exact bypass the tests pin.

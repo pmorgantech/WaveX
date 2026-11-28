@@ -11,6 +11,18 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Changed
+
+- A Pattern change no longer cuts sequenced notes. A note with a gate keeps
+  sounding across a Pattern launch or Song step and releases at its own end.
+  A held (gate 0) note still ends at the boundary, and stop, seek, restart
+  and Song end still cut everything. A Track muted or disabled in the new
+  Pattern still goes silent.
+- Gate ends follow swing: an end sits the same fraction into its swung step
+  as it would unswung, so a full-step gate on a swung Pattern ends exactly on
+  the next swung step. Micro offset still moves a note's start and end
+  together.
+
 ### Added
 
 - `scripts/bench_envelope_ab.py`: callback cost of held voices, live-note

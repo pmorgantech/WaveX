@@ -492,6 +492,9 @@ class SequencerScheduler {
                                     ClampFrame(tframe, block_start_frame, block_end_frame));
                                 e.tick = ts.next_trigger_tick;
                                 e.gate_ticks = n.gate_ticks;
+                                if (n.gate_ticks)
+                                    e.gate_span = static_cast<float>(
+                                        SwungGateSpan(ts.step_index, n.gate_ticks));
                                 e.lane = lane;
                             }
                         } else {
@@ -619,6 +622,25 @@ class SequencerScheduler {
         const double base = static_cast<double>(loop_count) * pattern_length_ticks +
                             static_cast<double>(step_index) * interval;
         return pattern_origin_tick_ + base + SwingOffsetTicks(step_index, interval);
+    }
+
+    // Gate ends follow swing: an end a fraction f into an unswung step sits the
+    // same fraction into that step's swung span, so a full-step gate ends
+    // exactly on the next swung step. Measured from the step's swung boundary,
+    // so micro offset moves start and end together.
+    double SwungGateSpan(uint8_t step_index, uint16_t gate_ticks) const {
+        // Boundary of step s counted from the start of this loop. Only steps
+        // odd within the Pattern are delayed, so one delay value covers all.
+        const double interval = StepIntervalTicks(pattern_->scale);
+        const double delay = SwingOffsetTicks(1, StepIntervalTicks(pattern_->scale));
+        const uint8_t len = PatternLength();
+        const auto boundary = [&](uint32_t s) {
+            return s * interval + ((s % len) & 1u ? delay : 0.0);
+        };
+        const double end = step_index + gate_ticks / interval;
+        const auto whole = static_cast<uint32_t>(end);
+        const double a = boundary(whole);
+        return a + (end - whole) * (boundary(whole + 1) - a) - boundary(step_index);
     }
 
     // Adds the per-(track,step) micro-timing offset on top of the shared

@@ -195,6 +195,9 @@ struct TriggerEvent {
     double tick = 0;
     uint16_t gate_ticks = 0;
     uint8_t lane = 0xff;  // 0xff is a kit pad hit (no gate); 0..3 a melodic lane
+    // Swung gate length in ticks from `tick`; 0 for a hold or a pad hit. Sits
+    // in the padding before `frame`, so the event does not grow.
+    float gate_span = 0;
     uint64_t frame = 0;
     uint8_t track = 0;
     uint8_t step = 0;
