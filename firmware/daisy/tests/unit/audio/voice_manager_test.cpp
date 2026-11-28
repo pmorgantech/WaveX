@@ -1783,6 +1783,34 @@ TEST(VoiceManagerModulationTest, CutoffDestinationAttenuatesASoundingVoice) {
         << "a cutoff-destination slot must reach a voice already sounding";
 }
 
+TEST(VoiceManagerModulationTest, CutoffSweptPastNyquistKeepsFiltering) {
+    // 20 kHz opened four octaves would be 320 kHz, past Nyquist; it holds
+    // just below instead of snapping to the bypass, so a Nyquist-rate tone
+    // stays crushed as it was at 20 kHz.
+    const std::vector<int16_t> tone = NyquistTone(4096);
+    VoiceManager vm;
+    vm.Init(48000);
+    auto p = FlatParams(tone.data(), static_cast<uint32_t>(tone.size()), 60, 127, 0.5f);
+    p.filter_cutoff_hz = 20000.0f;
+    vm.Trigger(p);
+    std::vector<float> l(256), r(256);
+    vm.Render(l.data(), r.data(), l.size());
+    const float static_peak = PeakOf(l, 192);
+
+    WaveX::AudioEngine::ModSlot slots[WaveX::AudioEngine::kMaxModSlots];
+    const WaveX::AudioEngine::ModSlotResolver mod_resolver{slots, &SingleModSlotArray};
+    slots[0].source = WaveX::AudioEngine::SRC_MACRO_1;
+    slots[0].dest = WaveX::AudioEngine::DEST_CUTOFF;
+    slots[0].depth = 32767;
+    WaveX::AudioEngine::ModSources global;
+    global.macro[0] = 1.0f;
+    vm.TickModulation(mod_resolver, global, 48);
+
+    std::vector<float> l2(256), r2(256);
+    vm.Render(l2.data(), r2.data(), l2.size());
+    EXPECT_LT(PeakOf(l2, 192), 0.1f) << "static peak " << static_peak;
+}
+
 TEST(VoiceManagerModulationTest, GainDestinationScalesTheVoice) {
     VoiceManager vm;
     vm.Init(48000);

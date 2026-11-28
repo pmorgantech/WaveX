@@ -537,8 +537,8 @@ class VoiceManager {
                 v.base_resonance = p.filter_resonance;
             if (!v.own_filter_env && unlocked(Protocol::PARAM_FILTER_CUTOFF))
                 v.base_cutoff_hz = p.filter_cutoff_hz;
-            v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
-                                   v.base_resonance + v.mod_resonance_offset);
+            v.filter.SetModulatedParameters(
+                v.base_cutoff_hz, v.mod_cutoff_mul, v.base_resonance + v.mod_resonance_offset);
             if (v.render_channels == 2)
                 v.right_filter.SetTuningFrom(v.filter);
             if (!v.own_filter_env && !v.envelope.IsReleasing()) {
@@ -1129,8 +1129,8 @@ class VoiceManager {
 #endif
                 (v.mod_cutoff_mul != 1.0f || v.mod_resonance_offset != 0.f ||
                  v.modulation_cutoff_dirty)) {
-                v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
-                                       v.base_resonance + v.mod_resonance_offset);
+                v.filter.SetModulatedParameters(
+                    v.base_cutoff_hz, v.mod_cutoff_mul, v.base_resonance + v.mod_resonance_offset);
                 if (v.render_channels == 2)
                     v.right_filter.SetTuningFrom(v.filter);
                 v.modulation_cutoff_dirty = false;
@@ -1305,8 +1305,8 @@ class VoiceManager {
             // that transition would leave the last modulated cutoff latched.
             if (v.mod_cutoff_mul != 1.0f || v.mod_resonance_offset != 0.f ||
                 v.modulation_cutoff_dirty) {
-                v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
-                                       v.base_resonance + v.mod_resonance_offset);
+                v.filter.SetModulatedParameters(
+                    v.base_cutoff_hz, v.mod_cutoff_mul, v.base_resonance + v.mod_resonance_offset);
                 if (v.render_channels == 2)
                     v.right_filter.SetTuningFrom(v.filter);
                 v.modulation_cutoff_dirty = false;

@@ -98,6 +98,39 @@ TEST(VoiceFilterTest, BothTopologiesBypassExactlyAtOrAboveNyquist) {
     }
 }
 
+TEST(VoiceFilterTest, ModulatedCutoffStopsBelowNyquistInsteadOfBypassing) {
+    // A sweep from a real cutoff up past Nyquist holds at the ceiling: the
+    // filter keeps filtering, and every overshoot lands on the same tuning.
+    // A base at or above Nyquist stays the exact bypass under modulation.
+    const auto nyquist_peak = [](VoiceFilter& f) {
+        float peak = 0.0f;
+        for (int i = 0; i < 2000; ++i) {
+            const float out = f.Process(i % 2 ? -kProbe : kProbe);
+            if (i >= 1000)
+                peak = std::max(peak, std::fabs(out));
+        }
+        return peak / kProbe;
+    };
+    for (FilterTopology t: kBoth) {
+        VoiceFilter swept = MakeFilter(t, 20000.0f);
+        swept.SetModulatedParameters(20000.0f, 2.0f, 0.0f);
+        EXPECT_LT(nyquist_peak(swept), 0.5f) << "topology " << static_cast<int>(t);
+
+        VoiceFilter a = MakeFilter(t, 20000.0f);
+        VoiceFilter b = MakeFilter(t, 20000.0f);
+        a.SetModulatedParameters(20000.0f, 1.5f, 0.5f);
+        b.SetModulatedParameters(20000.0f, 16.0f, 0.5f);
+        for (int i = 0; i < 500; ++i) {
+            const float in = std::sin(0.37f * static_cast<float>(i)) * kProbe;
+            ASSERT_FLOAT_EQ(a.Process(in), b.Process(in)) << "sample " << i;
+        }
+
+        VoiceFilter open = MakeFilter(t, 1.0e6f);
+        open.SetModulatedParameters(1.0e6f, 0.5f, 1.0f);
+        EXPECT_FLOAT_EQ(open.Process(0.7f), 0.7f) << "topology " << static_cast<int>(t);
+    }
+}
+
 TEST(VoiceFilterTest, BothTopologiesAreLowpassesBelowNyquist) {
     for (FilterTopology t: kBoth) {
         VoiceFilter f = MakeFilter(t, 1000.0f);

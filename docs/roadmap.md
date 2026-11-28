@@ -478,9 +478,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Decided 2026-11-27, in work order:**
 
-- **Filter at Nyquist (Medium):** clamp only modulated cutoffs (envelope,
-  LFO, modulation) just below Nyquist, so a sweep stays continuous. A static
-  cutoff at maximum keeps the exact bypass the tests pin.
 - **CC republishes the voice map (Medium):** every routed Voice-parameter CC
   calls `PublishSequencerVoiceMap(linked)` although `PublishLayerLive`
   already delivers the value. Skip the republish for each parameter the live

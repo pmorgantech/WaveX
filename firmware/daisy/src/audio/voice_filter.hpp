@@ -143,6 +143,21 @@ class VoiceFilter {
         Retune();
     }
 
+    // A modulated cutoff (base x modulation) stops at kModulatedTop of the
+    // sample rate, the ladder's own ceiling, so a sweep up past Nyquist stays
+    // a filter instead of jumping to the exact bypass. A base already at or
+    // above Nyquist is a deliberate bypass and keeps it, and an unmodulated
+    // base never reaches the ceiling, so static cutoffs are unchanged.
+    [[gnu::always_inline]] inline void SetModulatedParameters(float base_hz, float mul, float res) {
+        const float rate = static_cast<float>(sample_rate_);
+        const float top = rate * kModulatedTop;
+        float hz = base_hz * mul;
+        if (base_hz < rate * 0.5f && hz > top)
+            hz = top;
+        SetParameters(hz, res);
+    }
+    static constexpr float kModulatedTop = 0.45f;
+
     // Prepare tuning once for a stereo voice, then copy its value into the
     // other channel. Each filter retains its own integrators, mode and drive;
     // no borrowed pointer or extra per-sample load enters Process().

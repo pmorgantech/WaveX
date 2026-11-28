@@ -42,6 +42,9 @@ versioning and release process.
 
 ### Fixed
 
+- A filter cutoff modulated past Nyquist (by an envelope, LFO or modulation
+  slot) now holds just below it instead of jumping to an unfiltered bypass,
+  so a sweep up to the top stays continuous. Static cutoffs are unchanged.
 - A Track mute no longer copies its 64-step Pattern row into the edit mirror
   and back, and a Track clear zero-fills instead of copying. After a Pattern
   launch, a mute on all 16 Tracks in one callback peaked at 136,608 cycles
