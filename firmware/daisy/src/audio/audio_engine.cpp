@@ -991,10 +991,16 @@ static SampleRef ResolveLoadedSample(const void*, uint16_t sample_id) {
     return ref;
 }
 
+// Tracks whose Voice a control change edited since their map was last
+// published. PumpControlEdits republishes them once per main-loop pass, so a
+// burst of CCs costs one map prepare rather than one each. Main loop only.
+static uint16_t s_cc_map_dirty = 0;
+
 // Foreground-owned pending map and mailbox storage have engine lifetime.
 static void PublishSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
     if (!s_seq_voices || !tracks)  // no Track affected (an unassigned Voice): publish nothing
         return;
+    s_cc_map_dirty &= static_cast<uint16_t>(~tracks);
     s_track_stop_gate.Reopened(tracks);  // they can play again: no stop credit survives
     SfzLoader::PrepareSequencerVoices(s_seq_voices->pending, tracks);
     s_seq_voices->mailbox.ProducerValue().CopyLiveFrom(s_seq_voices->pending);
@@ -1012,6 +1018,7 @@ static void RestoreVoiceMaps(uint16_t tracks = 0xFFFFu) {
 static void ClearSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
     if (!s_seq_voices || !tracks)
         return;
+    s_cc_map_dirty &= static_cast<uint16_t>(~tracks);  // a pending CC must not reopen them
     s_seq_voices->pending.Revoke(tracks);
     s_seq_voices->mailbox.ProducerValue().CopyLiveFrom(s_seq_voices->pending);
     s_seq_voices->mailbox.PublishPrepared();
@@ -1382,6 +1389,14 @@ static void PumpSampleMetaPage() {
         return;  // queue full: try again next pass
     }
     s_meta_page_first = 0xFFFF;
+}
+
+void PumpControlEdits() {
+    // Deferred while a load rewrites the Voice store, and under a USB storage
+    // lease, which keeps every map revoked until ReleaseUsbStorage republishes.
+    if (!s_cc_map_dirty || s_usb_storage_lease || SfzLoader::Busy())
+        return;
+    PublishSequencerVoiceMap(s_cc_map_dirty);  // clears the bits it publishes
 }
 
 void PushTrackBinding(uint8_t track) {
@@ -3024,7 +3039,11 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
                     track_trim ? SfzLoader::TrackLayers(t) : SfzLoader::LinkedLayers(track, t),
                     filter,
                     env);
-        PublishSequencerVoiceMap(linked);
+        // Pan and Pitch reach new notes through the live trims alone; the
+        // prepared map holds the Voice's filter and envelope, so only those
+        // edits republish it, coalesced to once per main-loop pass.
+        if (!track_trim)
+            s_cc_map_dirty |= linked;
         if (!WaveX::PatternStore::BlocksEdits()) {
             WaveX::Sequencer::SequencerCommand command;
             command.type = WaveX::Sequencer::SequencerCommandType::RecordControl;

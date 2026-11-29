@@ -139,6 +139,10 @@ void RequestSampleMetaPage(uint16_t first, uint8_t count);
 // Main loop only; see the TX queue depth note on s_track_binding_pending.
 void PumpTrackBinding();
 
+// Republishes the voice map for Tracks whose Voice filter or envelope a
+// control change edited, once per pass however many CCs arrived. Main loop only.
+void PumpControlEdits();
+
 // Frees a loaded sample's RAM, stopping any voice sounding from it first.
 // True when freed now; false when refused (id 0, not loaded, in use) or still
 // waiting for the callback's stop, which completes from the main loop later.

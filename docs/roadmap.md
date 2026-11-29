@@ -478,11 +478,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Decided 2026-11-27, in work order:**
 
-- **CC republishes the voice map (Medium):** every routed Voice-parameter CC
-  calls `PublishSequencerVoiceMap(linked)` although `PublishLayerLive`
-  already delivers the value. Skip the republish for each parameter the live
-  path fully covers; anything that changes which sample or zone plays still
-  republishes. Measure main-loop cost under a CC stream before and after.
 - **Save As without a `.wxp` (Medium):** a Save As cut off before its `.wxp`
   was published leaves the Project folder without one, and that name then
   answers EXISTS. Treat a Project folder with no `.wxp` as empty and reuse it.

@@ -22,9 +22,19 @@ versioning and release process.
   as it would unswung, so a full-step gate on a swung Pattern ends exactly on
   the next swung step. Micro offset still moves a note's start and end
   together.
+- Pan and Pitch CCs no longer republish the sequencer voice map: they reach
+  new notes through the live Track trims alone. Filter and envelope CCs mark
+  their Tracks and the main loop republishes each once per pass, so a CC
+  stream costs one map prepare per pass instead of one per message. The
+  republish waits out a Voice load and a USB storage lease.
 
 ### Added
 
+- Daisy bench verb `CCBURST <param> <track> <count>` and
+  `scripts/bench_cc_cost.py`, which time control changes in the main loop on
+  Track 16 and put its Pan and Pitch back to centre afterwards
+  (2026-11-29: a Pan or Pitch CC fell from about 14 to 10 us, peaks from
+  196 to 120 us or less, with the coalesced republish).
 - `scripts/bench_envelope_ab.py`: callback cost of held voices, live-note
   bursts and Track rebinds, plus inter-MCU link health over the run. On
   2026-11-27 it showed no measurable cost for the 2026-11-25 Daisy envelope,

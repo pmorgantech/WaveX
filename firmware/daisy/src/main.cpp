@@ -728,6 +728,40 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             size_t len = FormatOk(seq, reply, sizeof(reply));
             AppendKvInt(reply, sizeof(reply), len, "ops", WaveX::Protocol::SEQ_TRACK_COUNT);
         }
+    } else if (std::strcmp(c.verb, "CCBURST") == 0) {
+        // CCBURST <param> <track> <count>: main-loop cycles of <count> (1..16)
+        // control changes, alternating between two values so each one is a
+        // real edit. Bench only (bench_cc_cost.py). 16 stays inside the
+        // motion-capture queue the callback drains.
+        char word[8];
+        long param = -1, track = -1, count = -1;
+        if (NextWord(&p, word, sizeof(word)))
+            param = std::strtol(word, nullptr, 10);
+        if (NextWord(&p, word, sizeof(word)))
+            track = std::strtol(word, nullptr, 10);
+        if (NextWord(&p, word, sizeof(word)))
+            count = std::strtol(word, nullptr, 10);
+        if (param < 0 || param > 255 || track < 0 || track > 15 || count < 1 || count > 16) {
+            FormatErr(seq, "badarg", reply, sizeof(reply));
+        } else {
+            CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+            DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+            uint32_t total = 0, peak = 0;
+            for (long i = 0; i < count; ++i) {
+                const WaveX::Protocol::ControlChangeMessage m(static_cast<uint8_t>(param),
+                                                              static_cast<uint8_t>(track),
+                                                              (i & 1) ? 30000 : 40000);
+                const uint32_t start = DWT->CYCCNT;
+                WaveX::AudioEngine::OnControlChange(m);
+                const uint32_t cycles = DWT->CYCCNT - start;
+                total += cycles;
+                peak = cycles > peak ? cycles : peak;
+            }
+            size_t len = FormatOk(seq, reply, sizeof(reply));
+            len = AppendKvInt(reply, sizeof(reply), len, "n", count);
+            len = AppendKvInt(reply, sizeof(reply), len, "avg", static_cast<long>(total / count));
+            AppendKvInt(reply, sizeof(reply), len, "max", static_cast<long>(peak));
+        }
     } else if (std::strcmp(c.verb, "NOTE") == 0) {
         // NOTE <index> <note> <vel> [ON|OFF] [TRACK|MIDI]: the wire's own
         // NoteMessage. TRACK (the default, and what every existing caller
@@ -1311,6 +1345,7 @@ int main(void) {
         WaveX::AudioEngine::PumpVoiceLoad();
         WaveX::AudioEngine::PumpEnvelopeJob();
         WaveX::AudioEngine::PumpTrackBinding();
+        WaveX::AudioEngine::PumpControlEdits();
         WaveX::AudioEngine::PumpSequencerState();
         WaveX::AudioEngine::PumpMixMeters();
         WaveX::AudioEngine::PumpSamplePlayhead();
