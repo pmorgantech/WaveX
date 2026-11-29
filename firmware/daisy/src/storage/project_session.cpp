@@ -536,12 +536,23 @@ void ProjectSession::Pump() {
                 Finish(existing == FR_OK ? PROJECT_EXISTS : PROJECT_IO);
                 break;
             }
-            const auto created = f_mkdir(directory_);
-            if (created != FR_OK && !(replace && created == FR_EXIST)) {
-                Finish(created == FR_EXIST ? PROJECT_EXISTS : PROJECT_IO);
+            // A folder with no Project file beside it is what a Save As cut off before
+            // its .wxp leaves behind: reuse it. Swap moves aside any Bank it holds.
+            FILINFO folder{};
+            const auto present = f_stat(directory_, &folder);
+            const bool reuse = present == FR_OK && (folder.fattrib & AM_DIR);
+            if (present != FR_NO_FILE && !reuse) {
+                Finish(present == FR_OK ? PROJECT_EXISTS : PROJECT_IO);  // a file has the name
                 break;
             }
-            owned_directory_ = created == FR_OK;
+            if (!reuse) {
+                const auto created = f_mkdir(directory_);
+                if (created != FR_OK) {
+                    Finish(created == FR_EXIST ? PROJECT_EXISTS : PROJECT_IO);
+                    break;
+                }
+            }
+            owned_directory_ = !reuse;
             // The folder Bank, written to a temporary name beside its final one.
             char temporary[128];
             char leaf[40];

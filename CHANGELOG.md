@@ -52,6 +52,10 @@ versioning and release process.
 
 ### Fixed
 
+- Save As to a name whose Project folder exists without its `.wxp` (what a
+  Save As cut off before its Project file leaves) now reuses the folder
+  instead of answering EXISTS. A Bank left in it is replaced. A file, rather
+  than a folder, under the name still answers EXISTS.
 - A filter cutoff modulated past Nyquist (by an envelope, LFO or modulation
   slot) now holds just below it instead of jumping to an unfiltered bypass,
   so a sweep up to the top stays continuous. Static cutoffs are unchanged.

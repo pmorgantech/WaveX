@@ -478,9 +478,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Decided 2026-11-27, in work order:**
 
-- **Save As without a `.wxp` (Medium):** a Save As cut off before its `.wxp`
-  was published leaves the Project folder without one, and that name then
-  answers EXISTS. Treat a Project folder with no `.wxp` as empty and reuse it.
 - **Clean up card (Medium, new):** a Disk/Utilities operation that scans the
   whole card for leftover save temporaries and partial WAVs (no valid
   RIFF/`data` header, or data shorter than the header says), shows the

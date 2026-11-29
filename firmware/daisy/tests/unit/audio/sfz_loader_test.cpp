@@ -2378,6 +2378,25 @@ TEST_F(SfzLoaderTest, ProjectSessionFailuresKeepTheLiveSessionAndCleanOwnedFiles
     EXPECT_EQ(session.Status().error, PROJECT_EXISTS);
     EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Recall/sounds.wxb"), good_bank);
     EXPECT_EQ(SampleId("/kits/a.wav"), id);
+    // A Save As cut off before its Project file left a folder and a Bank: the name
+    // is free, and the new Bank replaces the stale one.
+    const std::vector<uint8_t> stale{1, 2, 3};
+    fs.AddDirectory("0:/wavex/projects/Cut", {});
+    fs.AddFile("0:/wavex/projects/Cut/sounds.wxb", stale);
+    ASSERT_TRUE(session.Request(ProjectRequest(2103, PROJECT_SAVE_COPY, "Cut")));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_NE(fs.GetFile("0:/wavex/projects/Cut.wxp"), nullptr);
+    ASSERT_NE(fs.GetFile("0:/wavex/projects/Cut/sounds.wxb"), nullptr);
+    EXPECT_NE(*fs.GetFile("0:/wavex/projects/Cut/sounds.wxb"), stale);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Cut/.sounds-00000837.old"), nullptr);
+    // A file under the name is not a leftover folder: it still answers EXISTS.
+    fs.AddFile("0:/wavex/projects/Plain", stale);
+    ASSERT_TRUE(session.Request(ProjectRequest(2104, PROJECT_SAVE_COPY, "Plain")));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_EXISTS);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Plain.wxp"), nullptr);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Plain"), stale);
 }
 // Save over the Project the session is: the previous files survive any failure.
 TEST_F(SfzLoaderTest, ProjectSaveOverwritesAtomicallyAndAFailedSaveLeavesThePreviousProject) {
