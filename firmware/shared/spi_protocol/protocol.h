@@ -235,6 +235,8 @@ enum MessageType : uint8_t {
     MSG_STORAGE_STATUS = 0x39,         // Daisy -> ESP32: SD mounted/unmounted (unsolicited)
     MSG_CARD_OP = 0x4C,                // E->D: inspect/arm/confirm/cancel card formatting
     MSG_CARD_STATE = 0x4D,             // D->E: retained card-maintenance result
+    MSG_CARD_CLEANUP_OP = 0x14,        // E->D: scan/confirm/cancel Clean up card
+    MSG_CARD_CLEANUP_STATE = 0x15,     // D->E: retained cleanup counts and result
     MSG_PROJECT_OP = 0x4E,             // E->D: Project save/load/new or retained status request
     MSG_PROJECT_STATUS = 0x4F,         // D->E: session transaction and retained completion
     // Diagnostics telemetry (docs/ui-diagnostics-spec.md). Subscription-gated:
@@ -2375,6 +2377,50 @@ inline bool IsValidCardOp(const CardOpMessage& m) {
 }
 inline bool IsValidCardState(const CardStateMessage& m) {
     return m.request_id && m.state <= CARD_FAILED && m.error <= CARD_AUDIO_BUSY && m.mounted <= 1 &&
+           !m.reserved;
+}
+
+// Clean up card: SCAN counts the save temporaries and partial WAVs interrupted
+// saves left on the card and arms a one-use token (the SCAN's request id);
+// CONFIRM walks the card again under the same rules and deletes. Errors are
+// CardError values. GET reads the retained result and never repeats a walk.
+enum CardCleanupOp : uint8_t { CLEANUP_GET, CLEANUP_SCAN, CLEANUP_CONFIRM, CLEANUP_CANCEL };
+enum CardCleanupState : uint8_t {
+    CLEANUP_IDLE,
+    CLEANUP_SCANNING,
+    CLEANUP_CONFIRMATION,  // something to delete: counts below, token armed
+    CLEANUP_CLEANING,
+    CLEANUP_DONE,  // after a SCAN that found nothing, or a finished CONFIRM
+    CLEANUP_FAILED
+};
+struct CardCleanupOpMessage {
+    uint32_t request_id = 0;
+    uint32_t token = 0;
+    uint8_t op = CLEANUP_GET;
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+struct CardCleanupStateMessage {
+    uint32_t request_id = 0;
+    uint32_t token = 0;
+    uint32_t completed_request_id = 0;
+    uint8_t state = CLEANUP_IDLE;
+    uint8_t error = CARD_OK;
+    uint8_t mounted = 0;
+    uint8_t reserved = 0;
+    uint16_t temporaries = 0;  // what the last walk found
+    uint16_t partial_wavs = 0;
+    uint32_t bytes = 0;    // their total size, saturating
+    uint16_t deleted = 0;  // CONFIRM only
+    uint16_t failed = 0;   // entries the walk could not read, open or delete
+} __attribute__((packed));
+static_assert(sizeof(CardCleanupOpMessage) == 12 && sizeof(CardCleanupStateMessage) == 28,
+              "card cleanup wire sizes");
+inline bool IsValidCardCleanupOp(const CardCleanupOpMessage& m) {
+    return m.request_id && m.op <= CLEANUP_CANCEL && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2] && (m.op == CLEANUP_CONFIRM ? m.token != 0 : m.token == 0);
+}
+inline bool IsValidCardCleanupState(const CardCleanupStateMessage& m) {
+    return m.request_id && m.state <= CLEANUP_FAILED && m.error <= CARD_IO && m.mounted <= 1 &&
            !m.reserved;
 }
 
@@ -4791,6 +4837,10 @@ inline const char* MessageTypeName(uint8_t type) {
             return "CARD_OP";
         case MSG_CARD_STATE:
             return "CARD_STATE";
+        case MSG_CARD_CLEANUP_OP:
+            return "CARD_CLEANUP_OP";
+        case MSG_CARD_CLEANUP_STATE:
+            return "CARD_CLEANUP_STATE";
         case MSG_DIAG_SUBSCRIBE:
             return "DIAG_SUBSCRIBE";
         case MSG_DIAG_PUSH:

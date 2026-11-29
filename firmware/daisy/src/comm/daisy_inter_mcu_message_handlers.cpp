@@ -378,6 +378,15 @@ void ProcessInterMcuMessage(uint8_t msg_type,
         }
         return;
     }
+    if (msg_type == MSG_CARD_CLEANUP_OP) {
+        if (payload && payload_size == sizeof(CardCleanupOpMessage)) {
+            CardCleanupOpMessage request;
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidCardCleanupOp(request))
+                Storage::CardService::RequestCleanup(request);
+        }
+        return;
+    }
     // Maintenance owns the card and audio stop boundary. Do not queue new
     // playback or storage operations behind an accepted format request.
     if (Storage::CardService::Busy() && msg_type != MSG_HEARTBEAT)

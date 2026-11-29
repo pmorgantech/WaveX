@@ -28,6 +28,10 @@ void Request(const Protocol::CardOpMessage& request) {
 bool Busy() {
     return Test::GetDispatchRecord().card_busy;
 }
+void RequestCleanup(const Protocol::CardCleanupOpMessage&) {}
+bool CleanupBusy() {
+    return false;
+}
 }  // namespace WaveX::Storage::CardService
 
 namespace WaveX {

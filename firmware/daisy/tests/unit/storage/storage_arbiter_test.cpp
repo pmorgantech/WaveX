@@ -17,7 +17,8 @@ TEST(StorageArbiterTest, OwnersAreDistinctBitsCoveringTheWholeSet) {
                              kPatterns,
                              kLoader,
                              kCardFormat,
-                             kRecovery};
+                             kRecovery,
+                             kCardCleanup};
     Owners seen = 0;
     for (const Owners owner: owners) {
         EXPECT_EQ(owner & (owner - 1), 0) << "one bit each";
@@ -62,8 +63,9 @@ TEST(StorageArbiterTest, RecordingAndPatternFileWritesExcludeEachOther) {
 }
 
 TEST(StorageArbiterTest, LinkGatedOpsCheckOnlyWhatTheGateLetsThrough) {
-    EXPECT_EQ(Conflicts::kPatternFile, kRecording | kSampleLoad | kRecovery);
-    EXPECT_EQ(Conflicts::kVoiceOp, kVoicePreview | kRecording | kSampleLoad | kRecovery);
+    EXPECT_EQ(Conflicts::kPatternFile, kRecording | kSampleLoad | kRecovery | kCardCleanup);
+    EXPECT_EQ(Conflicts::kVoiceOp,
+              kVoicePreview | kRecording | kSampleLoad | kRecovery | kCardCleanup);
 }
 
 // The mount-time recovery pass may move any save's files: every admission waits for it.
@@ -78,5 +80,20 @@ TEST(StorageArbiterTest, MountRecoveryBlocksEveryAdmission) {
                             Conflicts::kPatternFile,
                             Conflicts::kVoiceOp})
         EXPECT_TRUE(Blocks(kRecovery, set)) << set;
+}
+// Clean up card deletes files any job could hold: every admission but its own waits.
+TEST(StorageArbiterTest, CardCleanupBlocksEveryOtherAdmission) {
+    for (const Owners set: {Conflicts::kExclusive,
+                            Conflicts::kAnyJob,
+                            Conflicts::kRecording,
+                            Conflicts::kProject,
+                            Conflicts::kBank,
+                            Conflicts::kSequence,
+                            Conflicts::kScene,
+                            Conflicts::kPatternFile,
+                            Conflicts::kVoiceOp})
+        EXPECT_TRUE(Blocks(kCardCleanup, set)) << set;
+    EXPECT_FALSE(Blocks(kCardCleanup, Conflicts::kCardCleanup));
+    EXPECT_TRUE(Blocks(kCardFormat | kRecovery | kUsbStorage, Conflicts::kCardCleanup));
 }
 }  // namespace

@@ -1,5 +1,6 @@
 #include "save_recovery.hpp"
 
+#include "temp_names.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -23,32 +24,7 @@ constexpr Scan kScans[] = {
     {"/wavex/edits", Kind::Recordings},
 };
 constexpr char kSoundsPrefix[] = ".sounds-";
-bool Hex(const char* s, size_t n) {
-    for (size_t i = 0; i < n; ++i) {
-        const char c = s[i];
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
-            return false;
-    }
-    return true;
-}
-bool EndsWith(const char* s, const char* suffix) {
-    const size_t n = std::strlen(s), m = std::strlen(suffix);
-    return n >= m && std::strcmp(s + n - m, suffix) == 0;
-}
-// "<anything>-<8 hex>.tmp": every per-request temp the save jobs write.
-bool RequestTemp(const char* name) {
-    const size_t n = std::strlen(name);
-    return n >= 14 && EndsWith(name, ".tmp") && name[n - 13] == '-' && Hex(name + n - 12, 8);
-}
-// The recorder's "<8 hex>.tmp" and "<8 hex>.met", and the SD write probe's
-// "wx<6 hex>.tmp".
-bool RecorderTemp(const char* name) {
-    if (std::strlen(name) != 12)
-        return false;
-    if (Hex(name, 8) && (EndsWith(name, ".tmp") || EndsWith(name, ".met")))
-        return true;
-    return name[0] == 'w' && name[1] == 'x' && Hex(name + 2, 6) && EndsWith(name, ".tmp");
-}
+using namespace TempNames;
 }  // namespace
 static_assert(sizeof(kScans) / sizeof(kScans[0]) == 8);
 
@@ -164,8 +140,7 @@ void SaveRecovery::FolderEntry(const char* name) {
         return;
     }
     // The folder Bank's temp, and a Voice snapshot's "<name>.wxv.tmp".
-    if ((RequestTemp(name) || EndsWith(name, ".wxv.tmp")) &&
-        Join(path_, sizeof(path_), folder_path_, name))
+    if ((RequestTemp(name) || VoiceTemp(name)) && Join(path_, sizeof(path_), folder_path_, name))
         Remove(path_);
 }
 void SaveRecovery::SoundsBackup(const char* name) {

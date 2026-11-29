@@ -26,8 +26,9 @@ enum Owner : Owners {
     kLoader = 1u << 9,         // SfzLoader instrument load
     kCardFormat = 1u << 10,    // CardService format
     kRecovery = 1u << 11,      // SaveRecovery mount-time pass
+    kCardCleanup = 1u << 12,   // CardService Clean up card walk (scan or delete)
 };
-constexpr Owners kAllOwners = (1u << 12) - 1;
+constexpr Owners kAllOwners = (1u << 13) - 1;
 
 // Conflict sets: an admission is refused while any owner in its set is busy.
 // A set may include its own owner (the job then refuses a second request
@@ -40,6 +41,8 @@ constexpr Owners kExclusive = kAllOwners;
 // the retired-PCM collector, the browse tag filter and the debug SD verbs.
 constexpr Owners kAnyJob = kAllOwners & ~kCardFormat;
 constexpr Owners kRecording = kAllOwners & ~Owner::kRecording;
+// Clean up card's own admission: a request while its walk runs is answered by the job.
+constexpr Owners kCardCleanup = kAllOwners & ~Owner::kCardCleanup;
 // The CV calibration table's deferred save writes one small file: anything
 // but the Voice audition, which holds Sample leases, not the card, waits it out.
 constexpr Owners kCvCalSave = kAllOwners & ~kVoicePreview;
@@ -57,9 +60,12 @@ constexpr Owners kSequence = kAllOwners & ~(kVoicePreview | Owner::kRecording | 
 constexpr Owners kScene = kAllOwners & ~(kVoicePreview | Owner::kBank | Owner::kProject);
 // Pattern file and Voice ops: the link gate already drops them while a Bank,
 // Project, sample file, USB or card format job runs, so only the rest count.
-// The PatternStore and the Loader check themselves. Mount recovery blocks them too.
-constexpr Owners kPatternFile = Owner::kRecording | kSampleLoad | Owner::kRecovery;
-constexpr Owners kVoiceOp = kVoicePreview | Owner::kRecording | kSampleLoad | Owner::kRecovery;
+// The PatternStore and the Loader check themselves. Mount recovery and the Clean
+// up card walk (which the gate lets through) block them too.
+constexpr Owners kPatternFile =
+    Owner::kRecording | kSampleLoad | Owner::kRecovery | Owner::kCardCleanup;
+constexpr Owners kVoiceOp =
+    kVoicePreview | Owner::kRecording | kSampleLoad | Owner::kRecovery | Owner::kCardCleanup;
 }  // namespace Conflicts
 
 constexpr bool Blocks(Owners busy, Owners conflicts) {

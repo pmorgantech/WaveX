@@ -345,6 +345,12 @@ function(add_wavex_test test_source)
         )
     endif()
 
+    if(test_name STREQUAL "card_cleanup_job_test")
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/card_cleanup_job.cpp
+        )
+    endif()
+
     if(test_name STREQUAL "save_recovery_test")
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/save_recovery.cpp

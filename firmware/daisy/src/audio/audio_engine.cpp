@@ -3544,6 +3544,7 @@ Storage::Owners BusyStorageOwners() {
     mark(SfzLoader::Busy(), Storage::kLoader);
     mark(Storage::CardService::Busy(), Storage::kCardFormat);
     mark(s_save_recovery.Get().Busy(), Storage::kRecovery);
+    mark(Storage::CardService::CleanupBusy(), Storage::kCardCleanup);
     return busy;
 }
 bool StorageBusy(Storage::Owners conflicts) {
@@ -4930,7 +4931,7 @@ bool AuditionSample(uint16_t sample_id) {
 }
 
 bool OpenWav(const char* path) {
-    if (SampleLoadBusy())
+    if (SampleLoadBusy() || Storage::CardService::CleanupBusy())
         return false;
     // Reject an unrepresentable identity before replacing a working stream.
     if (!path || path[0] == '\0' || std::strlen(path) >= sizeof(s_wav.path)) {
