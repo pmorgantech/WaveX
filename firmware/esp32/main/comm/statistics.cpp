@@ -124,6 +124,7 @@ void StatisticsManager::increment_packet_stat(uint8_t packet_type) {
         case WaveX::Protocol::MSG_SAMPLE_PROCESS_STATUS:
         case WaveX::Protocol::MSG_PROJECT_STATUS:
         case WaveX::Protocol::MSG_CARD_STATE:
+        case WaveX::Protocol::MSG_CARD_CLEANUP_STATE:
         case WaveX::Protocol::MSG_SEQ_FILE_STATUS:
         case WaveX::Protocol::MSG_SEQ_NOTES:
         case WaveX::Protocol::MSG_SEQ_SLOT_PAGE:

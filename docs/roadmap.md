@@ -478,14 +478,6 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 **Decided 2026-11-27, in work order:**
 
-- **Clean up card (Medium, new):** a Disk/Utilities operation that scans the
-  whole card for leftover save temporaries and partial WAVs (no valid
-  RIFF/`data` header, or data shorter than the header says), shows the
-  counts, and deletes only after confirmation. It is a long card job: it takes
-  the storage arbitration like any other and cannot run during a save or a USB
-  storage session. It replaces two sweep gaps: temporaries beside WAVs outside
-  `0:/wavex/samples`, `/wavex/recordings` and `/wavex/edits`, and partial
-  WAVs in a portable Bank's `banks/<name>/` folder.
 - **Retired PCM fills SDRAM during playback (Medium):** collection stays
   idle-only (nothing sounding, transport stopped). Instead the UI warns when
   sample memory runs low and says that stopping playback frees it. Collecting

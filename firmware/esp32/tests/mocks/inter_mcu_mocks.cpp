@@ -123,6 +123,7 @@ void inter_mcu_store_sample_file_status(const WaveX::Protocol::SampleFileStatusM
     cap.sample_file_status = status;
 }
 void inter_mcu_store_card_state(const WaveX::Protocol::CardStateMessage&) {}
+void inter_mcu_store_card_cleanup_state(const WaveX::Protocol::CardCleanupStateMessage&) {}
 
 void inter_mcu_store_mix_state(const WaveX::Protocol::MixStateMessage&) {}
 

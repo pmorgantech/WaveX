@@ -64,6 +64,10 @@ class SdFileConsole {
             std::snprintf(out, cap, "WAVEX-DBG: %ld OK hex=%s", static_cast<long>(seq), hex);
             return;
         }
+        if (!std::strncmp(args, "CREATE ", 7)) {
+            Create(args + 7, seq, out, cap);
+            return;
+        }
         const bool opening = !std::strncmp(args, "OPEN ", 5);
         const bool unlinking = !std::strncmp(args, "UNLINK ", 7);
         const bool stat = !std::strncmp(args, "STAT ", 5);
@@ -95,6 +99,39 @@ class SdFileConsole {
     }
 
    private:
+    // CREATE <hex path> <bytes>: a new file of that many zero bytes (at most
+    // 4096), never an existing one. HIL plants Clean up card fixtures with it.
+    // The FIL is a member so its sector window stays in AXI SRAM (SDMMC DMA
+    // cannot reach the DTCM stack). Chunks stay under one sector so FatFs
+    // copies through that window and never DMAs from the QSPI zero table.
+    void Create(const char* args, int32_t seq, char* out, size_t cap) {
+        char hex[2 * 255 + 1], path[256];
+        unsigned long bytes = 0;
+        char extra;
+        if (std::sscanf(args, "%510s %lu %c", hex, &bytes, &extra) != 2 || bytes > 4096u ||
+            !DecodePath(hex, path, sizeof(path)) || !std::strcmp(path, "0:/")) {
+            Debug::FormatErr(seq, "path_or_command", out, cap);
+            return;
+        }
+        auto result = Close();
+        if (result == FR_OK)
+            result = f_open(&file_, path, FA_CREATE_NEW | FA_WRITE);
+        if (result == FR_OK) {
+            static constexpr uint8_t kZeros[256]{};
+            for (unsigned long left = bytes; left && result == FR_OK;) {
+                const UINT n = left < sizeof(kZeros) ? UINT(left) : UINT(sizeof(kZeros));
+                UINT wrote = 0;
+                result = f_write(&file_, kZeros, n, &wrote);
+                if (result == FR_OK && wrote != n)
+                    result = FR_DENIED;  // card full
+                left -= n;
+            }
+            const auto closed = f_close(&file_);
+            if (result == FR_OK)
+                result = closed;
+        }
+        Result(seq, result, out, cap);
+    }
     void NameChunk(size_t offset, char (&hex)[161]) const {
         size_t n = 0;
         const auto length = std::strlen(name_);
@@ -133,6 +170,7 @@ class SdFileConsole {
             out, cap, "WAVEX-DBG: %ld OK result=%u", static_cast<long>(seq), unsigned(result));
     }
     DIR directory_{};
+    FIL file_{};
     FILINFO info_{};
     char name_[256]{};
     uint32_t generation_ = 0;

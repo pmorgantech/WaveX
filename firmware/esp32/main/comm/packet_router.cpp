@@ -239,6 +239,13 @@ bool PacketRouter::route_by_message_type(uint8_t msg_type,
                 return false;
             inter_mcu_store_card_state(message);
         } break;
+        case WaveX::Protocol::MSG_CARD_CLEANUP_STATE: {
+            WaveX::Protocol::CardCleanupStateMessage message;
+            if (!(CopyMessage(payload, payload_len, message, "CARD_CLEANUP_STATE") &&
+                  WaveX::Protocol::IsValidCardCleanupState(message)))
+                return false;
+            inter_mcu_store_card_cleanup_state(message);
+        } break;
         case WaveX::Protocol::MSG_SEQ_FILE_STATUS: {
             WaveX::Protocol::SeqFileStatusMessage message;
             if (!CopyMessage(payload, payload_len, message, "SEQ_FILE_STATUS"))

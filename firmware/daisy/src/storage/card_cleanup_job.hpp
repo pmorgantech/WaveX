@@ -53,6 +53,7 @@ class CardCleanupJob {
 
     Reply state_{};
     DIR dirs_[kMaxDepth]{};
+    FIL file_{};                  // AXI SRAM: SDMMC DMA fills its sector window, never the stack
     uint16_t ends_[kMaxDepth]{};  // path_ length of each open folder
     uint8_t wav_[kMaxDepth]{};    // bit 0: WAV folder, bit 1: recorder folder
     char path_[264]{};

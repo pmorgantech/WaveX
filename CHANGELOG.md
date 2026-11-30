@@ -30,16 +30,20 @@ versioning and release process.
 
 ### Added
 
-- Clean up card, Daisy side (`MSG_CARD_CLEANUP_OP` / `MSG_CARD_CLEANUP_STATE`,
-  0x14/0x15, additive to protocol 26). A scan counts the save temporaries
-  interrupted saves left anywhere on the card, and the partial WAVs (no
-  RIFF/WAVE header, or a data chunk longer than the file) in the folders WaveX
-  writes WAVs into, including a Bank's `banks/<name>/samples/`. A confirmation
-  echoing the scan's token within 60 s deletes them, and a partial WAV's
-  `.wxs` sidecar with it. `.old` backups stay with mount recovery. Each walk
-  takes a new storage owner bit (`kCardCleanup`), so every other storage job,
-  Pattern file and Voice op, and a new browser audition waits it out. The
-  Storage page softkey follows separately.
+- Clean up card (`MSG_CARD_CLEANUP_OP` / `MSG_CARD_CLEANUP_STATE`, 0x14/0x15,
+  additive to protocol 26). A scan counts the save temporaries interrupted
+  saves left anywhere on the card, and the partial WAVs (no RIFF/WAVE header,
+  or a data chunk longer than the file) in the folders WaveX writes WAVs into,
+  including a Bank's `banks/<name>/samples/`. A confirmation echoing the scan's
+  token within 60 s deletes them, and a partial WAV's `.wxs` sidecar with it.
+  `.old` backups stay with mount recovery. Each walk takes a new storage owner
+  bit (`kCardCleanup`), so every other storage job, Pattern file and Voice op,
+  and a new browser audition waits it out. System → Storage has a Clean up...
+  softkey. The scan shows its counts and size, and Delete files (or Cancel)
+  answers it. Leaving the page cancels a scan, but deleting that was already
+  confirmed runs on. The Daisy bench verb `SDPATH CREATE <hex-path> <bytes>`
+  makes a new zero-filled file of at most 4096 bytes, which
+  `tests/hil/test_card_cleanup.py` uses to plant its fixtures.
 - Daisy bench verb `CCBURST <param> <track> <count>` and
   `scripts/bench_cc_cost.py`, which time control changes in the main loop on
   Track 16 and put its Pan and Pitch back to centre afterwards

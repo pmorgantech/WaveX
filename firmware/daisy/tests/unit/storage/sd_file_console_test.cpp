@@ -54,4 +54,22 @@ TEST_F(SdFileConsoleTest, UnlinksOnlyExactPathAndRejectsTraversalOrTruncation) {
     EXPECT_EQ(fs.GetFile("0:/HIL a.wxv"), nullptr);
     EXPECT_NE(fs.GetFile("0:/user.wxv"), nullptr);
 }
+TEST_F(SdFileConsoleTest, CreatesOnlyANewBoundedZeroFile) {
+    auto& fs = MockFatFS::Instance();
+    fs.AddFile("0:/user.wav", {9});
+    EXPECT_NE(Cmd("CREATE " + Hex("0:/HIL a-0123abcd.tmp") + " 600").find("result=0"),
+              std::string::npos);
+    const auto* made = fs.GetFile("0:/HIL a-0123abcd.tmp");
+    ASSERT_NE(made, nullptr);
+    EXPECT_EQ(made->size(), 600u);
+    EXPECT_EQ(Cmd("CREATE " + Hex("0:/user.wav") + " 4").find("result=0"), std::string::npos);
+    EXPECT_EQ(fs.GetFile("0:/user.wav")->size(), 1u);  // never overwritten
+    for (const auto& args: {"CREATE " + Hex("0:/b.tmp") + " 4097",
+                            "CREATE " + Hex("0:/") + " 1",
+                            "CREATE " + Hex("0:/../b.tmp") + " 1",
+                            "CREATE " + Hex("0:/b.tmp"),
+                            "CREATE " + Hex("0:/b.tmp") + " 1 x"})
+        EXPECT_NE(Cmd(args).find("ERR"), std::string::npos) << args;
+    EXPECT_EQ(fs.GetFile("0:/b.tmp"), nullptr);
+}
 }  // namespace

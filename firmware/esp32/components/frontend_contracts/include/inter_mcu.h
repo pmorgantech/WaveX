@@ -437,6 +437,9 @@ esp_err_t inter_mcu_send_seq_file_op(const WaveX::Protocol::SeqFileOpMessage& re
 esp_err_t inter_mcu_send_card_op(const WaveX::Protocol::CardOpMessage& request);
 void inter_mcu_store_card_state(const WaveX::Protocol::CardStateMessage& state);
 bool inter_mcu_get_card_state(WaveX::Protocol::CardStateMessage* out);
+esp_err_t inter_mcu_send_card_cleanup_op(const WaveX::Protocol::CardCleanupOpMessage& request);
+void inter_mcu_store_card_cleanup_state(const WaveX::Protocol::CardCleanupStateMessage& state);
+bool inter_mcu_get_card_cleanup_state(WaveX::Protocol::CardCleanupStateMessage* out);
 void inter_mcu_store_seq_file_status(const WaveX::Protocol::SeqFileStatusMessage& status);
 bool inter_mcu_get_seq_file_status(WaveX::Protocol::SeqFileStatusMessage* out);
 

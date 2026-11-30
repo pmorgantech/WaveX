@@ -1499,6 +1499,8 @@ bool s_seq_file_valid = false;
 portMUX_TYPE s_card_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::CardStateMessage s_card_state;
 bool s_card_valid = false;
+WaveX::Protocol::CardCleanupStateMessage s_card_cleanup_state;
+bool s_card_cleanup_valid = false;
 }  // namespace
 esp_err_t inter_mcu_send_card_op(const WaveX::Protocol::CardOpMessage& request) {
     if (!WaveX::Protocol::IsValidCardOp(request))
@@ -1522,6 +1524,31 @@ bool inter_mcu_get_card_state(WaveX::Protocol::CardStateMessage* out) {
     const bool valid = s_card_valid;
     if (valid)
         *out = s_card_state;
+    taskEXIT_CRITICAL(&s_card_lock);
+    return valid;
+}
+esp_err_t inter_mcu_send_card_cleanup_op(const WaveX::Protocol::CardCleanupOpMessage& request) {
+    if (!WaveX::Protocol::IsValidCardCleanupOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_CARD_CLEANUP_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_card_cleanup_state(const WaveX::Protocol::CardCleanupStateMessage& state) {
+    if (!WaveX::Protocol::IsValidCardCleanupState(state))
+        return;
+    taskENTER_CRITICAL(&s_card_lock);
+    s_card_cleanup_state = state;
+    s_card_cleanup_valid = true;
+    taskEXIT_CRITICAL(&s_card_lock);
+}
+bool inter_mcu_get_card_cleanup_state(WaveX::Protocol::CardCleanupStateMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_card_lock);
+    const bool valid = s_card_cleanup_valid;
+    if (valid)
+        *out = s_card_cleanup_state;
     taskEXIT_CRITICAL(&s_card_lock);
     return valid;
 }

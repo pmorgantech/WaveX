@@ -191,7 +191,7 @@ void CardCleanupJob::Entry(const char* name, uint32_t size) {
 // or the data chunk claims more bytes than follow it. A file the walk cannot
 // read counts as failed and stays.
 bool CardCleanupJob::Partial() {
-    FIL file{};
+    auto& file = file_;
     if (f_open(&file, path_, FA_READ) != FR_OK) {
         ++state_.failed;
         return false;
