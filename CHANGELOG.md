@@ -30,6 +30,14 @@ versioning and release process.
 
 ### Added
 
+- Low sample memory warning. The heartbeat now carries the sample pool's
+  total, free and largest-free bytes, and the bytes held by PCM that sample
+  edits replaced (freed only once nothing plays). The header shows an amber
+  MEM LOW pill on any page without a status of its own when free memory is
+  under 10% or the largest free block is under 4 MB. It clears at 12% and
+  5 MB. The Sample Process page says how much stopping playback would free.
+  Debug STATE reports `memlow`, `memtotal`, `memfree`, `memlargest` and
+  `memretired`.
 - Clean up card (`MSG_CARD_CLEANUP_OP` / `MSG_CARD_CLEANUP_STATE`, 0x14/0x15,
   additive to protocol 26). A scan counts the save temporaries interrupted
   saves left anywhere on the card, and the partial WAVs (no RIFF/WAVE header,

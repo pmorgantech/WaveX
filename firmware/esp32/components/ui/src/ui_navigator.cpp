@@ -217,7 +217,10 @@ void UINavigator::setHeaderFor(UIPage* page) {
 
     bool pill_changed = false;
     if (pill_) {
-        const HeaderStatus status = page->headerStatus();
+        HeaderStatus status = page->headerStatus();
+        // A page's own status wins; otherwise the global sample memory warning.
+        if (!status.text && mem_warning_.Low())
+            status = {"MEM LOW", HeaderTone::Warn};
         const char* text = status.text ? status.text : "";
         const auto tone = static_cast<uint8_t>(status.tone);
         pill_changed = std::strncmp(pill_text_, text, sizeof(pill_text_) - 1) != 0 ||
@@ -317,6 +320,10 @@ void UINavigator::serviceNotices() {
         notice_[0] = 0;
         refreshContext();
     }
+    wavex_sample_mem_summary_t mem{};
+    const bool mem_valid = inter_mcu_get_sample_mem_summary(&mem);
+    if (mem_warning_.Observe(mem_valid, mem.total_bytes, mem.free_bytes, mem.largest_free_bytes))
+        refreshContext();
     // The global cursor moves from input handlers, bindings arriving and sessions
     // changing; re-place the header only when a chip's text or presence changed.
     if (cursor_chips_.refresh())

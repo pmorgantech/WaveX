@@ -681,6 +681,14 @@ void serve_state(int32_t seq) {
                       s_reply_dropped.load(std::memory_order_relaxed));
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "shift", nav.isShifted() ? 1 : 0);
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "lockevictions", nav.lockEvictions());
+    len = AppendKvInt(s_reply, sizeof(s_reply), len, "memlow", nav.sampleMemoryLow() ? 1 : 0);
+    wavex_sample_mem_summary_t mem{};
+    if (inter_mcu_get_sample_mem_summary(&mem)) {
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "memtotal", mem.total_bytes);
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "memfree", mem.free_bytes);
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "memlargest", mem.largest_free_bytes);
+        len = AppendKvInt(s_reply, sizeof(s_reply), len, "memretired", mem.retired_bytes);
+    }
     WaveX::Protocol::DiagPushMessage diag;
     if (inter_mcu_get_diag_push(&diag, 1500)) {
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midinotes", diag.midi_notes);

@@ -5,6 +5,7 @@ inline WaveX::Comm::SampleSessionSnapshot inter_mcu_sample_session() {
     return test_sample_session;
 }
 #include "../../../components/frontend_contracts/include/note_source.h"
+#include "../../../components/frontend_contracts/include/sample_mem_summary.h"
 #include "esp_err.h"
 #include "spi_protocol/protocol.h"
 bool inter_mcu_backend_link_alive();
@@ -94,6 +95,13 @@ esp_err_t inter_mcu_request_sample_meta(uint16_t);
 
 esp_err_t inter_mcu_send_record_op(const WaveX::Protocol::RecordOpMessage&);
 bool inter_mcu_get_record_status(WaveX::Protocol::RecordStatusMessage*);
+
+inline wavex_sample_mem_summary_t test_sample_mem{};
+inline bool test_sample_mem_valid = false;
+inline bool inter_mcu_get_sample_mem_summary(wavex_sample_mem_summary_t* out) {
+    *out = test_sample_mem;
+    return test_sample_mem_valid;
+}
 
 inline WaveX::Protocol::SeqLockNoticeMessage test_lock_notice;
 inline uint64_t test_lock_notice_boot = 0;

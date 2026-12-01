@@ -294,11 +294,27 @@ class SampleProcessPage : public UIPage {
                 lv_label_set_text(label_, kNoVoice);
             return;
         }
-        char text[512];
+        // Replaced PCM is freed only when nothing plays; say so when memory is short.
+        char memory[96] = "";
+        wavex_sample_mem_summary_t mem{};
+        if ((UINavigator::instance().sampleMemoryLow() ||
+             status_.error == SAMPLE_PROCESS_NO_MEMORY) &&
+            inter_mcu_get_sample_mem_summary(&mem) && mem.retired_bytes) {
+            const uint32_t tenths = (mem.retired_bytes / 1024u * 10u + 512u) / 1024u;
+            std::snprintf(memory,
+                          sizeof(memory),
+                          "\n\nSample memory is low. Stop playback to free %u.%u MB of replaced "
+                          "samples.",
+                          static_cast<unsigned>(tenths / 10u),
+                          static_cast<unsigned>(tenths % 10u));
+        } else if (UINavigator::instance().sampleMemoryLow()) {
+            std::snprintf(memory, sizeof(memory), "\n\nSample memory is low.");
+        }
+        char text[640];
         std::snprintf(
             text,
             sizeof(text),
-            "Voice %u / Zone %u\n\n%s\n%s\n\n%s\n\n%s%s\n%s",
+            "Voice %u / Zone %u\n\n%s\n%s\n\n%s%s\n\n%s%s\n%s",
             address_.voice + 1,
             address_.zone + 1,
             operation(op_),
@@ -313,6 +329,7 @@ class SampleProcessPage : public UIPage {
                                        : "Outcome unconfirmed. Current state refreshed; check the "
                                          "sound before retrying.")
                 : (fresh() ? error(status_.error) : "Waiting for backend..."),
+            memory,
             status_.busy ? "Processing... " : "",
             status_.unsaved ? "Edited sample is unsaved." : "",
             "Processing replaces this zone immediately. Undo restores its previous sample.\nOther "

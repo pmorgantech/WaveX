@@ -1,6 +1,7 @@
 // WaveX UI Navigation Manager (Stack-Based)
 #pragma once
 
+#include "sample_mem_warning_model.h"
 #include "ui_cursor_chips.h"
 #include "ui_header_tabs.h"
 #include "ui_mode.h"
@@ -123,6 +124,9 @@ class UINavigator {
     /// The header's cursor chips (Track · Preset · Voice), for tests and the console.
     const CursorChips& cursorChips() const { return cursor_chips_; }
     uint32_t lockEvictions() const { return lock_evictions_; }
+    /// Sample memory is low (SampleMemWarning): the header shows MEM LOW on
+    /// any page without a status pill of its own.
+    bool sampleMemoryLow() const { return mem_warning_.Low(); }
     size_t depth() const { return stack_.size(); }
 
     /**
@@ -183,6 +187,7 @@ class UINavigator {
     char pill_text_[32]{};
     uint8_t pill_tone_ = 0xff;
     bool pill_shown_ = false;
+    SampleMemWarning mem_warning_;
     HeaderTabs header_tabs_;
     // Track · Preset · Voice from the global cursor, left of the tabs.
     CursorChips cursor_chips_;

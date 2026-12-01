@@ -2053,6 +2053,13 @@ struct HeartbeatMessage {
           cpu_min_percent(cpu_min_percent_),
           cpu_max_percent(cpu_max_percent_) {}
     uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
+    // Sample memory (SDRAM pool), always on so the frontend can warn when it
+    // runs low without subscribing to diagnostics. retired: PCM that sample
+    // edits replaced, freed once nothing plays (audio_engine.cpp collector).
+    uint32_t sample_total_bytes = 0;
+    uint32_t sample_free_bytes = 0;
+    uint32_t sample_largest_free_bytes = 0;
+    uint32_t sample_retired_bytes = 0;
 } __attribute__((packed));
 
 // Index-based file selection messages

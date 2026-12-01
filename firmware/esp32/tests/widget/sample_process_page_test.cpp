@@ -96,6 +96,17 @@ class SampleProcessPageTest : public ::testing::Test {
     }
     std::shared_ptr<wavex_ui::UIPage> page;
 };
+// A visible label whose text contains `text`, anywhere under obj.
+bool Shows(lv_obj_t* obj, const char* text) {
+    if (!obj || lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN))
+        return false;
+    if (lv_obj_check_type(obj, &lv_label_class) && std::strstr(lv_label_get_text(obj), text))
+        return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (Shows(lv_obj_get_child(obj, static_cast<int32_t>(i)), text))
+            return true;
+    return false;
+}
 }  // namespace
 bool inter_mcu_backend_link_alive() {
     return alive;
@@ -283,6 +294,28 @@ TEST_F(SampleProcessPageTest, TheProcessTabSaysSoAndSendsNothingWithoutAVoice) {
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].voice, 2);
     EXPECT_EQ(mutations[0].voice_id, 99u);
+}
+
+// Replaced PCM is freed only when nothing plays: low memory shows MEM LOW in the
+// header and the editor says how much stopping playback frees.
+TEST_F(SampleProcessPageTest, LowSampleMemoryWarnsAndSaysWhatStoppingPlaybackFrees) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    test_sample_mem = {64u << 20, 3u << 20, 2u << 20, 3u << 20};
+    test_sample_mem_valid = true;
+    nav.serviceNotices();
+    Advance(5);
+    EXPECT_TRUE(nav.sampleMemoryLow());
+    EXPECT_TRUE(Shows(lv_screen_active(), "MEM LOW"));
+    EXPECT_TRUE(Shows(lv_screen_active(), "Stop playback to free 3.0 MB"));
+
+    test_sample_mem = {64u << 20, 32u << 20, 32u << 20, 0};
+    nav.serviceNotices();
+    Advance(5);
+    EXPECT_FALSE(nav.sampleMemoryLow());
+    EXPECT_FALSE(Shows(lv_screen_active(), "MEM LOW"));
+    EXPECT_FALSE(Shows(lv_screen_active(), "Sample memory is low"));
+    test_sample_mem_valid = false;
+    nav.serviceNotices();
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).

@@ -476,14 +476,6 @@ of scope). Not urgent individually; remove each entry as its fix lands.
 Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 (see CHANGELOG). Not urgent individually; remove each entry as its fix lands.
 
-**Decided 2026-11-27, in work order:**
-
-- **Retired PCM fills SDRAM during playback (Medium):** collection stays
-  idle-only (nothing sounding, transport stopped). Instead the UI warns when
-  sample memory runs low and says that stopping playback frees it. Collecting
-  during playback (a callback probe-and-latch over every PCM holder) was
-  rejected for now.
-
 **Medium, open**
 
 - **Recovery-pass BUSY:** boot requests can briefly answer BUSY while the

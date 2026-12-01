@@ -529,6 +529,10 @@ WEAK_HANDLER void PacketRouter::handle_heartbeat(const WaveX::Protocol::Heartbea
 
     inter_mcu_update_backend_heartbeat_detailed(
         msg.uptime_ms, msg.rx_total, msg.loop_counter, cpu_avg, cpu_min, cpu_max);
+    inter_mcu_store_sample_mem_summary({msg.sample_total_bytes,
+                                        msg.sample_free_bytes,
+                                        msg.sample_largest_free_bytes,
+                                        msg.sample_retired_bytes});
 }
 
 WEAK_HANDLER void PacketRouter::handle_meter_push(const WaveX::Protocol::MeterPushMessage& msg) {

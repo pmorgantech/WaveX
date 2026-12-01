@@ -784,6 +784,31 @@ bool inter_mcu_get_diag_push(WaveX::Protocol::DiagPushMessage* out, uint32_t max
     return (now_ms - rx_ms) <= max_age_ms;
 }
 
+namespace {
+// Written by the link RX task, read by the UI task; 16 bytes, so a lock keeps
+// the four figures from two heartbeats apart.
+portMUX_TYPE s_heartbeat_mem_lock = portMUX_INITIALIZER_UNLOCKED;
+wavex_sample_mem_summary_t s_heartbeat_mem{};
+bool s_heartbeat_mem_valid = false;
+}  // namespace
+
+void inter_mcu_store_sample_mem_summary(const wavex_sample_mem_summary_t& summary) {
+    taskENTER_CRITICAL(&s_heartbeat_mem_lock);
+    s_heartbeat_mem = summary;
+    s_heartbeat_mem_valid = true;
+    taskEXIT_CRITICAL(&s_heartbeat_mem_lock);
+}
+
+bool inter_mcu_get_sample_mem_summary(wavex_sample_mem_summary_t* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_heartbeat_mem_lock);
+    const bool valid = s_heartbeat_mem_valid;
+    *out = s_heartbeat_mem;
+    taskEXIT_CRITICAL(&s_heartbeat_mem_lock);
+    return valid && inter_mcu_backend_link_alive();
+}
+
 esp_err_t inter_mcu_request_sample_mem_status() {
     if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;

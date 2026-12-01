@@ -59,6 +59,8 @@ void OnSampleLoad(const WaveX::Protocol::SampleLoadMessage& sl, uint32_t request
 void PumpSampleLoad();
 bool SampleLoadBusy();
 void GetSampleMemStatus(WaveX::Protocol::SampleMemStatusMessage& out);
+// The heartbeat's sample memory figures. Main loop only (walks the pool).
+void FillHeartbeatSampleMem(WaveX::Protocol::HeartbeatMessage& out);
 
 // SFZ v1 boot importer. Parses and loads one resident voice into `slot`
 // from the main loop before StartAudio(); false is non-fatal (missing/invalid

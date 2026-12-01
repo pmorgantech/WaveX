@@ -10,6 +10,7 @@
 #include "backend_session.h"
 #include "comm/statistics_types.h"
 #include "note_source.h"
+#include "sample_mem_summary.h"
 #include "spi_protocol/protocol.h"
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
@@ -334,6 +335,11 @@ bool inter_mcu_backend_link_alive(void);
 
 // Thread-safe snapshot of latest heartbeat
 void inter_mcu_get_backend_heartbeat(wavex_backend_heartbeat_t* out);
+
+// Sample memory from the latest heartbeat. The store is for the packet router.
+// The getter returns false while the link is down or before the first heartbeat.
+void inter_mcu_store_sample_mem_summary(const wavex_sample_mem_summary_t& summary);
+bool inter_mcu_get_sample_mem_summary(wavex_sample_mem_summary_t* out);
 
 // Thread-safe snapshot of latest heartbeat with detailed CPU metrics
 void inter_mcu_get_backend_heartbeat_detailed(wavex_backend_heartbeat_t* out);

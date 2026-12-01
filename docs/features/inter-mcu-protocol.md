@@ -101,7 +101,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_CTRL | 0x09 | E→D | `SampleCtrlMessage{slot, cmd, rate}` | rec start/stop, play start/stop |
 | MSG_DATA_REQUEST | 0x0B | E→D | `DataRequestMessage{request_type}` | slave pulls queued data (any/meter/wave) |
 | MSG_METER_PUSH | 0x10 | D→E | `MeterPushMessage{rms L/R, peak L/R}` | level meters (20–50 ms cadence) |
-| MSG_HEARTBEAT | 0x12 | both | `HeartbeatMessage{uptime, rx_total, loop_counter, cpu avg/min/max ×10, backend_session}` | health + CPU load telemetry. `uptime` is the **only** source of backend uptime and needs no diagnostics subscription — the Diagnostics Daisy tab reads it from here rather than from `MSG_DIAG_PUSH`, so there is one copy of the number and one cadence for it. |
+| MSG_HEARTBEAT | 0x12 | both | `HeartbeatMessage{uptime, rx_total, loop_counter, cpu avg/min/max ×10, backend_session, sample total/free/largest-free/retired bytes}` | health, CPU load and sample memory telemetry. The sample memory figures drive the header's MEM LOW warning; `retired` is PCM that sample edits replaced, which is freed once nothing plays. `uptime` is the **only** source of backend uptime and needs no diagnostics subscription — the Diagnostics Daisy tab reads it from here rather than from `MSG_DIAG_PUSH`, so there is one copy of the number and one cadence for it. |
 | MSG_ACK | 0x13 | both | `AckMessage{serial_id}` | explicit ack of a sequence number |
 | MSG_BROWSE_REQ / RESP | 0x30/0x31 | E→D / D→E | path + start_index + max_entries / `BrowseRespHeader` + `FileEntryWire[]` | paginated SD directory listing; entries carry WAV metadata (rate, channels, bits, duration_ms) |
 | MSG_SAMPLE_PLAY_REQ | 0x32 | E→D | path string | audition by path |

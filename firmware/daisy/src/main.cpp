@@ -1570,6 +1570,7 @@ int main(void) {
             );
 
             heartbeat_msg.backend_session = WaveX::Comm::BackendSession();
+            WaveX::AudioEngine::FillHeartbeatSampleMem(heartbeat_msg);
             int heartbeat_result = WaveX::Comm::LinkSend(
                 WaveX::Protocol::MSG_HEARTBEAT, &heartbeat_msg, sizeof(heartbeat_msg));
             (void)heartbeat_result;  // read only by the packet-debug log below

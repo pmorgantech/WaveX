@@ -359,6 +359,19 @@ void inter_mcu_store_diag_push(const WaveX::Protocol::DiagPushMessage& msg) {
     cap.last_diag_push = msg;
 }
 
+void inter_mcu_store_sample_mem_summary(const wavex_sample_mem_summary_t& summary) {
+    auto& cap = GetInterMcuCapture();
+    cap.sample_mem_calls++;
+    cap.sample_mem = summary;
+}
+
+bool inter_mcu_get_sample_mem_summary(wavex_sample_mem_summary_t* out) {
+    auto& cap = GetInterMcuCapture();
+    if (out)
+        *out = cap.sample_mem;
+    return cap.sample_mem_calls > 0;
+}
+
 bool inter_mcu_get_diag_push(WaveX::Protocol::DiagPushMessage* out, uint32_t max_age_ms) {
     (void)out;
     (void)max_age_ms;

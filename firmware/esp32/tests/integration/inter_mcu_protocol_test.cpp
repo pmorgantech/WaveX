@@ -90,6 +90,24 @@ class InterMcuProtocolIntegrationTest : public ::testing::Test {
     std::unique_ptr<PacketRouter> router_;
 };
 
+// The heartbeat's sample memory figures reach the low-memory warning's store.
+TEST_F(InterMcuProtocolIntegrationTest, HeartbeatCarriesSampleMemory) {
+    HeartbeatMessage heartbeat(1000, 0, 0);
+    heartbeat.sample_total_bytes = 64u << 20;
+    heartbeat.sample_free_bytes = 3u << 20;
+    heartbeat.sample_largest_free_bytes = 2u << 20;
+    heartbeat.sample_retired_bytes = 5u << 20;
+
+    ASSERT_TRUE(ReceiveFrame(EncodeUartFrame(MSG_HEARTBEAT, &heartbeat, sizeof(heartbeat), 3)));
+
+    const auto& cap = GetInterMcuCapture();
+    ASSERT_EQ(cap.sample_mem_calls, 1);
+    EXPECT_EQ(cap.sample_mem.total_bytes, 64u << 20);
+    EXPECT_EQ(cap.sample_mem.free_bytes, 3u << 20);
+    EXPECT_EQ(cap.sample_mem.largest_free_bytes, 2u << 20);
+    EXPECT_EQ(cap.sample_mem.retired_bytes, 5u << 20);
+}
+
 // Heartbeat: uptime/counters arrive as sent; x10 CPU fields arrive divided
 // down to percent at the inter_mcu boundary.
 TEST_F(InterMcuProtocolIntegrationTest, HeartbeatFrameReachesBackendState) {
@@ -105,6 +123,7 @@ TEST_F(InterMcuProtocolIntegrationTest, HeartbeatFrameReachesBackendState) {
     EXPECT_FLOAT_EQ(cap.hb_cpu_avg, 25.6f);
     EXPECT_FLOAT_EQ(cap.hb_cpu_min, 12.8f);
     EXPECT_FLOAT_EQ(cap.hb_cpu_max, 51.2f);
+    EXPECT_EQ(cap.sample_mem_calls, 1);
 
     wavex_packet_stats_t s;
     stats_.get_packet_stats(&s);

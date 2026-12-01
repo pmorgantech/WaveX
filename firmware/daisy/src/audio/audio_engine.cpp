@@ -4720,6 +4720,21 @@ void PumpSampleLoad() {
         job.ReplySent();
 }
 
+void FillHeartbeatSampleMem(HeartbeatMessage& out) {
+    wxsamp_stats_t stats = {};
+    s_sample_mem_mgr.stats(&stats);
+    out.sample_total_bytes = stats.small_total_bytes + stats.large_total_bytes;
+    out.sample_free_bytes = stats.small_free_bytes + stats.large_free_bytes;
+    out.sample_largest_free_bytes = stats.largest_free_bytes;
+    uint32_t retired = 0;
+    if (s_pool)
+        s_pool->ForEach([&](SamplePool::Record& r) {
+            if (r.retired)
+                retired += r.payload.allocated_bytes;
+        });
+    out.sample_retired_bytes = retired;
+}
+
 void GetSampleMemStatus(SampleMemStatusMessage& out) {
     // Deliberate byte-wise zero of a wire struct: the default constructor
     // does not clear entries[], and every byte of sizeof(out) goes on the

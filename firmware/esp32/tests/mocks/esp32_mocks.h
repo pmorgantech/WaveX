@@ -84,6 +84,7 @@ void wavex_ui_mark_content_changed(void);
 // of CommInterfaceImpl.
 
 #include "../../../shared/spi_protocol/protocol.h"
+#include "../../components/frontend_contracts/include/sample_mem_summary.h"
 #include "esp_err.h"
 
 #include <vector>
@@ -100,6 +101,8 @@ struct InterMcuCapture {
     float hb_cpu_avg = 0.0f;
     float hb_cpu_min = 0.0f;
     float hb_cpu_max = 0.0f;
+    int sample_mem_calls = 0;
+    wavex_sample_mem_summary_t sample_mem{};
 
     int meter_calls = 0;
     float meter_rms_left = 0.0f;
