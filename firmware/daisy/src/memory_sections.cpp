@@ -76,7 +76,12 @@ void InitDtcmBss() {
 
 void InitItcm() {
     const size_t size = static_cast<size_t>(&__itcm_text_end__ - &__itcm_text_start__);
-    if (size > 0) {
+    // The SRAM debug image loads ITCM in place over SWD (wavex_sram_debug.lds)
+    // and makes the two symbols equal. GCC folds a direct comparison of two
+    // distinct objects' addresses to "different", so hide it from the optimiser.
+    auto load = reinterpret_cast<uintptr_t>(&__itcm_text_load__);
+    asm("" : "+r"(load));
+    if (size > 0 && load != reinterpret_cast<uintptr_t>(&__itcm_text_start__)) {
         std::memcpy(&__itcm_text_start__, &__itcm_text_load__, size);
         __DSB();
         __ISB();

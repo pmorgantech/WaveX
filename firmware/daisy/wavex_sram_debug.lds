@@ -152,7 +152,7 @@ SECTIONS
         . = ALIGN(4);
         _edata = .;
         PROVIDE(__data_end__ = _edata);
-    } > DTCMRAM AT > SRAM
+    } > DTCMRAM  /* loaded in place: see .itcm_text */
 
     _sidata = LOADADDR(.data);
 
@@ -228,13 +228,31 @@ SECTIONS
 
     .itcm_text : ALIGN(4)
     {
+        /*
+         * Keep code off address 0. libDaisy's QSPIHandle::Impl::Init calls
+         * HAL_QSPI_DeInit before setting the handle's Instance, so
+         * __HAL_QSPI_DISABLE clears bit 0 of the word at address 0. The QSPI
+         * image copies ITCM after DaisySeed::Init and never sees it. Loaded in
+         * place, the first ITCM function's push became an stmdb through r12
+         * and the UART4 IRQ took an imprecise bus fault (2026-12-01).
+         */
+        . += 32;
         __itcm_text_start__ = .;
         *(.itcm_text)
         *(.itcm_text*)
         . = ALIGN(4);
         __itcm_text_end__ = .;
-    } > ITCMRAM AT > SRAM
-    __itcm_text_load__ = LOADADDR(.itcm_text);
+    } > ITCMRAM
+    /*
+     * .data and .itcm_text load straight to their run addresses: GDB writes
+     * the TCMs over SWD after "reset halt", and nothing resets afterward (a
+     * reset returns to the QSPI image). A staging copy in SRAM would cost
+     * the 480 KB region their whole size again (about 42 KB on 2026-12-01,
+     * when the image overflowed SRAM by 3,352 B). The .data copy in
+     * Reset_Handler then sees source == destination, and InitItcm skips
+     * because __itcm_text_load__ equals __itcm_text_start__.
+     */
+    __itcm_text_load__ = __itcm_text_start__;  /* not LOADADDR: that is the pad */
     /* Ordinary .text is already in SRAM for direct SWD loading. */
     __wavex_callback_start__ = ORIGIN(RAM_D2);
     __wavex_callback_end__ = __wavex_callback_start__;

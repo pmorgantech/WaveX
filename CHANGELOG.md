@@ -74,6 +74,12 @@ versioning and release process.
 
 ### Fixed
 
+- `make daisy-debug` links and boots again. The SRAM debug image now loads its
+  DTCM data and ITCM code straight to their run addresses over SWD instead of
+  staging copies in AXI SRAM (about 42 KB freed; it had overflowed by 3,352 B).
+  The first 32 bytes of ITCM stay empty, because libDaisy's QSPI init clears a
+  bit at address 0 through a null handle before the QSPI image copies ITCM.
+
 - Save As to a name whose Project folder exists without its `.wxp` (what a
   Save As cut off before its Project file leaves) now reuses the folder
   instead of answering EXISTS. A Bank left in it is replaced. A file, rather
