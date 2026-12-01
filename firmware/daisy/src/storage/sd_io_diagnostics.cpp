@@ -3,7 +3,15 @@
 #include "config/hardware_config.h"
 #include "config/logging_config.h"
 
+#include <cstdint>
 #include <cstring>
+
+// WAVEX_SRAM_DEBUG is a firmware-target definition (CMakeLists.txt).
+#if defined(WAVEX_SRAM_DEBUG) && WAVEX_SRAM_DEBUG
+#define WAVEX_SRAM_DEBUG_IMAGE 1
+#else
+#define WAVEX_SRAM_DEBUG_IMAGE 0
+#endif
 
 #if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
 #include "comm/log_ring.h"
@@ -26,7 +34,47 @@ bool reported = false;
 #if WAVEX_DEBUG_HARNESS_ENABLED
 bool bounce_enabled = false;
 bool gap_enabled = false;
-alignas(32) uint8_t bounce[4096];  // Foreground-owned AXI SRAM, no shared cache lines.
+#endif
+#if WAVEX_DEBUG_HARNESS_ENABLED || WAVEX_SRAM_DEBUG_IMAGE
+// Foreground-owned AXI SRAM, no shared cache lines. The SRAM debug image keeps
+// it in AXI through wavex_sram_debug.lds; sd_diskio does its cache maintenance.
+alignas(32) uint8_t bounce[4096];
+constexpr UINT kBounceBlocks = sizeof(bounce) / 512u;
+
+// Copies through bounce in chunks, so any count works.
+DRESULT BounceTransfer(bool write, BYTE drive, BYTE* buffer, DWORD sector, UINT count) {
+    while (count > 0) {
+        const UINT n = count < kBounceBlocks ? count : kBounceBlocks;
+        if (write)
+            std::memcpy(bounce, buffer, n * 512u);
+        const auto result = write ? __real_disk_write(drive, bounce, sector, n)
+                                  : __real_disk_read(drive, bounce, sector, n);
+        if (result != RES_OK)
+            return result;
+        if (!write)
+            std::memcpy(buffer, bounce, n * 512u);
+        buffer += n * 512u;
+        sector += n;
+        count -= n;
+    }
+    return RES_OK;
+}
+#endif
+
+#if WAVEX_SRAM_DEBUG_IMAGE
+// The SRAM debug image spills ordinary .bss into D2 SRAM (wavex_sram_debug.lds),
+// which SDMMC1's IDMA cannot reach: the transfer fails with IDMATE. Anything
+// outside AXI SRAM and SDRAM goes through bounce instead, so a new SD-facing
+// object does not have to be listed in the linker script. Production keeps
+// all .bss in AXI SRAM and never compiles this.
+bool IdmaReachable(const BYTE* buffer, UINT count) {
+    const auto begin = reinterpret_cast<uintptr_t>(buffer);
+    const auto end = begin + count * 512u;
+    const auto within = [&](uintptr_t lo, uintptr_t size) {
+        return begin >= lo && end <= lo + size;
+    };
+    return within(D1_AXISRAM_BASE, 512u * 1024u) || within(0xC0000000u, 64u * 1024u * 1024u);
+}
 #endif
 
 // PRIMASK restoration also works when called with interrupts already masked.
@@ -131,18 +179,22 @@ DRESULT Transfer(bool write, BYTE drive, BYTE* buffer, DWORD sector, UINT count)
         Guard guard;
         capture.Begin(write, drive, sector, count, reinterpret_cast<uint32_t>(buffer));
     }
-    auto* dma_buffer = buffer;
+    bool through_bounce = false;
 #if WAVEX_DEBUG_HARNESS_ENABLED
-    if (bounce_enabled && count > 0 && count <= sizeof(bounce) / 512u) {
-        dma_buffer = bounce;
-        if (write)
-            std::memcpy(bounce, buffer, count * 512u);
-    }
+    // The bounce experiment keeps its original reach: single-chunk transfers.
+    through_bounce = bounce_enabled && count > 0 && count <= kBounceBlocks;
 #endif
-    const auto result = write ? __real_disk_write(drive, dma_buffer, sector, count)
-                              : __real_disk_read(drive, dma_buffer, sector, count);
-    if (!write && result == RES_OK && dma_buffer != buffer)
-        std::memcpy(buffer, dma_buffer, count * 512u);
+#if WAVEX_SRAM_DEBUG_IMAGE
+    through_bounce = through_bounce || (count > 0 && !IdmaReachable(buffer, count));
+#endif
+    DRESULT result;
+#if WAVEX_DEBUG_HARNESS_ENABLED || WAVEX_SRAM_DEBUG_IMAGE
+    if (through_bounce)
+        result = BounceTransfer(write, drive, buffer, sector, count);
+    else
+#endif
+        result = write ? __real_disk_write(drive, buffer, sector, count)
+                       : __real_disk_read(drive, buffer, sector, count);
     {
         Guard guard;
         capture.Finish(static_cast<uint32_t>(result), HAL_GetTick() - start, ReadRegisters(hsd1));

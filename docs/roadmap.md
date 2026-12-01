@@ -724,16 +724,9 @@ read failures at HV-023 before claiming recovery acceptance.
 - Validate the foreground WXI SDRAM reservation through cold boot, Voice
   save/load, Bank and Project workflows (HV-016k). Use current map files for
   headroom, not old SRAM percentages.
-- **SRAM debug image fails Sample Process saves (seen 2026-12-01):** under
-  `make daisy-debug`, `tests/hil/test_sample_process.py` fails 4 of 8 with
-  `processerror` = `SAMPLE_PROCESS_IO`; the QSPI image passes 8/8 on the same
-  bench. Unknown whether this is new: the SRAM image had not linked since
-  before 2026-11-29. Suspect the debug layout's spill of ordinary `.bss` into
-  D2 SRAM, which the SD card's DMA cannot reach; check where the Sample Process
-  writer's buffers land in the debug map.
 - Restore `-Og` SRAM-debug build headroom, then qualify cold boot, debugger
   halt/resume, Voice/Bank/Project persistence and failed SDRAM bring-up
-  (HV-016k). On 2026-12-01 the `-Os` image left about 22 KB above the 16 KiB heap reserve. Keep debugger timing separate from QSPI capacity/soak evidence.
+  (HV-016k). On 2026-12-01 the `-Os` image left about 18 KB above the 16 KiB heap reserve. Keep debugger timing separate from QSPI capacity/soak evidence.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.

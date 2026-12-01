@@ -80,6 +80,12 @@ versioning and release process.
   The first 32 bytes of ITCM stay empty, because libDaisy's QSPI init clears a
   bit at address 0 through a null handle before the QSPI image copies ITCM.
 
+- SD card writes and reads work on the SRAM debug image. It keeps ordinary
+  `.bss` in D2 SRAM, which the SD card's DMA cannot reach, so Sample Process
+  saves failed with an IO error. The SD driver wrapper now copies any transfer
+  whose buffer lies outside AXI SRAM and SDRAM through a 4 KB AXI buffer, in
+  the SRAM debug image only.
+
 - Save As to a name whose Project folder exists without its `.wxp` (what a
   Save As cut off before its Project file leaves) now reuses the folder
   instead of answering EXISTS. A Bank left in it is replaced. A file, rather
