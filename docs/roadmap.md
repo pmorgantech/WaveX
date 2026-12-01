@@ -732,6 +732,12 @@ read failures at HV-023 before claiming recovery acceptance.
 - Validate the foreground WXI SDRAM reservation through cold boot, Voice
   save/load, Bank and Project workflows (HV-016k). Use current map files for
   headroom, not old SRAM percentages.
+- **`make daisy-debug` (SRAM load) no longer links (seen 2026-11-29):** at
+  `2b3029a4` the default `-Os` SRAM debug image overflowed the `SRAM` region by
+  472 B (`.itcm_text` does not fit; 491,992 B of 480 KB), and later commits added
+  more AXI SRAM. The SRAM fast-load path (`daisy-debug`, `flash-fast`) is unusable
+  until it fits again; flash with `daisy-flash-auto` (DFU) meanwhile. Being
+  worked on next after the low-memory warning.
 - Restore `-Og` SRAM-debug build headroom, then qualify cold boot, debugger
   halt/resume, Voice/Bank/Project persistence and failed SDRAM bring-up
   (HV-016k). Keep debugger timing separate from QSPI capacity/soak evidence.
