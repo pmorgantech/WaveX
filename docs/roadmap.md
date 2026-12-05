@@ -27,6 +27,7 @@ of capacity remediation; the above-threshold callback findings and all release g
 - [Rules for every phase](#rules-for-every-phase)
 - [Next steps and backlog](#next-steps-and-backlog)
 - [Daisy allocation and real-time efficiency audit](#daisy-allocation-and-real-time-efficiency-audit--2026-10-01)
+- [Link and callback efficiency audit](#link-and-callback-efficiency-audit--2026-12-05)
 - [ESP32-P4 ownership and recovery audit](#esp32-p4-ownership-and-recovery-audit--2026-10-01)
 - [Phase 3: analog board, deferred](#phase-3--analog-voice-board-deferred)
 
@@ -497,6 +498,146 @@ Review of `firmware/daisy/src/`. The seven critical/high findings are fixed
 
 - **Structure:** splitting `audio_engine.cpp` is not planned for now
   (decided 2026-11-27).
+
+### Link and callback efficiency audit — 2026-12-05
+
+Read-only review of the UART link (both MCUs) and the Daisy audio callback.
+Neither is wasteful: steady link traffic is under 2 kB/s (under 0.5% of the
+4 Mbaud wire), and the callback's newest measured worst case is 22.7% of
+budget with 8 voices sounding (2026-11-27), 60.3% on the 2026-10-18 loaded
+screen. The items below are improvements, not defects; each Daisy timing
+change needs a before/after DWT measurement
+([coding guide](daisy_rt_audio_coding_guide.md)). Placement findings came
+from an ELF about 5 h older than a507433a: re-check with `nm` before acting.
+Remove each entry as its fix lands.
+
+**Link — structural (largest payoff)**
+
+- **Received frames wait for the main loop.** `LinkProcess()` runs once per
+  pass (`daisy/src/main.cpp`, before `CardService::Pump`). The same pass runs
+  `PumpWavIO` (1.7–5 ms while streaming, per its own comment) and the blocking
+  `FlushCv` I2C write (~225 µs). A note-on spends under 100 µs on the ESP32 and
+  the wire, then waits 0 to one loop pass (~5 ms worst case while streaming)
+  before dispatch, plus up to 1 ms for the next audio block. Measured control
+  round trips (uart-baud-notes.md, 2 Mbaud) were 749 µs mean idle, 973 µs mean
+  playing, 2.8 ms max: the 5 ms target holds only because passes are usually
+  short. Fix: service RX between `PumpWavIO` steps, or fast-path note on/off
+  frames into the engine's note queue (first confirm that queue's producer
+  contract).
+- **The Daisy starts at most one TX frame per loop pass.**
+  `HAL_UART_TxCpltCallback` (`uart4_dma_transport.cpp`) only sets a flag;
+  `process_tx_queue` (`daisy_uart_link.cpp`) retires it and starts the next
+  frame on the following `LinkProcess`. Browse and envelope senders gate on
+  `LinkTxIdle()`, so they also send one frame per pass: while streaming, one
+  266-byte envelope chunk (~0.67 ms of wire) per 2–5 ms pass, so a 1280-column
+  run takes ~20 passes. Heartbeat/meter frames queued later in a pass wait a
+  whole pass. The queue holds 4 fixed 2,068-byte slots, so an 18-byte meter
+  frame occupies one. Fix: kick `process_tx_queue()` from `UartLinkSend` when
+  TX is idle; better, chain the next DMA from the TX-complete ISR from a
+  variable-length byte ring and batch small frames into one transfer.
+
+**Link — CPU and copies (small)**
+
+- **CRC is bitwise and computed twice per received frame.**
+  `CalculateWaveXCrc` (`shared/spi_protocol/protocol.cpp`) loops 8 times per
+  byte with no table, from QSPI on the Daisy. `FrameScanner::Scan` validates
+  each frame (`ValidateUartFrame`) and `ParseUartPacket` validates it again, on
+  both MCUs. The Daisy send-path comment puts one large CRC at 60–130 µs.
+  Fixes: a validated-frame parse that skips the second CRC; the H7 CRC
+  peripheral on the Daisy (trial in progress); a 512-byte table CRC for the
+  ESP32 (and the Daisy if the peripheral loses).
+- **Copies.** Daisy RX copies each byte four times: DMA buffer → `RxPending`
+  (ISR) → scanner storage → 2 KB stack payload in `ParseUartPacket` →
+  handler struct. Scan the detached span in place and hand handlers a pointer
+  into scanner storage. On the ESP32, `dequeue_tx_entry`
+  (`esp32/main/links/esp_uart_link.cpp`) copies the whole 2,072-byte entry for
+  every frame, even a 14-byte note, while holding `s_uart_mutex` (which MIDI
+  and UI producers wait on); `uart_write_bytes` then copies it again. Copy
+  only `frame_len`. ESP32 RX: driver ring → 256 B temp → scanner → stack →
+  struct.
+- **Redundant cache maintenance.** The clean/invalidate calls in
+  `uart4_dma_transport.cpp` act on `.sram1_bss`, which libDaisy's MPU setup
+  marks non-cacheable. Confirm against the MPU table, then remove.
+
+**Link — cadence and wire (minor)**
+
+- **Playhead is polled, not pushed.** `EnvelopePanel::serviceCursor`
+  (`esp32/components/ui/components/envelope_panel.cpp`) requests it every
+  50 ms while the view is enabled, even when nothing plays (~880 B/s plus a
+  Daisy round trip each time). Push it from the Daisy while playing.
+- **Browse pages pad names.** `FileEntryWire` (`protocol.h`) is 65 bytes with a
+  fixed `name[48]`; a 20-entry page is 1,323 framed bytes (~3.3 ms of wire),
+  much of it padding for short names. Variable-length names would shrink it.
+- **ESP32 link task wakes 100×/s when idle.** `uart_task` blocks on
+  `xQueueReceive(..., 10 ms)` and each wake takes the note mutex for
+  `inter_mcu_service_note_releases()`. ~0.1% CPU; block until the next
+  release/stall deadline instead.
+
+**Callback**
+
+- **Modulation is re-evaluated per event slice, not per block.**
+  `RenderSequenceSlice` (`audio_engine.cpp`) calls `TickModulation` for every
+  slice, and `drain_sequencer` makes one slice per distinct event frame. Per
+  voice per slice: a sources copy, two envelope `AdvanceBlock`s (double
+  divides), two LFO `Advance`s (`arm_sin_f32`, in QSPI) and
+  `EvaluateModMatrix`, then `RenderAdd` setup again (filter retune when cutoff
+  is modulated, `RegionFade::Prepare`). Estimated (not measured) ~500 cycles
+  per voice per extra slice, ~1% of budget per slice at 8 voices, landing in
+  the burst blocks that set the peaks. Evaluating the matrix once per block
+  and advancing only envelopes/LFOs per slice changes deliberate behaviour:
+  decide before trialling.
+- **Divides in `EvaluateModMatrix`** (`mod_matrix.hpp`): `slot.depth /
+  32767.0f` per route and two `/ 12.0f` per call compile to 10 `vdiv.f32`
+  (~14 cycles each), up to 8 routes × 8 voices per slice. Multiply by
+  precomputed reciprocals instead (not bit-identical; host tests use
+  `EXPECT_FLOAT_EQ`).
+- **Block-invariant work in the per-sample loop** (`VoiceManager` render loop,
+  `ReadLinearOrHeld`, `VoiceFilter::Process`, `SvfFilter::Process`). The
+  disassembly reloads SVF coefficients and writes filter state back every
+  sample because `out_l`/`out_r`/`peak` may alias voice members, re-tests
+  filter mode/topology/boundary/drive/slope, envelope stage and
+  playback/loop/crossfade/layout flags, tests `i < start_offset` per sample,
+  and spills inside the loop. Estimate (uncertain) 10–20 cycles per voice per
+  sample, ~1–1.6% at 8 mono voices. Fix: `__restrict` the output pointers or
+  copy coefficients/state to locals per slice; start the loop at
+  `start_offset`. Do not fan templates out by mode: ITCM is nearly full
+  (62,992 B of 64 KiB, profiling image). The 2026-09 fade local-copy trial was
+  mixed (−1% with fades, +0.4% without), so A/B it.
+- **QSPI code called every block** (ITCM→QSPI veneers in the ELF; tail
+  latency from cache misses rather than mean cost):
+  - `Profiling::GetCycles` (`profiler.cpp`, a one-line `DWT->CYCCNT` read) is
+    an out-of-line QSPI call, twice per callback even in normal builds. Make
+    it an inline header function.
+  - `VoicePreview::BeginBlock` (776 B) runs every block from QSPI. Place it.
+  - The callback's silence fill compiles to two newlib `memset` calls in QSPI
+    every block when nothing streams. Use an explicit loop the compiler cannot
+    turn back into `memset` (`-fno-tree-loop-distribute-patterns` for the
+    file, or a small vector fill).
+  - `__aeabi_ul2d` (uint64→double, QSPI) has 9 call sites in
+    `drain_sequencer` and 5 in `Transport::Tick`; `_fixunsdfdi` is already in
+    D2 but `_floatundidf.o` is not. Moving it needs the first-use audit in the
+    [optimization notes](callback-optimization-notes.md).
+  - `arm_sin_f32` (per LFO per slice) and `arm_linear_interp_q31` / `exp2f`
+    fallback in `EvaluateModMatrix` stay in QSPI deliberately (comments in
+    `wavex_itcm_sections.ld`); revisit only with measurements.
+- **Minor:** `LadderZdf` multiplies `in * drive_scaled_ * input_gain_` per
+  sample (precompute the product, ~1 cycle/sample); the SVF `UpdateCoeffs`
+  divides ~4 times per retune (`cutoff / sample_rate` could multiply by a
+  stored reciprocal; the earlier cutoff-cache trial showed no gain);
+  `RegionFade::Prepare`'s 64-bit divide runs only when fades overlap. Already
+  known and not re-opened: the ladder `Clip` divide (LUT trial rejected) and
+  `std::tan` above 12 kHz (open experiment).
+
+**Checked and fine:** scanner compaction (one `memmove` per scan; the O(n²)
+`FlushStalled` is cold and bounded); `switch` dispatch and no per-message heap
+on both MCUs; per-packet logging compiled out; all messages packed and small;
+UART4 and its DMA at priority 7 below SAI (the ISR only copies, `Detach` is
+O(1)); ESP32 RX ring 8 KB / TX 4 KB, link task above MIDI; idle wire use is
+heartbeat only (~52 B/s, matching the 50 tx / 50 s baseline). The callback has
+no `std::function`, virtual calls or logging in inner loops; profiling, detail
+scopes and the output probe compile out; the meter `sqrtf` veneers are only
+the errno fallback after `vsqrt` and never run; the double-precision envelope
+was measured free.
 
 ### Melodic follow-ups
 
