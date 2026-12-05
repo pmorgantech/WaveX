@@ -10490,6 +10490,39 @@ crc/sync/seqdrop 0; `tests/hil/test_arpeggiator.py` passes.
 Profiling image ITCM 63,632 B (97.09%), DTCM 34,528 B; normal image ITCM
 63,224 B, QSPI 603,840 B.
 
+## Modulation-matrix reciprocals A/B — 2026-12-05
+
+Matched A/B of 8fe55884 under heavy modulation. Both QSPI profiling images
+(profiling on, detail off) build 6907826a; image A reverts only
+`mod_matrix.hpp` to its pre-8fe55884 divides (10 more `vdiv.f32` in the
+ELF, ITCM 16 B smaller). A: `aa8f2cc1c72bd1cccbfbd1ac22d8f4e3cd06e1c2a294f04fc6a31fd511cb63f7`;
+B: `516c37e66d426001b482aa3449b756e95e4a0e99676dc96b9e9863865d527f95`.
+Run order A, B, A, B, each:
+
+```sh
+/usr/bin/python3 scripts/bench_stereo_channels.py --stereo 0 --topology ladder \
+  --extended-modulation --seconds 180 --image <bin> --commit 6907826a-<A|B>
+```
+
+Eight Mono voices, eight routes per Instrument (extended destinations: LFO
+rates and oscillator pitch), two 20 Hz LFOs, full-drive 24 dB ladder,
+sequencer with locks, looped SD audition. Means over 34–35 windows of 5,000
+callbacks, skipping the first two setup windows:
+
+| Run | Image | `voice_modulation` avg | its worst max | Callback avg | Callback worst max |
+|---|---|---:|---:|---:|---:|
+| 1 | A | 18,175 | 29,635 | 143,904 | 226,586 |
+| 2 | B | 17,084 | 28,105 | 142,835 | 216,902 |
+| 3 | A | 18,117 | 28,868 | 143,848 | 216,750 |
+| 4 | B | 17,080 | 28,626 | 142,887 | 215,419 |
+
+The reciprocals save about 1,060 cycles per callback (5.9% of the
+modulation stage, 0.22% of the 480,000-cycle budget), consistently across
+runs: A-to-A spread 58 cycles, B-to-B 4. Peaks are within noise. No
+underruns in any run. 180 s runs are below `callback_performance.py`'s 600 s
+capacity gate; this is a stage comparison, not a capacity qualification.
+Captures: `logs/stereo-0-ladder-20261205-{130723,131350,131838,132325}.{log,json}`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
