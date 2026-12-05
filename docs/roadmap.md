@@ -538,17 +538,15 @@ Remove each entry as its fix lands.
 
 **Link — CPU and copies (small)**
 
-- **CRC is bitwise and computed twice per received frame.**
-  `CalculateWaveXCrc` (`shared/spi_protocol/protocol.cpp`) loops 8 times per
-  byte with no table, from QSPI on the Daisy. `FrameScanner::Scan` validates
-  each frame (`ValidateUartFrame`) and `ParseUartPacket` validates it again, on
-  both MCUs. The Daisy send-path comment puts one large CRC at 60–130 µs.
-  The Daisy now uses the H7 CRC peripheral (`WAVEX_DAISY_UART_HW_CRC`): its
-  boot self-test measured a 2,048-byte payload at 6,285 cycles against
-  122,902 in software (about 20×). Still open: a validated-frame parse
-  that skips the second CRC (both MCUs), a 512-byte table CRC for the
-  ESP32, and a loaded link soak on the peripheral path (the first boot showed
-  no CRC or sync errors on light traffic only).
+- **Link CRC soak.** The Daisy computes link CRCs on the H7 peripheral
+  (`WAVEX_DAISY_UART_HW_CRC`) and both MCUs use a table CRC in software,
+  checking each received frame once. Boot timings for a 2,048-byte payload:
+  Daisy peripheral 6,289 cycles, table 14,360, old bitwise 123,233; ESP32
+  table 24,628, bitwise 247,687. Light-traffic checks show no CRC, sync or
+  sequence errors; a loaded soak (browse pages, waveform runs, meters) is
+  still open. Dormant SPI: `TxQueue::Push` (`spi_transport.hpp`) still
+  re-runs the CRC on frames `InspectFrame` already checked and on frames the
+  sender just built; make it structural-only if SPI is revived.
 - **Copies.** Daisy RX copies each byte four times: DMA buffer → `RxPending`
   (ISR) → scanner storage → 2 KB stack payload in `ParseUartPacket` →
   handler struct. Scan the detached span in place and hand handlers a pointer

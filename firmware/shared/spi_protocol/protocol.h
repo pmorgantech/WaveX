@@ -4707,6 +4707,7 @@ class ProtocolHandler {
                                  uint16_t& sequence_number,
                                  uint8_t& flags);
     static uint16_t CalculateWaveXCrc(const uint8_t* data, size_t length);
+    static uint16_t CalculateWaveXCrcBitwise(const uint8_t* data, size_t length);
     static uint16_t CalculateSpiCrc(const uint8_t* data, size_t length);  // Legacy compatibility
     static uint16_t CalculatePacketCrc(const uint8_t* packet_data,
                                        size_t packet_size);  // Legacy compatibility

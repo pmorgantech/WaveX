@@ -42,6 +42,17 @@ bool ParseUartPacket(const uint8_t* buffer,
                      uint16_t& sequence_number,
                      uint8_t& flags);
 
+// ParseUartPacket for a frame the caller has already passed through
+// ValidateUartFrame (FrameScanner, InspectFrame, TxQueue::Push): repeats the
+// cheap structural checks but not the CRC. Never use it on unchecked bytes.
+bool ParseValidatedUartPacket(const uint8_t* buffer,
+                              size_t buffer_size,
+                              uint8_t& msg_type,
+                              uint8_t* payload_out,
+                              size_t& payload_size,
+                              uint16_t& sequence_number,
+                              uint8_t& flags);
+
 // Frame validation (start/end markers, length, CRC)
 bool ValidateUartFrame(const uint8_t* buffer, size_t buffer_size);
 
@@ -58,7 +69,8 @@ struct UartCrcSelfTest {
     bool match = false;
     uint32_t bytes = 0;
     uint32_t hw_cycles = 0;
-    uint32_t sw_cycles = 0;
+    uint32_t sw_cycles = 0;       // table CRC (the software fallback)
+    uint32_t bitwise_cycles = 0;  // bit-at-a-time reference
 };
 
 // Compares peripheral and software CRCs over several lengths and alignments,

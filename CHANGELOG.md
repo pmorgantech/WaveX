@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Changed
 
+- Both MCUs check each received inter-MCU frame's CRC once instead of
+  twice: the frame scanner (UART) or `InspectFrame` (SPI) validates it, and
+  the new `ParseValidatedUartPacket` repeats only the structural checks.
+- The software link CRC uses a 256-entry table built at compile time
+  instead of the bit-at-a-time loop. Boot logs time it against the bitwise
+  reference over a 2,048-byte payload: ESP32 24,628 vs 247,687 cycles,
+  Daisy 14,360 vs 123,233 (the Daisy still uses its CRC peripheral, 6,289).
 - The Daisy computes inter-MCU frame CRCs on the STM32H7 CRC peripheral
   (`WAVEX_DAISY_UART_HW_CRC`, on by default). A boot self-test checks it
   against the software CRC over several lengths and alignments, logs both

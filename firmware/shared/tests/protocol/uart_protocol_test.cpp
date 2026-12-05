@@ -4,6 +4,9 @@
 
 #include "../utils/test_helpers.h"
 
+#include <cstring>
+#include <vector>
+
 using namespace WaveX::UartProtocol;
 using namespace WaveX::Test;
 
@@ -577,4 +580,71 @@ TEST_F(UartProtocolTest, EveryPayloadLengthRoundTripsWithoutCrossingBufferBounds
             EXPECT_EQ(too_small, before) << "a refused payload must not copy a prefix";
         }
     }
+}
+
+// The table CRC the link uses must equal the bit-at-a-time definition for
+// every length and alignment; the boot timings compare the two as well.
+TEST_F(UartProtocolTest, TableCrcMatchesBitwiseReference) {
+    using WaveX::Protocol::ProtocolHandler;
+    std::vector<uint8_t> data(UART_MAX_PAYLOAD + 8);
+    uint32_t x = 0x12345678u;
+    for (auto& b: data) {
+        x = x * 1664525u + 1013904223u;
+        b = static_cast<uint8_t>(x >> 24);
+    }
+    for (size_t offset = 0; offset < 4; ++offset) {
+        for (size_t len = 0; len <= 300; ++len) {
+            ASSERT_EQ(ProtocolHandler::CalculateWaveXCrc(data.data() + offset, len),
+                      ProtocolHandler::CalculateWaveXCrcBitwise(data.data() + offset, len))
+                << "offset " << offset << " len " << len;
+        }
+    }
+    EXPECT_EQ(ProtocolHandler::CalculateWaveXCrc(data.data(), UART_MAX_PAYLOAD),
+              ProtocolHandler::CalculateWaveXCrcBitwise(data.data(), UART_MAX_PAYLOAD));
+}
+
+// The validated parse yields exactly what the full parse does on a good
+// frame, keeps every structural check, and skips only the CRC (callers have
+// already checked it).
+TEST_F(UartProtocolTest, ParseValidatedMatchesFullParseAndSkipsOnlyCrc) {
+    const uint8_t payload[] = {1, 2, 3, 4, 5, 6, 7};
+    const size_t created = CreateUartPacket(
+        buffer_.data(), buffer_.size(), 0x21, payload, sizeof(payload), 0xBEEF, 0x02);
+    ASSERT_GT(created, 0u);
+    ASSERT_TRUE(ValidateUartFrame(buffer_.data(), created));
+
+    uint8_t type_a = 0, type_b = 0, flags_a = 0, flags_b = 0;
+    uint16_t seq_a = 0, seq_b = 0;
+    uint8_t out_a[16] = {}, out_b[16] = {};
+    size_t len_a = sizeof(out_a), len_b = sizeof(out_b);
+    ASSERT_TRUE(ParseUartPacket(buffer_.data(), created, type_a, out_a, len_a, seq_a, flags_a));
+    ASSERT_TRUE(
+        ParseValidatedUartPacket(buffer_.data(), created, type_b, out_b, len_b, seq_b, flags_b));
+    EXPECT_EQ(type_a, type_b);
+    EXPECT_EQ(flags_a, flags_b);
+    EXPECT_EQ(seq_a, seq_b);
+    ASSERT_EQ(len_a, len_b);
+    EXPECT_EQ(0, std::memcmp(out_a, out_b, len_a));
+
+    // Corrupt the CRC: the full parse rejects, the validated parse does not.
+    std::vector<uint8_t> bad_crc(buffer_.begin(), buffer_.begin() + created);
+    bad_crc[created - 2] ^= 0xFF;
+    len_a = sizeof(out_a);
+    len_b = sizeof(out_b);
+    EXPECT_FALSE(ParseUartPacket(bad_crc.data(), created, type_a, out_a, len_a, seq_a, flags_a));
+    EXPECT_TRUE(
+        ParseValidatedUartPacket(bad_crc.data(), created, type_b, out_b, len_b, seq_b, flags_b));
+
+    // Structural damage is still rejected.
+    std::vector<uint8_t> bad_end(buffer_.begin(), buffer_.begin() + created);
+    bad_end[created - 1] ^= 0xFF;
+    len_b = sizeof(out_b);
+    EXPECT_FALSE(
+        ParseValidatedUartPacket(bad_end.data(), created, type_b, out_b, len_b, seq_b, flags_b));
+    len_b = sizeof(out_b);
+    EXPECT_FALSE(ParseValidatedUartPacket(
+        buffer_.data(), created - 1, type_b, out_b, len_b, seq_b, flags_b));
+    size_t too_small = 3;
+    EXPECT_FALSE(ParseValidatedUartPacket(
+        buffer_.data(), created, type_b, out_b, too_small, seq_b, flags_b));
 }

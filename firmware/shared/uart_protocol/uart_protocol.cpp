@@ -112,9 +112,12 @@ UartCrcSelfTest UartCrcHardwareSelfTest() {
     start = DWT->CYCCNT;
     const uint16_t sw = ProtocolHandler::CalculateWaveXCrc(buffer, timed);
     result.sw_cycles = DWT->CYCCNT - start;
+    start = DWT->CYCCNT;
+    const uint16_t bitwise = ProtocolHandler::CalculateWaveXCrcBitwise(buffer, timed);
+    result.bitwise_cycles = DWT->CYCCNT - start;
 
     result.available = true;
-    result.match = match && hw == sw;
+    result.match = match && hw == sw && sw == bitwise;
     result.bytes = static_cast<uint32_t>(timed);
     s_hw_crc_enabled = result.match;
 #endif
@@ -168,7 +171,11 @@ size_t CreateUartPacket(uint8_t* buffer,
     return total_frame;
 }
 
-bool ValidateUartFrame(const uint8_t* buffer, size_t buffer_size) {
+namespace {
+
+// Everything ValidateUartFrame checks except the CRC. On success
+// `length_field` holds the frame's length field.
+bool CheckUartFrameStructure(const uint8_t* buffer, size_t buffer_size, uint16_t& length_field) {
     if (!buffer || buffer_size < UART_FRAME_OVERHEAD) {
         return false;
     }
@@ -177,8 +184,7 @@ bool ValidateUartFrame(const uint8_t* buffer, size_t buffer_size) {
         return false;
     }
 
-    const uint16_t length_field =
-        static_cast<uint16_t>(buffer[1]) | (static_cast<uint16_t>(buffer[2]) << 8);
+    length_field = static_cast<uint16_t>(buffer[1]) | (static_cast<uint16_t>(buffer[2]) << 8);
 
     if (length_field < kBodyFixedSize) {
         return false;
@@ -193,30 +199,16 @@ bool ValidateUartFrame(const uint8_t* buffer, size_t buffer_size) {
         return false;
     }
 
-    if (buffer[expected_frame - 1] != UART_END_BYTE) {
-        return false;
-    }
-
-    const uint16_t received_crc = static_cast<uint16_t>(buffer[expected_frame - 3]) |
-                                  (static_cast<uint16_t>(buffer[expected_frame - 2]) << 8);
-    const uint16_t calculated_crc = CalculateUartCrc(&buffer[kHeaderSize], length_field - 2);
-
-    return received_crc == calculated_crc;
+    return buffer[expected_frame - 1] == UART_END_BYTE;
 }
 
-bool ParseUartPacket(const uint8_t* buffer,
-                     size_t buffer_size,
-                     uint8_t& msg_type,
-                     uint8_t* payload_out,
-                     size_t& payload_size,
-                     uint16_t& sequence_number,
-                     uint8_t& flags) {
-    if (!ValidateUartFrame(buffer, buffer_size)) {
-        return false;
-    }
-
-    const uint16_t length_field =
-        static_cast<uint16_t>(buffer[1]) | (static_cast<uint16_t>(buffer[2]) << 8);
+bool ParseUartFrameBody(const uint8_t* buffer,
+                        uint16_t length_field,
+                        uint8_t& msg_type,
+                        uint8_t* payload_out,
+                        size_t& payload_size,
+                        uint16_t& sequence_number,
+                        uint8_t& flags) {
     const uint8_t* body = &buffer[kHeaderSize];
 
     flags = body[0];
@@ -245,6 +237,53 @@ bool ParseUartPacket(const uint8_t* buffer,
     payload_size = payload_len;
 
     return true;
+}
+
+}  // namespace
+
+bool ValidateUartFrame(const uint8_t* buffer, size_t buffer_size) {
+    uint16_t length_field = 0;
+    if (!CheckUartFrameStructure(buffer, buffer_size, length_field)) {
+        return false;
+    }
+
+    const size_t expected_frame = kHeaderSize + length_field + 1;
+    const uint16_t received_crc = static_cast<uint16_t>(buffer[expected_frame - 3]) |
+                                  (static_cast<uint16_t>(buffer[expected_frame - 2]) << 8);
+    const uint16_t calculated_crc = CalculateUartCrc(&buffer[kHeaderSize], length_field - 2);
+
+    return received_crc == calculated_crc;
+}
+
+bool ParseUartPacket(const uint8_t* buffer,
+                     size_t buffer_size,
+                     uint8_t& msg_type,
+                     uint8_t* payload_out,
+                     size_t& payload_size,
+                     uint16_t& sequence_number,
+                     uint8_t& flags) {
+    if (!ValidateUartFrame(buffer, buffer_size)) {
+        return false;
+    }
+    const uint16_t length_field =
+        static_cast<uint16_t>(buffer[1]) | (static_cast<uint16_t>(buffer[2]) << 8);
+    return ParseUartFrameBody(
+        buffer, length_field, msg_type, payload_out, payload_size, sequence_number, flags);
+}
+
+bool ParseValidatedUartPacket(const uint8_t* buffer,
+                              size_t buffer_size,
+                              uint8_t& msg_type,
+                              uint8_t* payload_out,
+                              size_t& payload_size,
+                              uint16_t& sequence_number,
+                              uint8_t& flags) {
+    uint16_t length_field = 0;
+    if (!CheckUartFrameStructure(buffer, buffer_size, length_field)) {
+        return false;
+    }
+    return ParseUartFrameBody(
+        buffer, length_field, msg_type, payload_out, payload_size, sequence_number, flags);
 }
 
 int FindFrameStart(const uint8_t* buffer, size_t buffer_size) {

@@ -55,7 +55,41 @@ uint8_t ProtocolHandler::GetOptimalSizeCode(size_t payload_size) {
 
 // CRC-16-CCITT (polynomial 0x1021, init 0xFFFF), matching the Daisy's
 // hardware CRC configuration. Both MCUs must compute this identically.
+namespace {
+
+struct CrcTable {
+    uint16_t entry[256];
+    constexpr CrcTable() : entry() {
+        for (unsigned i = 0; i < 256; ++i) {
+            uint16_t crc = static_cast<uint16_t>(i << 8);
+            for (int j = 0; j < 8; ++j)
+                crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021)
+                                     : static_cast<uint16_t>(crc << 1);
+            entry[i] = crc;
+        }
+    }
+};
+
+// Built at compile time: 512 bytes of read-only data, one lookup per byte
+// instead of eight shift/xor steps.
+constexpr CrcTable kCrcTable;
+
+}  // namespace
+
 uint16_t ProtocolHandler::CalculateWaveXCrc(const uint8_t* data, size_t length) {
+    if (!data || length == 0)
+        return 0;
+
+    uint16_t crc = 0xFFFF;
+    for (size_t i = 0; i < length; i++) {
+        crc = static_cast<uint16_t>((crc << 8) ^ kCrcTable.entry[(crc >> 8) ^ data[i]]);
+    }
+    return crc;
+}
+
+// Bit-at-a-time reference for the table: host tests and the boot timing
+// compare against it. Not used on any link path.
+uint16_t ProtocolHandler::CalculateWaveXCrcBitwise(const uint8_t* data, size_t length) {
     if (!data || length == 0)
         return 0;
 

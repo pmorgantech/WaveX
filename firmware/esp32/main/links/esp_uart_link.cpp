@@ -6,6 +6,7 @@
 #include "../../shared/uart_protocol/uart_protocol.h"
 #include "../comm/packet_router.h"
 #include "driver/uart.h"
+#include "esp_cpu.h"
 #include "esp_log.h"
 #include "esp_uart_link.h"
 #include "freertos/FreeRTOS.h"
@@ -161,7 +162,9 @@ void process_rx_frames(bool flush_stalled = false) {
         uint8_t payload[UART_MAX_PAYLOAD];
         size_t payload_len = sizeof(payload);  // in: capacity, out: bytes copied
 
-        if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
+        // FrameScanner::Scan already validated the CRC; do not repeat it.
+        if (!ParseValidatedUartPacket(
+                frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
             s_stats.crc_errors.fetch_add(1, std::memory_order_relaxed);
             inter_mcu_increment_invalid_packet();
             UART_LOGE(TAG, "Failed to parse UART packet (len=%d)", static_cast<int>(frame_len));
@@ -462,6 +465,39 @@ void uart_link_set_packet_router(WaveX::Comm::PacketRouter* packet_router) {
     }
 }
 
+// One-shot boot measurement of the link CRC: the table the link uses
+// against the bit-at-a-time reference, over one maximum payload. Each runs
+// once untimed first so flash-cache misses do not count.
+static void log_crc_timing() {
+    constexpr size_t kBytes = UART_MAX_PAYLOAD;
+    auto* buffer = static_cast<uint8_t*>(std::malloc(kBytes));
+    if (!buffer) {
+        return;
+    }
+    uint32_t x = 0x12345678u;
+    for (size_t i = 0; i < kBytes; ++i) {
+        x = x * 1664525u + 1013904223u;
+        buffer[i] = static_cast<uint8_t>(x >> 24);
+    }
+    using WaveX::Protocol::ProtocolHandler;
+    volatile uint16_t sink = ProtocolHandler::CalculateWaveXCrc(buffer, kBytes);
+    sink = ProtocolHandler::CalculateWaveXCrcBitwise(buffer, kBytes);
+    uint32_t start = esp_cpu_get_cycle_count();
+    const uint16_t table = ProtocolHandler::CalculateWaveXCrc(buffer, kBytes);
+    const uint32_t table_cycles = esp_cpu_get_cycle_count() - start;
+    start = esp_cpu_get_cycle_count();
+    const uint16_t bitwise = ProtocolHandler::CalculateWaveXCrcBitwise(buffer, kBytes);
+    const uint32_t bitwise_cycles = esp_cpu_get_cycle_count() - start;
+    (void)sink;
+    std::free(buffer);
+    ESP_LOGI(TAG,
+             "Link CRC: table%s; %u bytes table %lu cyc, bitwise %lu cyc",
+             table == bitwise ? "" : " MISMATCH",
+             static_cast<unsigned>(kBytes),
+             static_cast<unsigned long>(table_cycles),
+             static_cast<unsigned long>(bitwise_cycles));
+}
+
 esp_err_t uart_link_init(void) {
     if (!s_packet_router) {
         ESP_LOGE(TAG, "Inject PacketRouter before initializing the UART link");
@@ -470,6 +506,7 @@ esp_err_t uart_link_init(void) {
     if (s_uart_mutex) {
         return ESP_OK;
     }
+    log_crc_timing();
 
     uart_config_t config = {
         .baud_rate = WAVEX_ESP_UART_INTER_BAUD,

@@ -442,7 +442,9 @@ void ProcessQueuedSpiMessage() {
         uint8_t type = 0, flags = 0;
         uint16_t sequence = 0;
         const size_t framed = UartProtocol::GetFrameLength(frame, sizeof(frame));
-        if (UartProtocol::ParseUartPacket(frame, framed, type, payload, bytes, sequence, flags)) {
+        // InspectFrame and TxQueue::Push validated this frame on receipt.
+        if (UartProtocol::ParseValidatedUartPacket(
+                frame, framed, type, payload, bytes, sequence, flags)) {
             dispatching = true;
             if (!(flags & (UartProtocol::UART_FLAG_ACK | UartProtocol::UART_FLAG_NACK)))
                 ProcessInterMcuMessage(type, sequence, payload, bytes);

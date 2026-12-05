@@ -1168,11 +1168,12 @@ int main(void) {
         const auto crc = WaveX::UartProtocol::UartCrcHardwareSelfTest();
         if (crc.available) {
             WAVEX_LOG_DAISY(INTER_MCU_LINK,
-                            "Link CRC: %s; %lu bytes hw %lu cyc, sw %lu cyc",
+                            "Link CRC: %s; %lu bytes hw %lu cyc, table %lu cyc, bitwise %lu cyc",
                             crc.match ? "hardware" : "MISMATCH, software fallback",
                             (unsigned long)crc.bytes,
                             (unsigned long)crc.hw_cycles,
-                            (unsigned long)crc.sw_cycles);
+                            (unsigned long)crc.sw_cycles,
+                            (unsigned long)crc.bitwise_cycles);
         }
     }
 

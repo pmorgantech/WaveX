@@ -185,7 +185,9 @@ void process_rx_frames(bool flush_stalled = false) {
         uint8_t payload[UART_MAX_PAYLOAD];
         size_t payload_len = sizeof(payload);  // in: capacity, out: bytes copied
 
-        if (!ParseUartPacket(frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
+        // FrameScanner::Scan already validated the CRC; do not repeat it.
+        if (!ParseValidatedUartPacket(
+                frame, frame_len, msg_type, payload, payload_len, seq, flags)) {
             s_stats.crc_errors++;
             UART_LOGE(
                 "daisy_uart", "Failed to parse UART packet len=%d", static_cast<int>(frame_len));

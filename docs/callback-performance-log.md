@@ -10463,6 +10463,33 @@ Inter-MCU link over each run: about 1,600 frames each way, with `sync`,
 `crc`, `seqdrop` and `resync` all 0 on both the Daisy (UARTSTATS) and
 the ESP32 (LINK). Under this load the stall flush never fired. No underruns.
 
+## Link CRC and modulation divides — 2026-12-05
+
+`scripts/bench_envelope_ab.py --label crc-table` on a QSPI profiling image
+(profiling on, detail off) at HEAD of the change that adds the table CRC and
+single CRC check, after 8fe55884 (modulation-matrix reciprocals). Same
+phases as the 2026-11-27 run above; after-only, compared with that run's
+"After" column. Budget 480,000 cycles.
+
+| Phase | 2026-11-27 worst | This run worst | 2026-11-27 mean | This run mean |
+|---|---:|---:|---:|---:|
+| Idle | 21,920 (4.6%) | 19,692 (4.1%) | 9,702 | 8,936 |
+| Held notes | 108,888 (22.7%) | 106,174 (22.1%) | 75,587 | 76,720 |
+| 16-note bursts | 112,760 (23.5%) | 109,582 (22.8%) | 53,873 | 51,950 |
+| Rebind, 16 sounding | 110,688 (23.1%) | 107,829 (22.5%) | 35,308 | 34,372 |
+
+Peaks are 2–3% lower and means move either way, inside the window-to-window
+noise the earlier run noted. This workload plays a ROM Sample on one Track
+with few modulation routes, so it barely exercises `EvaluateModMatrix`; the
+reciprocal change is not separately resolved here. No underruns. The bench
+drives notes through the Daisy console, so no ESP32→Daisy frames crossed
+during it (Daisy UARTSTATS delta all 0; ESP32 received 3,213, crc/sync 0).
+A separate UI-navigation check sent 44 ESP32→Daisy frames: 44 received,
+crc/sync/seqdrop 0; `tests/hil/test_arpeggiator.py` passes.
+
+Profiling image ITCM 63,632 B (97.09%), DTCM 34,528 B; normal image ITCM
+63,224 B, QSPI 603,840 B.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

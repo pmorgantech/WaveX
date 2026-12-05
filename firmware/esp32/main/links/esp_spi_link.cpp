@@ -67,7 +67,8 @@ RxResult ProcessRx(size_t actual_bytes) {
     size_t bytes = sizeof(payload);
     uint8_t type = 0, flags = 0;
     uint16_t sequence = 0;
-    if (!WaveX::UartProtocol::ParseUartPacket(
+    // InspectFrame validated the CRC above.
+    if (!WaveX::UartProtocol::ParseValidatedUartPacket(
             rx_dma, packet_bytes, type, payload, bytes, sequence, flags))
         return RxResult::Invalid;
     if (target)
