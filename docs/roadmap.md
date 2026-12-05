@@ -511,30 +511,37 @@ change needs a before/after DWT measurement
 from an ELF about 5 h older than a507433a: re-check with `nm` before acting.
 Remove each entry as its fix lands.
 
-**Link — structural (largest payoff)**
+**Link — pacing (measured 2026-12-05: smaller than estimated)**
 
-- **Received frames wait for the main loop.** `LinkProcess()` runs once per
-  pass (`daisy/src/main.cpp`, before `CardService::Pump`). The same pass runs
-  `PumpWavIO` (1.7–5 ms while streaming, per its own comment) and the blocking
-  `FlushCv` I2C write (~225 µs). A note-on spends under 100 µs on the ESP32 and
-  the wire, then waits 0 to one loop pass (~5 ms worst case while streaming)
-  before dispatch, plus up to 1 ms for the next audio block. Measured control
-  round trips (uart-baud-notes.md, 2 Mbaud) were 749 µs mean idle, 973 µs mean
-  playing, 2.8 ms max: the 5 ms target holds only because passes are usually
-  short. Fix: service RX between `PumpWavIO` steps, or fast-path note on/off
-  frames into the engine's note queue (first confirm that queue's producer
-  contract).
-- **The Daisy starts at most one TX frame per loop pass.**
-  `HAL_UART_TxCpltCallback` (`uart4_dma_transport.cpp`) only sets a flag;
-  `process_tx_queue` (`daisy_uart_link.cpp`) retires it and starts the next
-  frame on the following `LinkProcess`. Browse and envelope senders gate on
-  `LinkTxIdle()`, so they also send one frame per pass: while streaming, one
-  266-byte envelope chunk (~0.67 ms of wire) per 2–5 ms pass, so a 1280-column
-  run takes ~20 passes. Heartbeat/meter frames queued later in a pass wait a
-  whole pass. The queue holds 4 fixed 2,068-byte slots, so an 18-byte meter
-  frame occupies one. Fix: kick `process_tx_queue()` from `UartLinkSend` when
-  TX is idle; better, chain the next DMA from the TX-complete ISR from a
-  variable-length byte ring and batch small frames into one transfer.
+`LINKWAIT` and `scripts/bench_link_wait.py` measure it on the Daisy. With
+ESP32 UI traffic (mode changes, cutoff edits) at 6907826a + instrumentation:
+
+| Phase | RX wait avg / max | TX wait avg / max |
+|---|---:|---:|
+| Idle | 42 µs / 213 µs | 45 µs / 621 µs |
+| Looped SD audition | 69 µs / 1,778 µs | 41 µs / 2,032 µs |
+| Audition + held notes | 86 µs / 2,038 µs | 51 µs / 2,512 µs |
+
+No CRC, sync or sequence errors, no underruns. The audit's "up to ~5 ms"
+estimate was wrong: a frame usually waits under 0.1 ms. The ~2 ms tail is a
+single SD read in progress: profiling captures show one `PumpWavIO` call
+peaking at 2.5 ms, 2.2 ms of it in `sd_refill`. So:
+
+- **More `LinkProcess` call points around the pumps would not shorten the
+  tail**, because the wait happens inside one pump call. Not worth doing on
+  its own.
+- **Cutting the tail needs link service during the SD read**: e.g. a
+  restricted hook in the SD DMA wait that parses frames and dispatches only
+  note on/off/CC into the engine's lock-free queues, deferring everything
+  else. Handlers must not re-enter FatFs or storage state, so this needs a
+  reentrancy audit of the note path. Expected gain: worst case ~2 ms to
+  ~0.2 ms for notes while streaming; average unchanged. Decide whether that
+  jitter matters musically before doing it.
+- **TX starts once per pass.** Same profile: average 41–51 µs, tail ~2.5 ms
+  from the same SD read. Kicking `process_tx_queue()` from `UartLinkSend`
+  when idle is cheap but only trims the average; bulk throughput (browse
+  pages, waveform runs) at one frame per pass is ~20 passes for a
+  1280-column run, tens of milliseconds, not user-visible. Low priority.
 
 **Link — CPU and copies (small)**
 

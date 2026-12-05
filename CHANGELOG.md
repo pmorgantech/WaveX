@@ -11,6 +11,14 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Added
+
+- `LINKWAIT [RESET]` Daisy console verb: how long received link bytes
+  wait for the main loop (UART interrupt to pickup) and how long a queued
+  frame waits for its DMA start, as count, mean and max in microseconds.
+  `scripts/bench_link_wait.py` reports it for idle, SD-streaming and loaded
+  phases under ESP32 UI traffic.
+
 ### Changed
 
 - Both MCUs check each received inter-MCU frame's CRC once instead of

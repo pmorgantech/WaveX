@@ -38,6 +38,7 @@ struct uart_msg_entry_t {
     size_t frame_len = 0;
     uint16_t seq = 0;
     bool pending = false;
+    uint32_t queued_tick = 0;  // System::GetTick() at UartLinkSend
 };
 
 struct uart_stats_t {
@@ -108,6 +109,21 @@ static uint32_t s_rx_mask_max_cycles = 0, s_rx_mask_max_bytes = 0;
 // frame regardless of sequence number (code review C4/M4).
 static WaveX::Protocol::SequenceTracker s_rx_seq;
 static uint16_t s_last_rx_seq = 0;  // last frame seen, for UARTSTATS
+
+// Link pacing (LINKWAIT console verb): how long received bytes wait for
+// the main loop to pick them up, and how long a queued frame waits before
+// its DMA starts. TIM2 ticks, converted to microseconds per sample.
+struct LinkWait {
+    uint32_t count = 0, sum_us = 0, max_us = 0;
+    void Add(uint32_t us) {
+        ++count;
+        sum_us += us;
+        max_us = us > max_us ? us : max_us;
+    }
+};
+static uint32_t s_ticks_per_us = 1;
+static volatile uint32_t s_rx_first_tick = 0;  // oldest byte not yet detached
+static LinkWait s_rx_wait, s_tx_wait;
 // Quiet time after which a buffered partial frame cannot complete: a max
 // frame's wire time plus margin (the transmit-timeout bound).
 static constexpr uint32_t kRxStallMs =
@@ -122,6 +138,9 @@ void append_rx_data_isr(const uint8_t* data, size_t len) {
     // We must copy it immediately to avoid reading recycled data on the next wraparound.
     // The transport already invalidated these cache lines, so the data is valid.
 
+    if (!s_rx_pending.HasPending()) {
+        s_rx_first_tick = daisy::System::GetTick();
+    }
     const auto result = s_rx_pending.Append(data, len);
     if (result.truncated) {
         s_stats.queue_overflows++;
@@ -141,11 +160,13 @@ void append_rx_data_isr(const uint8_t* data, size_t len) {
 
 void pull_pending_into_frame_buffer() {
     RxPending<RX_PENDING_CAPACITY>::Span span;
+    uint32_t arrived_tick;
 #if WAVEX_PROFILING_ENABLED
     uint32_t cycles;
 #endif
     {
         daisy::ScopedIrqBlocker lock;
+        arrived_tick = s_rx_first_tick;
 #if WAVEX_PROFILING_ENABLED
         const uint32_t start = DWT->CYCCNT;
 #endif
@@ -162,6 +183,7 @@ void pull_pending_into_frame_buffer() {
 #endif
     if (!span.size)
         return;
+    s_rx_wait.Add((daisy::System::GetTick() - arrived_tick) / s_ticks_per_us);
     WaveX::UartProtocol::ScanStats append_stats{};
     const bool overflow = s_scanner.Append(span.data, span.size, append_stats) > 0;
     s_rx_pending.Release();
@@ -322,6 +344,9 @@ void process_tx_queue() {
     if (entry.seq == s_last_started_seq && s_hw) {
         WAVEX_HOT_PATH_LOG("DAISY: UART TX resend seq=%u", entry.seq);
     }
+    if (entry.seq != s_last_started_seq) {
+        s_tx_wait.Add((daisy::System::GetTick() - entry.queued_tick) / s_ticks_per_us);
+    }
     s_last_started_seq = entry.seq;
 
     std::memcpy(s_uart_tx_dma, entry.frame, entry.frame_len);
@@ -458,6 +483,8 @@ void UartLinkInit(daisy::DaisySeed* hw) {
     s_tx_tail = 0;
     s_tx_count = 0;
     s_hw = hw;  // Store the hw pointer
+    const uint32_t ticks_per_us = daisy::System::GetTickFreq() / 1000000u;
+    s_ticks_per_us = ticks_per_us ? ticks_per_us : 1u;
 
     s_initialized = true;
     UART_LOGI("daisy_uart", "UART link initialized: UART4 @ %d baud", WAVEX_DAISY_UART_INTER_BAUD);
@@ -545,6 +572,7 @@ int UartLinkSend(uint16_t msg_type, const void* payload, uint16_t len) {
     entry.frame_len = frame_len;
     entry.seq = seq;
     entry.pending = true;
+    entry.queued_tick = daisy::System::GetTick();
 
     s_tx_tail = (s_tx_tail + 1) % MSG_QUEUE_SIZE;
     ++s_tx_count;
@@ -835,7 +863,18 @@ UartRxStats UartLinkRxStats() {
     stats.mask_max_cycles = s_rx_mask_max_cycles;
     stats.mask_max_bytes = s_rx_mask_max_bytes;
 #endif
+    stats.rx_wait_count = s_rx_wait.count;
+    stats.rx_wait_avg_us = s_rx_wait.count ? s_rx_wait.sum_us / s_rx_wait.count : 0;
+    stats.rx_wait_max_us = s_rx_wait.max_us;
+    stats.tx_wait_count = s_tx_wait.count;
+    stats.tx_wait_avg_us = s_tx_wait.count ? s_tx_wait.sum_us / s_tx_wait.count : 0;
+    stats.tx_wait_max_us = s_tx_wait.max_us;
     return stats;
+}
+
+void UartLinkResetWaitStats() {
+    s_rx_wait = {};
+    s_tx_wait = {};
 }
 
 #endif  // !WAVEX_SPI_LINK_ENABLED

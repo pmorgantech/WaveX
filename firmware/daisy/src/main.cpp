@@ -330,6 +330,19 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "expseq", stats.expected_seq);
         len = AppendKvInt(reply, sizeof(reply), len, "rxerr", stats.rx_errors);
         AppendKvInt(reply, sizeof(reply), len, "rxrestart", stats.rx_restarts);
+    } else if (std::strcmp(c.verb, "LINKWAIT") == 0) {
+        // Link pacing: received bytes' wait for the main loop, queued frames'
+        // wait for DMA start. "LINKWAIT RESET" reports, then restarts them.
+        const auto stats = WaveX::Comm::UartLinkRxStats();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "rx_n", stats.rx_wait_count);
+        len = AppendKvInt(reply, sizeof(reply), len, "rx_avg_us", stats.rx_wait_avg_us);
+        len = AppendKvInt(reply, sizeof(reply), len, "rx_max_us", stats.rx_wait_max_us);
+        len = AppendKvInt(reply, sizeof(reply), len, "tx_n", stats.tx_wait_count);
+        len = AppendKvInt(reply, sizeof(reply), len, "tx_avg_us", stats.tx_wait_avg_us);
+        AppendKvInt(reply, sizeof(reply), len, "tx_max_us", stats.tx_wait_max_us);
+        if (c.args && std::strncmp(c.args, "RESET", 5) == 0)
+            WaveX::Comm::UartLinkResetWaitStats();
 #endif
     } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
         // Bench-only, foreground: exercise newlib's failure propagation, then

@@ -27,9 +27,16 @@ struct UartRxStats {
     // and restarts climbing) from a gated stream (frames parse, seq_drops climb).
     uint32_t frames, seq_drops, seq_resyncs, crc_errors, sync_errors;
     uint32_t last_seq, expected_seq, rx_errors, rx_restarts;
+    // Link pacing (LINKWAIT) since boot or the last reset: received bytes' wait for the
+    // main loop (oldest byte of each detached span) and queued frames' wait
+    // for their DMA start. Microseconds.
+    uint32_t rx_wait_count, rx_wait_avg_us, rx_wait_max_us;
+    uint32_t tx_wait_count, tx_wait_avg_us, tx_wait_max_us;
 };
 // Foreground snapshot; mask timing is present only in profiling builds.
 UartRxStats UartLinkRxStats();
+// Restarts the rx/tx wait accumulators (LINKWAIT RESET). Main loop only.
+void UartLinkResetWaitStats();
 #if defined(WAVEX_RAW_DSP_BENCH) && WAVEX_RAW_DSP_BENCH
 struct UartBenchTxStats {
     uint32_t completed, errors;
