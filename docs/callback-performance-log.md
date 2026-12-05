@@ -10523,6 +10523,77 @@ underruns in any run. 180 s runs are below `callback_performance.py`'s 600 s
 capacity gate; this is a stage comparison, not a capacity qualification.
 Captures: `logs/stereo-0-ladder-20261205-{130723,131350,131838,132325}.{log,json}`.
 
+## Callback QSPI calls and render-loop restrict A/B — 2026-12-05
+
+Two roadmap callback items (§ Link and callback efficiency audit) tried as a
+cumulative three-image A/B on 30943a68. Both regressed and were reverted;
+nothing from this entry is in the tree.
+
+- **base**: 30943a68 unchanged.
+- **item2** (QSPI per-block calls): `Profiling::GetCycles` inlined in
+  `profiler.h`; `VoicePreview::BeginBlock` placed by an `.itcm_text` selector
+  in `wavex_itcm_sections.ld`; the callback silence fill rewritten as a loop
+  with an empty `asm volatile` memory clobber so it cannot become `memset`.
+- **item3** (item2 plus the render loop): `RenderAdd` takes
+  `float* __restrict` mix pointers, keeps the block peak in a local, and starts
+  the per-sample loop at `start_offset` instead of testing it per sample.
+
+| Image | SHA-256 (bin) | ITCM | Selected veneers |
+|---|---|---:|---:|
+| base | `c34604810ee8da2bf3721c0245aec16d5e886906487ccb8fb4939e5e9434400e` | 63,632 B | 4 |
+| item2 | `fd83470f7c703ebc7594c3ea97573f133b5569bfcd6edace5456dbf6ce0adc94` | 63,616 B | 3 |
+| item3 | `18cba9e2219830025697a4e0236d43632b4507f57ef79eeae273633228626887` | 63,568 B | 3 |
+
+"Selected veneers" counts `GetCycles`, `BeginBlock` and `__memset` veneers in
+the ELF. Profiling images (`-DWAVEX_PROFILING_ENABLED=ON
+-DWAVEX_BUILD_DEBUG=ON`), flashed by DFU. Rounds ran base, item2, item3,
+base, item2, item3; each round ran `bench_stereo_channels.py --stereo 0
+--topology ladder --extended-modulation --seconds 180` then
+`bench_envelope_ab.py`.
+
+Stereo bench (8 Mono voices × 8 modulation routes, ladder, looped SD
+audition; means over 34–35 windows of 5,000 callbacks, first two skipped):
+
+| Run | Image | `voice_modulation` avg | `voice_render` avg | Callback avg | Callback worst max |
+|---|---|---:|---:|---:|---:|
+| 1 | base | 17,497 | 110,721 | 142,866 | 217,160 |
+| 2 | item2 | 17,628 | 110,732 | 144,015 | 218,347 |
+| 3 | item3 | 17,988 | 118,283 | 152,422 | 225,610 |
+| 4 | base | 17,439 | 110,716 | 142,744 | 218,380 |
+| 5 | item2 | 17,600 | 110,729 | 143,992 | 218,454 |
+| 6 | item3 | 17,994 | 118,282 | 152,464 | 228,987 |
+
+Envelope bench (ROM sample, no streaming; callback cycles):
+
+| Run | Image | Idle mean | Held 24 mean / worst | Bursts mean / worst | Rebind mean / worst |
+|---|---|---:|---:|---:|---:|
+| 1 | base | 9,772 | 72,520 / 108,352 | 52,616 / 114,149 | 30,330 / 110,248 |
+| 2 | item2 | 10,232 | 76,859 / 107,032 | 52,627 / 114,786 | 35,803 / 108,474 |
+| 3 | item3 | 10,906 | 84,511 / 115,042 | 57,766 / 122,611 | 38,998 / 115,864 |
+| 4 | base | 8,962 | 76,394 / 106,852 | 51,521 / 115,297 | 34,707 / 111,828 |
+| 5 | item2 | 10,216 | 77,317 / 108,599 | 58,041 / 115,187 | 35,825 / 107,793 |
+| 6 | item3 | 14,681 | 83,327 / 114,852 | 58,443 / 119,984 | 38,907 / 115,196 |
+
+- **item2** is worse, not better: callback avg +1,200 cycles over base in
+  both rounds (render unchanged), idle mean +800 (≈+8%). Removing the veneers
+  did not pay; the likely cost is ITCM/D2 layout shifting other hot code, but
+  this was not isolated.
+- **item3** adds +7,560 cycles to `voice_render` (+6.8%) and +8,440 to the
+  callback over item2, repeatably (run-to-run spread under 50 cycles), and
+  about +7,000 to every envelope-bench worst max. Static disassembly of
+  `RenderAdd` showed fewer stack spills (199 vs 240) with a similar
+  instruction mix; the unverified suspect is the block-peak local, now a
+  loop-carried compare/select every sample instead of a conditional store.
+- Idle worst max outliers (149,694; 154,296; 218,306) appear in base and
+  item3 rounds alike, so they are not attributable to either change.
+- No underruns, dropped blocks or link errors in any run; `test-daisy` passed
+  1,299/1,299 with item3 applied.
+
+Not re-tried: each sub-change of item2 alone (inline `GetCycles` only), and
+`__restrict` without the block-peak local. Captures:
+`logs/stereo-0-ladder-20261205-{172639,173330,174018,174711,175405,180058}.{log,json}`,
+envelope output in `logs/ab/R{1..6}_env.out`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

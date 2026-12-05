@@ -511,7 +511,7 @@ change needs a before/after DWT measurement
 from an ELF about 5 h older than a507433a: re-check with `nm` before acting.
 Remove each entry as its fix lands.
 
-**Link — pacing (measured 2026-12-05: smaller than estimated)**
+**Link — pacing (measured 2026-12-05; tail fix deferred)**
 
 `LINKWAIT` and `scripts/bench_link_wait.py` measure it on the Daisy. With
 ESP32 UI traffic (mode changes, cutoff edits) at 6907826a + instrumentation:
@@ -530,13 +530,17 @@ peaking at 2.5 ms, 2.2 ms of it in `sd_refill`. So:
 - **More `LinkProcess` call points around the pumps would not shorten the
   tail**, because the wait happens inside one pump call. Not worth doing on
   its own.
-- **Cutting the tail needs link service during the SD read**: e.g. a
-  restricted hook in the SD DMA wait that parses frames and dispatches only
-  note on/off/CC into the engine's lock-free queues, deferring everything
-  else. Handlers must not re-enter FatFs or storage state, so this needs a
-  reentrancy audit of the note path. Expected gain: worst case ~2 ms to
-  ~0.2 ms for notes while streaming; average unchanged. Decide whether that
-  jitter matters musically before doing it.
+- **Deferred (decided 2026-12-05): note timing jitter during SD reads.**
+  While an SD audition streams, an ESP32 frame (a note from the UI or
+  forwarded MIDI) can wait up to ~2 ms on the Daisy, plus up to 1 ms to the
+  next audio block; idle the tail is ~0.2 ms. Re-measure with
+  `scripts/bench_link_wait.py` before reopening, and add a listening check
+  if it is suspected audibly. Cutting it needs link service during the SD
+  read: e.g. a restricted hook in the SD DMA wait that parses frames and
+  dispatches only note on/off/CC into the engine's lock-free queues,
+  deferring everything else. Handlers must not re-enter FatFs or storage
+  state, so this needs a reentrancy audit of the note path. Expected gain:
+  worst case ~2 ms to ~0.2 ms for notes while streaming; average unchanged.
 - **TX starts once per pass.** Same profile: average 41–51 µs, tail ~2.5 ms
   from the same SD read. Kicking `process_tx_queue()` from `UartLinkSend`
   when idle is cheap but only trims the average; bulk throughput (browse
@@ -606,8 +610,19 @@ peaking at 2.5 ms, 2.2 ms of it in `sd_refill`. So:
   `start_offset`. Do not fan templates out by mode: ITCM is nearly full
   (62,992 B of 64 KiB, profiling image). The 2026-09 fade local-copy trial was
   mixed (−1% with fades, +0.4% without), so A/B it.
+  **Tried 2026-12-05, regressed, reverted:** `__restrict` mix pointers, a
+  block-peak local and starting at `start_offset` together made
+  `voice_render` 7,560 cycles (6.8%) slower under the 8-voice modulation
+  bench, repeatably. Untested: `__restrict` alone without the block-peak
+  local (the suspected cost). Details in the
+  [performance log](callback-performance-log.md).
 - **QSPI code called every block** (ITCM→QSPI veneers in the ELF; tail
   latency from cache misses rather than mean cost):
+  - **Tried 2026-12-05, regressed, reverted:** the first three bullets below
+    together (inline `GetCycles`, `BeginBlock` in ITCM, non-`memset` silence
+    fill) removed the veneers but cost about 1,200 cycles of callback average
+    under load and ~800 at idle. Not isolated per change. Details in the
+    [performance log](callback-performance-log.md).
   - `Profiling::GetCycles` (`profiler.cpp`, a one-line `DWT->CYCCNT` read) is
     an out-of-line QSPI call, twice per callback even in normal builds. Make
     it an inline header function.
