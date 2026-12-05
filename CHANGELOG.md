@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Changed
 
+- The modulation matrix scales route depth and pitch with precomputed
+  reciprocals instead of dividing, removing its per-route `vdiv.f32`
+  (up to 8 routes × 8 voices per event slice). Full-scale depth still maps
+  exactly to ±1; other results can differ from the divide by 1 ulp. The
+  callback saving is estimated, not measured on hardware.
 - A Pattern change no longer cuts sequenced notes. A note with a gate keeps
   sounding across a Pattern launch or Song step and releases at its own end.
   A held (gate 0) note still ends at the boundary, and stop, seek, restart

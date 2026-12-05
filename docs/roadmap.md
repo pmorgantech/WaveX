@@ -586,11 +586,6 @@ Remove each entry as its fix lands.
   the burst blocks that set the peaks. Evaluating the matrix once per block
   and advancing only envelopes/LFOs per slice changes deliberate behaviour:
   decide before trialling.
-- **Divides in `EvaluateModMatrix`** (`mod_matrix.hpp`): `slot.depth /
-  32767.0f` per route and two `/ 12.0f` per call compile to 10 `vdiv.f32`
-  (~14 cycles each), up to 8 routes × 8 voices per slice. Multiply by
-  precomputed reciprocals instead (not bit-identical; host tests use
-  `EXPECT_FLOAT_EQ`).
 - **Block-invariant work in the per-sample loop** (`VoiceManager` render loop,
   `ReadLinearOrHeld`, `VoiceFilter::Process`, `SvfFilter::Process`). The
   disassembly reloads SVF coefficients and writes filter state back every

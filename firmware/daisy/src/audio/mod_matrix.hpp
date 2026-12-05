@@ -196,6 +196,13 @@ static constexpr float kModCutoffOctaves = 4.0f;
 static constexpr float kModPitchSemitones = 2.0f;
 static constexpr float kModMaxGainMul = 2.0f;
 
+// Reciprocals so the per-route and per-call scaling are multiplies: the
+// divides they replace were the matrix's only vdiv.f32 (~14 cycles each,
+// up to 8 routes x 8 voices per event slice). Full-scale depth (+-32767)
+// still maps exactly to +-1; other depths can differ from a divide by 1 ulp.
+static constexpr float kModDepthScale = 1.0f / 32767.0f;
+static constexpr float kModPitchOctavesPerUnit = kModPitchSemitones / 12.0f;
+
 /// Applies a slot's curve. Sign-preserving, so a bipolar source keeps its
 /// shape either side of zero rather than folding.
 inline float ApplyModCurve(float value, uint8_t curve) {
@@ -256,7 +263,7 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
             if (slot.flags & MOD_FLAG_UNIPOLAR_TO_BIPOLAR) {
                 value = value * 2.0f - 1.0f;
             }
-            const float depth = static_cast<float>(slot.depth) / 32767.0f;
+            const float depth = static_cast<float>(slot.depth) * kModDepthScale;
             const float amount = depth * ApplyModCurve(value, slot.curve);
 
             switch (slot.dest) {
@@ -304,10 +311,10 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
     out.gain_mul = out.gain_mul < 0.0f
                        ? 0.0f
                        : (out.gain_mul > kModMaxGainMul ? kModMaxGainMul : out.gain_mul);
-    out.pitch_mul = scale(1, (pitch * kModPitchSemitones) / 12.0f);
+    out.pitch_mul = scale(1, pitch * kModPitchOctavesPerUnit);
     // Reuse the common pitch range; inactive or cancelling routes retain
     // identity without evaluating another exponential.
-    out.oscillator_pitch_mul = scale(2, (oscillator_pitch * kModPitchSemitones) / 12.0f);
+    out.oscillator_pitch_mul = scale(2, oscillator_pitch * kModPitchOctavesPerUnit);
     out.pan_offset = pan < -1.0f ? -1.0f : (pan > 1.0f ? 1.0f : pan);
     // Full signed depth spans the normalized resonance range. Sum routes
     // before clamping; the voice adds this to its own (possibly locked) base.
