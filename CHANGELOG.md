@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Changed
 
+- The Daisy computes inter-MCU frame CRCs on the STM32H7 CRC peripheral
+  (`WAVEX_DAISY_UART_HW_CRC`, on by default). A boot self-test checks it
+  against the software CRC over several lengths and alignments, logs both
+  timings (`Link CRC: hardware; 2048 bytes hw 6285 cyc, sw 122902 cyc` on
+  the bench) and falls back to software on any mismatch. A call that nests
+  inside one already running also uses software. The ESP32 is unchanged.
 - The modulation matrix scales route depth and pitch with precomputed
   reciprocals instead of dividing, removing its per-route `vdiv.f32`
   (up to 8 routes × 8 voices per event slice). Full-scale depth still maps

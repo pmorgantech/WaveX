@@ -1,6 +1,14 @@
 #include "uart_protocol.h"
 
+#include "../config/hardware_config.h"
 #include "../config/uart_debug_config.h"
+
+#if defined(STM32H750xx) && WAVEX_DAISY_UART_HW_CRC
+#include "stm32h7xx.h"
+#define WAVEX_UART_HW_CRC_PATH 1
+#else
+#define WAVEX_UART_HW_CRC_PATH 0
+#endif
 
 #include <cstdio>
 #include <cstring>
@@ -17,11 +25,100 @@ constexpr size_t kBodyFixedSize = 1 /*flags*/ + 1 /*type*/ + 2 /*seq*/ + 2 /*crc
 
 }  // namespace
 
+#if WAVEX_UART_HW_CRC_PATH
+namespace {
+
+bool s_hw_crc_enabled = false;
+volatile bool s_hw_crc_busy = false;
+
+void ConfigureHwCrc() {
+    RCC->AHB4ENR |= RCC_AHB4ENR_CRCEN;
+    (void)RCC->AHB4ENR;  // let the clock enable land before the first access
+    CRC->POL = 0x1021u;
+    CRC->INIT = 0xFFFFu;
+    // 16-bit polynomial, no input/output reflection: CRC-16-CCITT (FALSE).
+    CRC->CR = CRC_CR_POLYSIZE_0;
+}
+
+// Words are fed MSB first by the peripheral, so byte-swap a little-endian
+// load to keep the byte order the software loop uses.
+uint16_t HwCrc(const uint8_t* data, size_t length) {
+    CRC->CR = CRC_CR_POLYSIZE_0 | CRC_CR_RESET;
+    size_t i = 0;
+    for (; i + 4 <= length; i += 4) {
+        uint32_t word;
+        std::memcpy(&word, data + i, sizeof(word));
+        CRC->DR = __REV(word);
+    }
+    for (; i < length; ++i) {
+        *reinterpret_cast<volatile uint8_t*>(&CRC->DR) = data[i];
+    }
+    return static_cast<uint16_t>(CRC->DR & 0xFFFFu);
+}
+
+}  // namespace
+#endif
+
 uint16_t CalculateUartCrc(const uint8_t* data, size_t length) {
     if (!data || length == 0) {
         return 0;
     }
+#if WAVEX_UART_HW_CRC_PATH
+    if (s_hw_crc_enabled && !s_hw_crc_busy) {
+        s_hw_crc_busy = true;
+        const uint16_t crc = HwCrc(data, length);
+        s_hw_crc_busy = false;
+        return crc;
+    }
+#endif
     return ProtocolHandler::CalculateWaveXCrc(data, length);
+}
+
+UartCrcSelfTest UartCrcHardwareSelfTest() {
+    UartCrcSelfTest result;
+#if WAVEX_UART_HW_CRC_PATH
+    s_hw_crc_enabled = false;
+    ConfigureHwCrc();
+
+    // Deterministic bytes covering every value. Init-only, so the buffer
+    // lives on the stack rather than costing permanent RAM. Lengths and
+    // offsets exercise every word tail and unaligned starts.
+    uint8_t buffer[UART_MAX_PAYLOAD + 8];
+    uint32_t x = 0x12345678u;
+    for (uint8_t& b: buffer) {
+        x = x * 1664525u + 1013904223u;
+        b = static_cast<uint8_t>(x >> 24);
+    }
+    static const uint8_t kCheck[] = "123456789";
+    bool match = HwCrc(kCheck, 9) == 0x29B1u;
+    static const size_t kLengths[] = {1, 2, 3, 4, 5, 7, 8, 9, 14, 63, 266, 1323};
+    for (size_t offset = 0; offset < 4 && match; ++offset) {
+        for (size_t len: kLengths) {
+            if (HwCrc(buffer + offset, len) !=
+                ProtocolHandler::CalculateWaveXCrc(buffer + offset, len)) {
+                match = false;
+                break;
+            }
+        }
+    }
+
+    // Time one maximum payload each way.
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    const size_t timed = UART_MAX_PAYLOAD;
+    uint32_t start = DWT->CYCCNT;
+    const uint16_t hw = HwCrc(buffer, timed);
+    result.hw_cycles = DWT->CYCCNT - start;
+    start = DWT->CYCCNT;
+    const uint16_t sw = ProtocolHandler::CalculateWaveXCrc(buffer, timed);
+    result.sw_cycles = DWT->CYCCNT - start;
+
+    result.available = true;
+    result.match = match && hw == sw;
+    result.bytes = static_cast<uint32_t>(timed);
+    s_hw_crc_enabled = result.match;
+#endif
+    return result;
 }
 
 size_t CreateUartPacket(uint8_t* buffer,

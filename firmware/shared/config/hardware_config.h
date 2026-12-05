@@ -33,6 +33,14 @@
 #error "WAVEX_MCU_UART_BAUD must select 2, 3, 4 or 5 Mbaud"
 #endif
 
+// Daisy computes inter-MCU UART CRCs (CRC-16-CCITT, init 0xFFFF) on the
+// STM32H7 CRC peripheral instead of the bitwise software loop. Trial,
+// 2026-12-05: boot self-test compares both and times them, and the link
+// falls back to software if they disagree. ESP32 and host builds ignore it.
+#ifndef WAVEX_DAISY_UART_HW_CRC
+#define WAVEX_DAISY_UART_HW_CRC 1
+#endif
+
 // Bench-only ESP timestamps for Voice control request/ack comparisons.
 // Uses the existing request IDs; no wire changes or audio-path instrumentation.
 #ifndef WAVEX_LINK_LATENCY_PROFILE_ENABLED

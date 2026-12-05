@@ -9,6 +9,7 @@
 #include "daisy_seed.h"
 #include "debug/console_command.h"
 #include "memory_sections.h"
+#include "uart_protocol/uart_protocol.h"
 #if WAVEX_SRAM_DEBUG
 extern "C" uint8_t __wavex_debug_runtime_start__;
 extern "C" uint8_t __wavex_debug_runtime_end__;
@@ -1161,6 +1162,19 @@ int main(void) {
 
     // Initialize communication with ESP32
     WAVEX_LOG_DAISY(INTER_MCU_LINK, "=== COMMUNICATION INIT START ===");
+
+    // Select the link CRC before any frame is built or checked.
+    {
+        const auto crc = WaveX::UartProtocol::UartCrcHardwareSelfTest();
+        if (crc.available) {
+            WAVEX_LOG_DAISY(INTER_MCU_LINK,
+                            "Link CRC: %s; %lu bytes hw %lu cyc, sw %lu cyc",
+                            crc.match ? "hardware" : "MISMATCH, software fallback",
+                            (unsigned long)crc.bytes,
+                            (unsigned long)crc.hw_cycles,
+                            (unsigned long)crc.sw_cycles);
+        }
+    }
 
 #if WAVEX_SPI_LINK_ENABLED
     WaveX::Comm::s_hw = &hw;

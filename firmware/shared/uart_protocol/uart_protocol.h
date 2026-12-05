@@ -45,8 +45,26 @@ bool ParseUartPacket(const uint8_t* buffer,
 // Frame validation (start/end markers, length, CRC)
 bool ValidateUartFrame(const uint8_t* buffer, size_t buffer_size);
 
-// CRC helper (reuses SPI protocol CRC implementation)
+// CRC helper (reuses SPI protocol CRC implementation). On the Daisy with
+// WAVEX_DAISY_UART_HW_CRC it uses the CRC peripheral once
+// UartCrcHardwareSelfTest() has passed. Main-loop callers only; a nested
+// call (e.g. from an ISR) falls back to software rather than corrupting it.
 uint16_t CalculateUartCrc(const uint8_t* data, size_t length);
+
+// Result of the Daisy hardware-CRC boot check. `available` is false when the
+// build has no peripheral path.
+struct UartCrcSelfTest {
+    bool available = false;
+    bool match = false;
+    uint32_t bytes = 0;
+    uint32_t hw_cycles = 0;
+    uint32_t sw_cycles = 0;
+};
+
+// Compares peripheral and software CRCs over several lengths and alignments,
+// times one large buffer each way with DWT, and enables the peripheral path
+// only if every comparison matched. Call once from the main loop at init.
+UartCrcSelfTest UartCrcHardwareSelfTest();
 
 // Blocking-transmit timeout for a frame of `frame_bytes` at `baud`: the
 // frame's own wire time (10 bits/byte with start/stop) plus a small
