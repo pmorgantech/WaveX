@@ -10594,6 +10594,108 @@ Not re-tried: each sub-change of item2 alone (inline `GetCycles` only), and
 `logs/stereo-0-ladder-20261205-{172639,173330,174018,174711,175405,180058}.{log,json}`,
 envelope output in `logs/ab/R{1..6}_env.out`.
 
+## Isolated variants, I-cache layout, DTCM tables and transport placement — 2026-12-05
+
+Follow-up to the previous entry. Profiling images (`-DWAVEX_PROFILING_ENABLED=ON
+-DWAVEX_BUILD_DEBUG=ON`) flashed by DFU. Each round ran
+`bench_stereo_channels.py --stereo 0 --topology ladder --extended-modulation
+--seconds 180` (eight Mono voices × eight routes, ladder, looped SD audition;
+means over 34–35 windows of 5,000 callbacks, first two skipped) and
+`bench_envelope_ab.py`; the transport A/B also ran
+`bench_transport_start.py`. `scripts/elf_layout_diff.py` gives the layout
+column.
+
+### Isolated variants (base 30943a68; stopped after five of eight runs)
+
+| Image | SHA-256 (bin) |
+|---|---|
+| base | `c34604810ee8da2bf3721c0245aec16d5e886906487ccb8fb4939e5e9434400e` |
+| A: inline `GetCycles` only | `34eac76257183c86d4830392d028244b003a7607249ee2a42ff86f2d47bd3475` |
+| B: `__restrict` mix pointers only | `429fb59a5662dbc51e0bc635e1d28149da7b9fd6c40d03df7f5b330615fd8032` |
+| C: B + local peak, still conditional | `0723f3c95fc2f38aa81a9a97b606e5b9952f1ed87d7007faa9619c60650efc3f` |
+
+| Run | Image | QSPI/D2 layout vs base | `voice_render` | `voice_events` | Callback avg |
+|---|---|---|---:|---:|---:|
+| 1 | base | — | 110,708 | 2,812 | 142,691 |
+| 2 | A | QSPI +24/+32 B | 110,711 | 3,623 | 142,843 |
+| 3 | B | identical | 109,941 | 2,819 | 141,949 |
+| 4 | C | QSPI −64 B | 110,961 | 3,156 | 143,774 |
+| 5 | base | — | 110,712 | 2,866 | 142,844 |
+
+- `__restrict` alone changes `RenderAdd` by two reordered load/store pairs:
+  the per-sample reloads come from the `*peak` store, not the output
+  buffers. B is the only image whose cached layout is identical to base, and
+  its `voice_render` is 770 cycles lower against a base spread of ±5. One
+  run; confirm before adopting.
+- The previous entry's item 3 cost is therefore not `__restrict`: C (local
+  peak, conditional update) adds only ~250 to `voice_render`, so the
+  unconditional per-sample max or the `start_offset` loop start carries it.
+
+### I-cache layout sensitivity
+
+ITCM and DTCM are uncached; QSPI and cacheable D2 code share the 16 KiB
+I-cache (32-byte lines) with the main loop's SD, FatFS and link code. The
+callback still reaches about 40 QSPI functions through veneers (profiler,
+`arm_sin_f32`, `exp2f`, `arm_linear_interp_q31`, `__aeabi_ul2d`, `llround`,
+`sqrtf`, `VoicePreview::BeginBlock`, `memcpy`/`memset` and others).
+`voice_events` (base 2,812–2,866) tracked QSPI layout, not code: identical
+layout (B) 2,819; +32 B (DTCM tables) 3,180–3,189; −64 B (C) 3,156;
++24/+32 B (A) 3,623. The ITCM hot code (`RenderAdd` at 0x3b60, the callback)
+kept its address in every image. Deltas below about 1,000 cycles between
+images whose cached layout moved are not attributable to the change under
+test. Even a cold edit moves hot code: the DTCM table copy grew `InitItcm`
+(QSPI startup code) by a few bytes and shifted the 885 QSPI functions after
+it by one cache line.
+
+### Lookup tables to DTCM (`a572d8c2…`, tables only)
+
+`sinTable_f32` and `__exp2f_data` (2,384 B) move from `.itcm_text` to a new
+`.wavex_dtcm_rodata` section (DTCM at 0x20000000, ahead of `.dtcmram_bss`),
+copied by `InitItcm`. Image SHA-256
+`a572d8c2a272b00701547bb2fb555ce101aa8552a2d8da3f287a4df9c05be34a`.
+
+| Run | Image | `voice_modulation` | `voice_events` | Callback avg | Callback worst max |
+|---|---|---:|---:|---:|---:|
+| 1 | base | 17,454 | 2,821 | 142,732 | 217,568 |
+| 2 | dtcm | 17,325 | 3,180 | 142,942 | 217,792 |
+| 3 | base | 17,455 | 2,821 | 142,729 | 217,616 |
+| 4 | dtcm | 17,360 | 3,189 | 142,975 | 217,607 |
+
+Modulation (the table reader) is ~110 cycles lower; the +360 in
+`voice_events` is the one-line QSPI shift above. Envelope-bench phases are
+within noise. Profiling ITCM 63,632 → 61,248 B.
+
+### Transport functions to D2 (`65171a5f…`, on top of the tables)
+
+`ApplyTransport` (1,156 B) and `Scheduler::Start` (388 B) move to cacheable
+D2 SRAM through `WAVEX_CALLBACK_SRAM_CODE_NAMED`, placed last in
+`.wavex_callback_text`. A first build placed them first and shifted all 36
+existing D2 functions by 1,552 B; placed last, the cached layout is
+identical to the dtcm image (only `SequencerVoiceMap::Select`, in ITCM,
+changes 8-byte fetch alignment). Image SHA-256
+`65171a5fadeee58c8a7a8e5ef126777b73b1f266be6d1843ec570247d43cd9ec`.
+
+| Run | Image | Callback avg | `voice_events` | Play/stop worst max | Idle worst max |
+|---|---|---:|---:|---:|---:|
+| 1 | dtcm | 143,017 | 3,187 | 221,164 | 22,289 |
+| 2 | transport | 142,703 | 3,217 | 222,388 | 23,896 |
+| 3 | dtcm | 143,010 | 3,187 | 221,532 | 23,332 |
+| 4 | transport | 142,697 | 3,209 | 223,784 | 22,944 |
+
+`bench_transport_start.py`: 193 play/stop cycles in 40 s, eight Tracks
+triggering on step 0; the play/stop worst block includes those note-ons.
+The move costs about 1,700 cycles on the worst transport block (0.35% of
+budget) and the steady-state callback average is ~310 lower. Run 4's stereo
+worst max (229,980) is a single window; its median max is 216,136. Profiling
+ITCM 61,248 → 59,704 B; normal image 63,144 → 59,296 B. `test-daisy` passed
+1,299/1,299. Two DFU erase failures (`ERASE_PAGE get_status`) voided an
+earlier attempt at this A/B; the runner now retries the flash and skips
+rounds that do not boot.
+
+Captures: `logs/stereo-0-ladder-20261205-{200637,201323,202006,202651,203335,
+204448,205133,205826,210514,212730,213538,214344,215149}.{log,json}`; the
+envelope and transport outputs are in `logs/ab2/`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

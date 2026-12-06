@@ -9,8 +9,9 @@
 // control tick (one audio block) from the Daisy audio callback, at the same
 // site as the paraphonic envelope / CV staging. The callback-owned transport
 // supplies the required pending/active Pattern hand-off between steps.
-// Named ITCM sections keep start/step preparation beside the audio callback;
-// host builds erase the placement annotations. See callback-performance-log.md.
+// Named ITCM sections keep step preparation beside the audio callback; Start
+// (once per play) lives in cacheable D2 SRAM. Host builds erase the placement
+// annotations. See callback-performance-log.md.
 //
 // Timing model / anti-drift design (sequencer.md §2 wants "fixed point...
 // to avoid drift" - the design below achieves that goal, but not via a
@@ -165,7 +166,8 @@ class SequencerScheduler {
     // very first step of every track fires immediately (tick 0), matching
     // standard sequencer/drum-machine behavior: the downbeat sounds the
     // instant playback starts, it does not wait one full step interval.
-    WAVEX_ITCM_CODE_NAMED("scheduler.Start")
+    // Once per play (or via Seek): D2 rather than ITCM.
+    WAVEX_CALLBACK_SRAM_CODE_NAMED("scheduler.Start")
     void Start() {
         ++run_epoch_;
         frame_counter_ = frame_anchor_ = 0;

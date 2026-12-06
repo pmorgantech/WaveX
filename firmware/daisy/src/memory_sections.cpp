@@ -10,6 +10,9 @@ extern "C" {
 extern uint8_t __itcm_text_start__;
 extern uint8_t __itcm_text_end__;
 extern uint8_t __itcm_text_load__;
+extern uint8_t __wavex_dtcm_rodata_start__;
+extern uint8_t __wavex_dtcm_rodata_end__;
+extern uint8_t __wavex_dtcm_rodata_load__;
 extern uint8_t __wavex_callback_start__;
 extern uint8_t __wavex_callback_end__;
 extern uint8_t __wavex_callback_load__;
@@ -85,6 +88,14 @@ void InitItcm() {
         std::memcpy(&__itcm_text_start__, &__itcm_text_load__, size);
         __DSB();
         __ISB();
+    }
+    // Read-only tables linked into DTCM (wavex_itcm_sections.ld). The SRAM
+    // debug image leaves them in .rodata and makes this range empty.
+    const size_t tables =
+        static_cast<size_t>(&__wavex_dtcm_rodata_end__ - &__wavex_dtcm_rodata_start__);
+    if (tables > 0) {
+        std::memcpy(&__wavex_dtcm_rodata_start__, &__wavex_dtcm_rodata_load__, tables);
+        __DSB();
     }
 }
 

@@ -18,8 +18,25 @@ versioning and release process.
   frame waits for its DMA start, as count, mean and max in microseconds.
   `scripts/bench_link_wait.py` reports it for idle, SD-streaming and loaded
   phases under ESP32 UI traffic.
+- `scripts/elf_layout_diff.py` compares two Daisy ELFs: per-section size
+  change and symbol shifts, whether code behind the I-cache (QSPI, D2)
+  moved, whether ITCM 8-byte fetch alignment changed, and (`--callees`)
+  which cross-region callees moved. Run it with every callback A/B.
+- `scripts/bench_transport_start.py` toggles sequencer transport play/stop
+  against an idle phase and reports `callback_budget` windows for each.
 
 ### Changed
+
+- The Daisy's sine and `exp2f` lookup tables (`sinTable_f32`,
+  `__exp2f_data`, 2,384 bytes) are copied into DTCM instead of ITCM;
+  `arm_sin_f32` and `exp2f` stay in QSPI. ITCM use drops by 2,384 bytes
+  with no measured callback change.
+- `SequencerTransport::ApplyTransport` and `SequencerScheduler::Start`
+  (1,544 bytes, run only on transport commands) move from ITCM to
+  cacheable D2 SRAM via the new `WAVEX_CALLBACK_SRAM_CODE_NAMED`, placed
+  after the existing D2 callback code so that code keeps its addresses.
+  The worst transport play/stop block costs about 1,700 cycles more.
+  Normal-image ITCM is 59,296 of 65,536 bytes after both moves (was 63,144).
 
 - Both MCUs check each received inter-MCU frame's CRC once instead of
   twice: the frame scanner (UART) or `InspectFrame` (SPI) validates it, and

@@ -251,7 +251,8 @@ class SequencerTransport {
     }
 
     // ---- Transport + mode (MSG_SEQ_TRANSPORT) ----
-    WAVEX_ITCM_CODE_NAMED("transport.ApplyTransport")
+    // Transport commands only: rare, so D2 rather than ITCM.
+    WAVEX_CALLBACK_SRAM_CODE_NAMED("transport.ApplyTransport")
     void ApplyTransport(const Protocol::SeqTransportMessage& request) {
         // Stop must remain safe when the frontend has no current settings.
         const auto m =

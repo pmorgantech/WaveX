@@ -23,6 +23,14 @@
 #endif
 #define WAVEX_DTCM_DATA __attribute__((section(".dtcmram_bss")))
 #ifdef UNIT_TEST
+#define WAVEX_CALLBACK_SRAM_CODE_NAMED(name)
+#else
+// Rare callback-time code (transport commands): cacheable CPU D2 SRAM, so a
+// first call misses to SRAM rather than QSPI without spending ITCM. Copied by
+// InitCallbackSram; first use must follow it.
+#define WAVEX_CALLBACK_SRAM_CODE_NAMED(name) __attribute__((section(".wavex_d2_text." name)))
+#endif
+#ifdef UNIT_TEST
 #define WAVEX_BACKGROUND_DATA
 #else
 // Raw foreground storage; explicitly constructed after System/SDRAM init.
@@ -45,7 +53,8 @@ StackStats StackWatermark();
 
 // Zero callback-owned DTCM storage before its explicit initialization.
 void InitDtcmBss();
-// Copy linked hot code and read-only tables from their QSPI load image.
+// Copy linked hot code (ITCM) and read-only lookup tables (DTCM) from their
+// QSPI load image.
 // Call after System::Init, before starting interrupt sources that use them.
 void InitItcm();
 // Copy measured callback code into cacheable CPU D2 and synchronize caches.

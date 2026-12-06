@@ -16,13 +16,6 @@
         *(.text.HAL_SAI_RxCpltCallback)
         *(.text.HAL_SAI_RxHalfCpltCallback)
 
-        /* Global/voice LFO first use follows InitItcm. Keep the kernel in
-           QSPI to measure this read-only lookup table independently. */
-        *(.rodata.sinTable_f32)
-
-        /* Shared by exp2f/expf/powf, none called before InitItcm. Keep their
-           code in QSPI; only this table showed a useful measured mean gain. */
-        *libm.a:libm_a-sf_exp2_data.o(.rodata)
         /* Filter initialization and tanf first use follow InitItcm.
            Wrapper/kernel placement is measured; range reduction stays QSPI. */
         *libm.a:libm_a-sf_tan.o(.text)
@@ -31,6 +24,26 @@
         __itcm_text_end__ = .;
     } > ITCMRAM AT > QSPIFLASH
     __itcm_text_load__ = LOADADDR(.itcm_text);
+
+    /* Read-only lookup tables the callback reads every block. DTCM is as fast
+       as ITCM for data loads and has room; ITCM does not. Linked ahead of
+       .dtcmram_bss and copied by InitItcm, so first use must follow it.
+       - sinTable_f32: global/voice LFOs (arm_sin_f32 stays in QSPI).
+       - __exp2f_data: shared by exp2f/expf/powf, none called before InitItcm;
+         their code stays in QSPI, only the table showed a measured gain. */
+    .wavex_dtcm_rodata : ALIGN(4)
+    {
+        __wavex_dtcm_rodata_start__ = .;
+        *(.rodata.sinTable_f32)
+        *libm.a:libm_a-sf_exp2_data.o(.rodata)
+        . = ALIGN(4);
+        __wavex_dtcm_rodata_end__ = .;
+    } > DTCMRAM AT > QSPIFLASH
+    __wavex_dtcm_rodata_load__ = LOADADDR(.wavex_dtcm_rodata);
+    /* The tables sit below .dtcmram_bss; both must stay under the stack floor
+       (wavex_memory_sections.ld budgets .dtcmram_bss's size alone). */
+    ASSERT(ADDR(.dtcmram_bss) + SIZEOF(.dtcmram_bss) <= ORIGIN(DTCMRAM) + 64K,
+           "WaveX DTCM tables + .dtcmram_bss reach the 64 KiB stack reserve")
 
     /* Measured burst admission, event sorting and voice setup. Templates and
        header COMDAT bodies may ignore section attributes: select their emitted
@@ -67,6 +80,9 @@
         *libgcc.a:_aeabi_uldivmod.o(.text)
         *libgcc.a:_fixunsdfdi.o(.text)
         *libgcc.a:_udivmoddi4.o(.text)
+        /* Rare callback code (WAVEX_CALLBACK_SRAM_CODE_NAMED). Last, so
+           adding to it leaves the measured code above at its address. */
+        *(.wavex_d2_text*)
         . = ALIGN(32);
         __wavex_callback_end__ = .;
     } > RAM_D2 AT > QSPIFLASH

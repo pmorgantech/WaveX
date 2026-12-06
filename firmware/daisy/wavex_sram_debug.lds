@@ -43,6 +43,7 @@ SECTIONS
         _stext = .;
         *(.text)
         *(.text*)
+        *(.wavex_d2_text*)
         *(.rodata)
         *(.rodata*)
         *(.qspiflash_text)
@@ -256,6 +257,10 @@ SECTIONS
      */
     __itcm_text_load__ = __itcm_text_start__;  /* not LOADADDR: that is the pad */
     /* Ordinary .text is already in SRAM for direct SWD loading. */
+    /* The DTCM lookup tables stay in ordinary .rodata here: nothing to copy. */
+    __wavex_dtcm_rodata_start__ = ORIGIN(DTCMRAM);
+    __wavex_dtcm_rodata_end__ = __wavex_dtcm_rodata_start__;
+    __wavex_dtcm_rodata_load__ = __wavex_dtcm_rodata_start__;
     __wavex_callback_start__ = ORIGIN(RAM_D2);
     __wavex_callback_end__ = __wavex_callback_start__;
     __wavex_callback_load__ = __wavex_callback_start__;

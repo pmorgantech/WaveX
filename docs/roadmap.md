@@ -623,6 +623,20 @@ peaking at 2.5 ms, 2.2 ms of it in `sd_refill`. So:
     fill) removed the veneers but cost about 1,200 cycles of callback average
     under load and ~800 at idle. Not isolated per change. Details in the
     [performance log](callback-performance-log.md).
+  - **Layout sensitivity (measured 2026-12-05):** these QSPI callees share the
+    I-cache with the main loop's code, so any QSPI shift moves stages by a
+    few hundred cycles (`voice_events` +360 for a one-line shift, +800 for
+    +24/+32 B) with no code change. That item's "BeginBlock in ITCM" actually
+    went to D2 and shifted all D2 code by 776 B. Check every A/B with
+    `scripts/elf_layout_diff.py`. ITCM is for heavy hot-path code only: of
+    the ~40 QSPI callees, only `exp2f`/`arm_linear_interp_q31` (per route per
+    voice per slice, 284 B) and `arm_sin_f32` (per LFO per slice, 136 B)
+    qualify, and an earlier trial found their code placement gained nothing
+    beyond the tables. The rest are light: `BeginBlock` mostly returns early
+    (inline that test instead), profiler calls exist only in profiling
+    images, `__aeabi_ul2d`/`llround` run a few times per block while
+    playing, `lround` only when recording, and `sqrtf` is an out-of-line
+    call (errno handling) that a compiler flag could make an instruction.
   - `Profiling::GetCycles` (`profiler.cpp`, a one-line `DWT->CYCCNT` read) is
     an out-of-line QSPI call, twice per callback even in normal builds. Make
     it an inline header function.
