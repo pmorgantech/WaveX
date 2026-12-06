@@ -287,8 +287,13 @@ else()
     if(NOT WAVEX_QSPI_LDS MATCHES "\\.text[ \t]*:")
         message(FATAL_ERROR "Missing .text insertion point in vendor QSPI script")
     endif()
+    # Start .text on an I-cache way boundary (16 KiB, 2-way: 8 KiB per way).
+    # The ITCM and D2 load images precede it in QSPI, so without this any
+    # size change there shifts every QSPI function's cache set and moves
+    # callback timings by hundreds of cycles with no code change
+    # (callback-performance-log.md, 2026-12-05). Costs < 8 KiB of QSPI.
     string(REGEX REPLACE "([ \t]*)\\.text[ \t]*:"
-        "\\1INCLUDE \"${WAVEX_ITCM_LDS}\"\n\n\\1.text :"
+        "\\1INCLUDE \"${WAVEX_ITCM_LDS}\"\n\n\\1.text : ALIGN(8192)"
         WAVEX_QSPI_LDS "${WAVEX_QSPI_LDS}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WAVEX_ITCM_LDS}")
     file(WRITE "${CMAKE_BINARY_DIR}/wavex_qspi.lds" "${WAVEX_QSPI_LDS}")

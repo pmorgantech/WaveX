@@ -37,6 +37,15 @@ versioning and release process.
   after the existing D2 callback code so that code keeps its addresses.
   The worst transport play/stop block costs about 1,700 cycles more.
   Normal-image ITCM is 59,296 of 65,536 bytes after both moves (was 63,144).
+- The audio callback tests the idle preview case (nothing published or
+  active) inline instead of calling `VoicePreview::BeginBlock` in QSPI
+  every block; the rest moves out of line as `BeginBlockSlow`. About 550
+  cycles less per callback under the modulation bench.
+- The Daisy QSPI `.text` starts on an 8 KiB boundary (one I-cache way), so
+  size changes in the ITCM and D2 load images ahead of it no longer shift
+  every QSPI function's cache set. Costs under 8 KiB of QSPI and measured
+  about +680 cycles on its own (a different, fixed cache mapping); it makes
+  callback A/Bs measure code rather than layout.
 
 - Both MCUs check each received inter-MCU frame's CRC once instead of
   twice: the frame scanner (UART) or `InspectFrame` (SPI) validates it, and

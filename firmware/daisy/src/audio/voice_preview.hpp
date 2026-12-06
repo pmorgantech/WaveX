@@ -47,7 +47,16 @@ class VoicePreview {
     void Renew() { lease_.fetch_add(1, std::memory_order_release); }
     void Audition() { audition_.fetch_add(1, std::memory_order_release); }
     // Callback only. The lease also expires if the foreground is stalled.
-    void BeginBlock(VoiceManager& voices, uint32_t frames) {
+    // Nothing published and nothing active is the usual case: test it inline
+    // so the callback does not call into the QSPI-resident body every block.
+    [[gnu::always_inline]] void BeginBlock(VoiceManager& voices, uint32_t frames) {
+        if (published_.load(std::memory_order_acquire) == observed_ && !active_)
+            return;
+        BeginBlockSlow(voices, frames);
+    }
+
+   private:
+    [[gnu::noinline]] void BeginBlockSlow(VoiceManager& voices, uint32_t frames) {
         const auto token = published_.load(std::memory_order_acquire);
         if (token != observed_) {
             voices.StopTrack(kOwner);
@@ -91,6 +100,8 @@ class VoicePreview {
             gate_ = group_ ? 14400 : 0;  // bounded 300 ms gate, independent of physical presses
         }
     }
+
+   public:
     bool Note(const LiveNoteEvent& event, VoiceManager& voices) {
         if (!active_)
             return false;
