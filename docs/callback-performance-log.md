@@ -10696,6 +10696,61 @@ Captures: `logs/stereo-0-ladder-20261205-{200637,201323,202006,202651,203335,
 204448,205133,205826,210514,212730,213538,214344,215149}.{log,json}`; the
 envelope and transport outputs are in `logs/ab2/`.
 
+## BeginBlock idle test, QSPI alignment and modulation math in ITCM — 2026-12-06
+
+Same benches and image settings as the previous entry. Base is 778f41d6
+(`head`). `elf_layout_diff.py` checked every pair.
+
+| Image | SHA-256 (bin) | ITCM (profiling) |
+|---|---|---:|
+| head | `65171a5fadeee58c8a7a8e5ef126777b73b1f266be6d1843ec570247d43cd9ec` | 59,704 |
+| + `.text` ALIGN(8192) | `a5fc7921ca1387faa58e44a9601f97dd70530b0d5c0756bf23a56cfec31fdcde` | 59,704 |
+| + BeginBlock idle test (c76bed41) | `474030695e55aeb0b2aaf2d8f5be2c9c4a296ae91976072e9a27bff3f4af91ca` | 59,752 |
+| + math in ITCM | `28dab297cbae71c866c738e0c2809d1b45a1184b9a9443aba65c0eb769513888` | 60,168 |
+
+### BeginBlock and alignment (run order head, aligned, bb, head, aligned, bb)
+
+| Image | Callback avg | `voice_modulation` | `voice_events` | Callback worst max |
+|---|---:|---:|---:|---:|
+| head | 142,668 / 142,672 | 17,187 / 17,191 | 3,204 / 3,207 | 219,128 / 218,704 |
+| aligned | 143,362 / 143,344 | 17,460 / 17,447 | 3,072 / 3,044 | 219,500 / 222,606 |
+| aligned + bb | 142,787 / 142,820 | 17,429 / 17,449 | 2,560 / 2,539 | 219,496 / 219,349 |
+
+- The BeginBlock image adds 48 B of ITCM. Unaligned, that shifted all
+  2,014 QSPI functions by 64 B; aligned, its cached layout is identical to
+  the aligned image, so its −550 callback average and −510 `voice_events`
+  are the code change. Pairs agree within 35 cycles.
+- Alignment moves `.text` from 0x900550c0 to 0x90056000 (+3,904 B), a
+  different fixed cache mapping that costs about +680 on its own.
+- `sqrtf` was not touched: the callback already uses `vsqrt.f32` inline
+  and calls the library only for negative input (errno).
+
+### Math to ITCM (run order bb, math, bb, math)
+
+`exp2f` (libm `sf_exp2.o`), `arm_linear_interp_q31` and `arm_sin_f32`
+(+416 B). Their callers (EvaluateModMatrix, ApplyParamLocks,
+PublishLayerLive, the LFOs, `AudioEngine::Init`) all run after
+`InitItcm`. QSPI functions after them shift by −192 to −400 B; unavoidable
+when code leaves QSPI.
+
+| Run | Image | `voice_modulation` | `voice_events` | Callback avg | Worst max | Max median |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | bb | 17,440 | 2,529 | 142,787 | 219,468 | 215,080 |
+| 2 | math | 16,938 | 2,388 | 141,789 | 214,228 | 211,752 |
+| 3 | bb | 17,443 | 2,571 | 142,838 | 217,860 | 214,660 |
+| 4 | math | 16,844 | 2,456 | 141,742 | 213,464 | 211,252 |
+
+Modulation −550 (−3.2%), callback average −1,050, worst max about −4,800,
+max median −3,400. Envelope bench worst blocks: held notes 106,460 /
+108,464 → 103,032 / 103,892; rebind 107,564 / 108,016 → 104,740 / 104,776.
+The 2026-09 placement trial that kept this code in QSPI predates eight
+routes per voice. Four DFU attempts failed and were retried; every round
+booted.
+
+Captures: `logs/stereo-0-ladder-20261205-{230011,230708,231358,232105,
+232808,233509,234254,234958,235756}` and `-20261206-000510`; envelope
+output in `logs/ab2/{bb,math}-R*_env.out`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

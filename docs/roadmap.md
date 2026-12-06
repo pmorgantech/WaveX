@@ -631,12 +631,13 @@ peaking at 2.5 ms, 2.2 ms of it in `sd_refill`. So:
     `scripts/elf_layout_diff.py`. ITCM is for heavy hot-path code only: of
     the ~40 QSPI callees, only `exp2f`/`arm_linear_interp_q31` (per route per
     voice per slice, 284 B) and `arm_sin_f32` (per LFO per slice, 136 B)
-    qualify, and an earlier trial found their code placement gained nothing
-    beyond the tables. The rest are light: `BeginBlock` mostly returns early
-    (inline that test instead), profiler calls exist only in profiling
-    images, `__aeabi_ul2d`/`llround` run a few times per block while
-    playing, `lround` only when recording, and `sqrtf` is an out-of-line
-    call (errno handling) that a compiler flag could make an instruction.
+    qualify. **Done 2026-12-06:** those three moved to ITCM (modulation
+    −550, callback −1,050, worst block −4,800); `BeginBlock`'s idle case is
+    tested inline (−550); `.text` is aligned to 8 KiB so ITCM/D2 size
+    changes no longer shift QSPI cache sets. The rest stay in QSPI: profiler
+    calls exist only in profiling images, `__aeabi_ul2d`/`llround` run a few
+    times per block while playing, `lround` only when recording, and
+    `sqrtf` is already `vsqrt.f32` inline (the call is the errno path).
   - `Profiling::GetCycles` (`profiler.cpp`, a one-line `DWT->CYCCNT` read) is
     an out-of-line QSPI call, twice per callback even in normal builds. Make
     it an inline header function.

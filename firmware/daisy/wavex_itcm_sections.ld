@@ -20,6 +20,14 @@
            Wrapper/kernel placement is measured; range reduction stays QSPI. */
         *libm.a:libm_a-sf_tan.o(.text)
         *libm.a:libm_a-kf_tan.o(.text)
+        /* Heavy per-slice math: exp2f and arm_linear_interp_q31 run per
+           route per voice in EvaluateModMatrix, arm_sin_f32 per LFO. First
+           callers (EvaluateModMatrix, ApplyParamLocks, PublishLayerLive, the
+           LFOs, AudioEngine::Init) all follow InitItcm. exp2f's rare
+           overflow/underflow helpers stay in QSPI. */
+        *(.text.arm_sin_f32)
+        *(.text.arm_linear_interp_q31)
+        *libm.a:libm_a-sf_exp2.o(.text)
         . = ALIGN(4);
         __itcm_text_end__ = .;
     } > ITCMRAM AT > QSPIFLASH
@@ -28,9 +36,9 @@
     /* Read-only lookup tables the callback reads every block. DTCM is as fast
        as ITCM for data loads and has room; ITCM does not. Linked ahead of
        .dtcmram_bss and copied by InitItcm, so first use must follow it.
-       - sinTable_f32: global/voice LFOs (arm_sin_f32 stays in QSPI).
-       - __exp2f_data: shared by exp2f/expf/powf, none called before InitItcm;
-         their code stays in QSPI, only the table showed a measured gain. */
+       - sinTable_f32: global/voice LFOs (arm_sin_f32 is in ITCM).
+       - __exp2f_data: shared by exp2f/expf/powf, none called before InitItcm
+         (exp2f is in ITCM; expf/powf stay in QSPI). */
     .wavex_dtcm_rodata : ALIGN(4)
     {
         __wavex_dtcm_rodata_start__ = .;

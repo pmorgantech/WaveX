@@ -46,6 +46,11 @@ versioning and release process.
   every QSPI function's cache set. Costs under 8 KiB of QSPI and measured
   about +680 cycles on its own (a different, fixed cache mapping); it makes
   callback A/Bs measure code rather than layout.
+- `exp2f`, `arm_linear_interp_q31` (both per modulation route per voice
+  per slice) and `arm_sin_f32` (per LFO) run from ITCM instead of QSPI
+  (+416 bytes, ITCM 60,168 in the profiling image). Under eight routes per
+  voice the modulation stage drops about 550 cycles, the callback average
+  about 1,050 and its worst block about 4,800.
 
 - Both MCUs check each received inter-MCU frame's CRC once instead of
   twice: the frame scanner (UART) or `InspectFrame` (SPI) validates it, and
