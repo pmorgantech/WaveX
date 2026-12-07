@@ -24,6 +24,10 @@ versioning and release process.
   which cross-region callees moved. Run it with every callback A/B.
 - `scripts/bench_transport_start.py` toggles sequencer transport play/stop
   against an idle phase and reports `callback_budget` windows for each.
+- `scripts/bench_ab_rounds.sh` runs callback A/B rounds: flashes each
+  profiling image by DFU, then the stereo-channel, envelope and (with
+  `TRANSPORT=1`) transport benches. It stops after a second DFU failure,
+  since only a power cycle clears a stuck QSPI erase.
 
 ### Changed
 
