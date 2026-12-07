@@ -10751,6 +10751,23 @@ Captures: `logs/stereo-0-ladder-20261205-{230011,230708,231358,232105,
 232808,233509,234254,234958,235756}` and `-20261206-000510`; envelope
 output in `logs/ab2/{bb,math}-R*_env.out`.
 
+## Render-loop `__restrict` confirmed — 2026-12-06
+
+Variant B of the 2026-12-05 entry (mix pointers `__restrict` only; no
+peak or loop-start change) on 1f4faa84. `elf_layout_diff.py`: cached code
+layout identical, ITCM fetch alignment kept. Run order head, restrict,
+head (round 4 lost to a DFU erase failure):
+
+| Run | Image | `voice_render` | `voice_modulation` | Callback avg | Worst max |
+|---|---|---:|---:|---:|---:|
+| 1 | head | 110,704 | 16,848 | 141,795 | 215,424 |
+| 2 | restrict | 109,936 | 16,836 | 140,939 | 213,092 |
+| 3 | head | 110,713 | 16,946 | 141,833 | 215,707 |
+
+−770 in `voice_render`, matching the 2026-12-05 single run (−771), and
+about −875 on the callback. Captures:
+`logs/stereo-0-ladder-20261206-{221534,222233,222930}`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

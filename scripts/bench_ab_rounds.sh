@@ -9,7 +9,9 @@
 #
 # DFU: one retry only. Repeated DFU erase errors leave the QSPI chip stuck
 # until the Daisy is power cycled, and more attempts do not help
-# (2026-12-06), so a second failure stops the run.
+# (2026-12-06), so a second failure stops the run. Each bench has a timeout:
+# a target that stops answering (an ESP32 reboot the logger missed) otherwise
+# hangs the run indefinitely.
 set -u
 cd "$(dirname "$0")/.."
 TAG=${TAG:-ab}
@@ -43,15 +45,15 @@ for img in "$@"; do
     booted=$(($(boots) - before))
     echo "R$n $img booted=$booted"
     [ "$booted" -gt 0 ] || { echo "R$n skipped: no boot banner"; continue; }
-    /usr/bin/python3 scripts/bench_stereo_channels.py --stereo 0 \
+    timeout 900 /usr/bin/python3 scripts/bench_stereo_channels.py --stereo 0 \
         --topology ladder --extended-modulation --seconds 180 \
         --image "$bin" --commit "$TAG-$img" > "$OUT/$TAG-R${n}_stereo.out" 2>&1
     echo "R$n stereo: $(tail -1 "$OUT/$TAG-R${n}_stereo.out")"
-    /usr/bin/python3 scripts/bench_envelope_ab.py --label "$TAG-R$n-$img" \
+    timeout 600 /usr/bin/python3 scripts/bench_envelope_ab.py --label "$TAG-R$n-$img" \
         > "$OUT/$TAG-R${n}_env.out" 2>&1
     echo "R$n env exit=$?"
     if [ -n "${TRANSPORT:-}" ]; then
-        /usr/bin/python3 scripts/bench_transport_start.py \
+        timeout 300 /usr/bin/python3 scripts/bench_transport_start.py \
             --label "$TAG-R$n-$img" > "$OUT/$TAG-R${n}_transport.out" 2>&1
         echo "R$n transport exit=$?"
     fi

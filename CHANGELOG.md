@@ -55,6 +55,9 @@ versioning and release process.
   (+416 bytes, ITCM 60,168 in the profiling image). Under eight routes per
   voice the modulation stage drops about 550 cycles, the callback average
   about 1,050 and its worst block about 4,800.
+- The voice render loop's mix-buffer pointers are `__restrict`, letting
+  GCC reorder two loads ahead of the buffer stores: `voice_render` about
+  770 cycles lower (two matched runs with identical cached code layout).
 
 - Both MCUs check each received inter-MCU frame's CRC once instead of
   twice: the frame scanner (UART) or `InspectFrame` (SPI) validates it, and

@@ -1174,7 +1174,10 @@ class VoiceManager {
 
             float* peak =
                 track_peaks && v.track < WaveX::Mix::kNumTracks ? &track_peaks[v.track] : nullptr;
-            const auto render_samples = [&](auto stereo_mode) __attribute__((always_inline)) {
+            // The output buffers never alias voice state.
+            const auto render_samples = [&](
+                auto stereo_mode, float* __restrict mix_l, float* __restrict mix_r)
+                __attribute__((always_inline)) {
                 const bool stereo = stereo_mode;
                 CALLBACK_DETAIL_SCOPE(RenderSamples);
                 for (size_t i = 0; i < block_size; ++i) {
@@ -1234,8 +1237,8 @@ class VoiceManager {
                     RAW_DSP_BEGIN(mix_cycles);
                     const float contribution_l = left * env * left_gain;
                     const float contribution_r = right * env * right_gain;
-                    out_l[i] += contribution_l;
-                    out_r[i] += contribution_r;
+                    mix_l[i] += contribution_l;
+                    mix_r[i] += contribution_r;
                     if (peak) {
                         *peak = std::max(
                             *peak, std::max(std::fabs(contribution_l), std::fabs(contribution_r)));
@@ -1254,9 +1257,9 @@ class VoiceManager {
                 }
             };
             if (stereo)
-                render_samples(std::true_type{});
+                render_samples(std::true_type{}, out_l, out_r);
             else
-                render_samples(std::false_type{});
+                render_samples(std::false_type{}, out_l, out_r);
             // A scheduled hold/transport release may be beyond this segment.
             if (v.sequence_release_offset != UINT16_MAX)
                 v.sequence_release_offset = static_cast<uint16_t>(
