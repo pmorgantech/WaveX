@@ -164,6 +164,12 @@ versioning and release process.
 
 ### Fixed
 
+- Browsing into a large folder while a sample auditions no longer drops
+  out. The Daisy read the whole directory in one main-loop pass; a folder of
+  1,289 non-matching files took 86 ms and underran the audition stream on
+  every listing. The listing is now read 32 entries per pass, and the page
+  reply follows when it finishes.
+
 - Round-robin zones keep their turn when a Track's voice map is republished
   without a change to its key layout. A filter or envelope CC sweep
   republishes the Track every main-loop pass, and each republish restarted

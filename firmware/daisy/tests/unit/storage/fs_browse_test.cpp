@@ -493,3 +493,77 @@ TEST_F(FsBrowseTest, FiltersBeforePaginationAndKeepsDirectories) {
     EXPECT_STREQ(entries[0].name, "Folder");
     EXPECT_STREQ(entries[1].name, "a.wav");
 }
+
+// A scan stepped a few entries at a time ends with the same window and count
+// as one ListDir call, keeps the directory open only while it runs, and
+// spends at most the given number of reads per step.
+TEST_F(FsBrowseTest, SteppedScanMatchesListDir) {
+    std::vector<MockFileEntry> files;
+    for (int i = 0; i < 40; i++) {
+        char name[32];
+        snprintf(name, sizeof(name), i % 3 ? "n%02d.txt" : "w%02d.wav", i);
+        files.push_back(MockFileEntry(name, false, 100 + i));
+    }
+    files.push_back(MockFileEntry("Folder", true));
+    CreateTestDirectory("/", files);
+
+    FileEntry expected[5]{};
+    size_t total = 0, written = 0;
+    ASSERT_TRUE(
+        ListDir("/", expected, 5, total, 3, written, WaveX::Protocol::BrowseFilter::Samples));
+
+    FileEntry entries[5]{};
+    DirScan scan;
+    ASSERT_TRUE(scan.Begin("/", entries, 5, 3, WaveX::Protocol::BrowseFilter::Samples));
+    EXPECT_TRUE(scan.Active());
+    EXPECT_EQ(1u, MockFatFS::Instance().OpenDirectories());
+    int steps = 0;
+    while (!scan.Step(4))
+        ++steps;
+    EXPECT_GE(steps, 41 / 4 - 1) << "each step reads at most its budget";
+    EXPECT_FALSE(scan.Active());
+    EXPECT_EQ(0u, MockFatFS::Instance().OpenDirectories());
+    EXPECT_TRUE(scan.Ok());
+    EXPECT_EQ(total, scan.Total());
+    ASSERT_EQ(written, scan.Written());
+    for (size_t i = 0; i < written; ++i)
+        EXPECT_STREQ(expected[i].name, entries[i].name);
+    EXPECT_TRUE(scan.Step(4)) << "a finished scan stays finished";
+}
+
+TEST_F(FsBrowseTest, SteppedScanFailsOnAMidDirectoryError) {
+    CreateTestDirectory("/",
+                        {MockFileEntry("a.wav", false, 1),
+                         MockFileEntry("b.wav", false, 2),
+                         MockFileEntry("c.wav", false, 3),
+                         MockFileEntry("d.wav", false, 4)});
+    MockFatFS::Instance().FailReaddirAfter(3, FR_DISK_ERR);
+    FileEntry entries[10]{};
+    DirScan scan;
+    ASSERT_TRUE(scan.Begin("/", entries, 10, 0, WaveX::Protocol::BrowseFilter::All));
+    EXPECT_FALSE(scan.Step(2));
+    EXPECT_TRUE(scan.Step(2));
+    EXPECT_FALSE(scan.Ok());
+    EXPECT_EQ(0u, scan.Total());
+    EXPECT_EQ(0u, scan.Written());
+    EXPECT_EQ(0u, MockFatFS::Instance().OpenDirectories());
+}
+
+TEST_F(FsBrowseTest, RestartingOrCancellingAScanClosesItsDirectory) {
+    CreateTestDirectory("/", {MockFileEntry("a.wav", false, 1), MockFileEntry("b.wav", false, 2)});
+    CreateTestDirectory("/Sub", {MockFileEntry("c.wav", false, 3)});
+    FileEntry entries[10]{};
+    DirScan scan;
+    ASSERT_TRUE(scan.Begin("/", entries, 10, 0, WaveX::Protocol::BrowseFilter::All));
+    EXPECT_FALSE(scan.Step(1));
+    ASSERT_TRUE(scan.Begin("/Sub", entries, 10, 0, WaveX::Protocol::BrowseFilter::All));
+    EXPECT_EQ(1u, MockFatFS::Instance().OpenDirectories());
+    scan.Cancel();
+    EXPECT_FALSE(scan.Active());
+    EXPECT_EQ(0u, MockFatFS::Instance().OpenDirectories());
+    EXPECT_TRUE(scan.Step(1)) << "a cancelled scan reads nothing more";
+
+    MockFatFS::Instance().SetOpendirResult(FR_NOT_READY);
+    EXPECT_FALSE(scan.Begin("/", entries, 10, 0, WaveX::Protocol::BrowseFilter::All));
+    EXPECT_FALSE(scan.Active());
+}

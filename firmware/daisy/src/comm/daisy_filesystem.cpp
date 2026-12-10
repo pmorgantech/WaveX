@@ -57,6 +57,16 @@ static struct {
     uint8_t max_entries = 20, mask = 0;
     WaveX::Wxv::TagScan scan;
 } s_tag_filter;
+// The listing scan runs in bounded steps from PumpBrowseResponse; its page
+// reply goes out when it finishes.
+static WaveX::Storage::DirScan s_dir_scan;
+static struct {
+    size_t start = 0;
+    uint8_t max_entries = 20, mask = 0;
+} s_dir_scan_reply;
+// About 2 ms of SD reads per main-loop pass (~65 us per entry on the bench
+// card): a streaming refill is never held off for a whole large directory.
+static constexpr size_t kDirEntriesPerPass = 32;
 static WaveX::Comm::BrowseResponseOutbox s_browse_response;
 static uint32_t s_browse_request_id = 0;
 static uint8_t s_browse_response_type = WaveX::Protocol::MSG_BROWSE_RESP;
@@ -268,6 +278,27 @@ namespace WaveX {
 namespace Comm {
 void ReplyBrowsePage(size_t start_index, uint8_t max_entries);
 
+static void FinishDirScan() {
+    const auto& reply = s_dir_scan_reply;
+    if (!s_dir_scan.Ok()) {
+        // A read error mid-directory, or the volume was remounted between
+        // steps: an empty page, as for a failed open.
+        s_current_file_count = 0;
+        ReplyBrowsePage(reply.start, reply.max_entries);
+        return;
+    }
+    s_current_file_count = s_dir_scan.Written();
+    if (reply.mask) {
+        s_tag_filter.active = true;
+        s_tag_filter.mask = reply.mask;
+        s_tag_filter.start = reply.start;
+        s_tag_filter.max_entries = reply.max_entries;
+        return;
+    }
+    s_directory_state_valid = true;
+    ReplyBrowsePage(reply.start, reply.max_entries);
+}
+
 void ProcessBrowseRequest(const char* path,
                           size_t start_index,
                           uint8_t max_entries,
@@ -298,29 +329,24 @@ void ProcessBrowseRequest(const char* path,
     s_current_file_count = 0;
     s_directory_filter = filter;
     s_browse_response.Begin();
-    size_t total = 0;
-    if (!ListDir(path,
-                 s_current_file_entries,
-                 BROWSE_DIRECTORY_ENTRY_LIMIT,
-                 total,
-                 0,
-                 s_current_file_count,
-                 BrowseTagMask(filter) ? BrowseFilter::Voices : filter)) {
+    const uint8_t mask = BrowseTagMask(filter);
+    if (!s_dir_scan.Begin(path,
+                          s_current_file_entries,
+                          BROWSE_DIRECTORY_ENTRY_LIMIT,
+                          0,
+                          mask ? BrowseFilter::Voices : filter)) {
         // No card or a FatFs error: answer with an empty page so the
         // requester settles now instead of waiting out its timeout.
         s_current_file_count = 0;
         ReplyBrowsePage(start_index, max_entries);
         return;
     }
-    if (BrowseTagMask(filter)) {
-        s_tag_filter.active = true;
-        s_tag_filter.mask = BrowseTagMask(filter);
-        s_tag_filter.start = start_index;
-        s_tag_filter.max_entries = max_entries;
-        return;
-    }
-    s_directory_state_valid = true;
-    ReplyBrowsePage(start_index, max_entries);
+    s_dir_scan_reply.start = start_index;
+    s_dir_scan_reply.max_entries = max_entries;
+    s_dir_scan_reply.mask = mask;
+    // A small directory still answers in this pass.
+    if (s_dir_scan.Step(kDirEntriesPerPass))
+        FinishDirScan();
 }
 
 void ReplyBrowsePage(size_t start_index, uint8_t max_entries) {
@@ -399,6 +425,8 @@ void ReplyBrowsePage(size_t start_index, uint8_t max_entries) {
 }
 
 void PumpBrowseResponse() {
+    if (s_dir_scan.Active() && s_dir_scan.Step(kDirEntriesPerPass))
+        FinishDirScan();
     if (s_tag_filter.active && !WaveX::AudioEngine::IsWavPlaying() &&
         !WaveX::AudioEngine::StorageJobBusy()) {
         auto& job = s_tag_filter;
@@ -472,6 +500,7 @@ void PumpBrowseResponse() {
 // it can no longer open.
 void NotifyStorageLost() {
     s_tag_filter = {};
+    s_dir_scan.Cancel();
 
     using namespace WaveX::Protocol;
     s_directory_state_valid = false;

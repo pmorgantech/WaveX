@@ -1128,6 +1128,11 @@ and filter, followed by the existing listing header and entries. One page is
 outstanding; every navigation/page request gets a fresh UI-session ID. The UI
 rejects mismatched/duplicate replies before parsing names against its path.
 The Daisy retains the complete correlated response through TX backpressure.
+A new listing is read a bounded number of directory entries per Daisy
+main-loop pass (`kDirEntriesPerPass` in `daisy_filesystem.cpp`), and the page
+reply goes out when the scan reaches the end of the folder or the listing bound.
+Streaming refills keep running while a large folder is scanned. A newer request
+or storage loss abandons a running scan.
 Legacy browse messages remain available for bench clients; they cannot complete
 an active correlated UI read. Storage-loss notifications invalidate the UI read.
 Malformed replies are ignored. A manual refresh issues a new read; automatic

@@ -244,6 +244,7 @@ class MockFatFS {
     }
 
     // Remove handle
+    size_t OpenDirectories() const { return current_dir_handles_.size(); }
     void RemoveHandle(void* handle) {
         current_dir_handles_.erase(handle);
         dir_positions_.erase(handle);
