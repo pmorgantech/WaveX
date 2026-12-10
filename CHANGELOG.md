@@ -151,6 +151,13 @@ versioning and release process.
 
 ### Fixed
 
+- Round-robin zones keep their turn when a Track's voice map is republished
+  without a change to its key layout. A filter or envelope CC sweep
+  republishes the Track every main-loop pass, and each republish restarted
+  every turn, so a round-robin set played turn 1 for as long as the knob
+  moved. Turns now restart only when a key's note or velocity window,
+  sequence length or position, random window or the key order changes.
+
 - SD transfers from buffers that are not word aligned no longer land 1–3
   bytes off. SDMMC1's IDMA ignores address bits [1:0], and FatFs hands its
   direct multi-sector path the caller's buffer plus the partial-sector head,

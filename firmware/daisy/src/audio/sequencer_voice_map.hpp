@@ -64,6 +64,10 @@ struct SequencerVoiceMap {
     // The base holds the Track's flattened prepared keys.
     struct PreparedTrack : PreparedOscillator {
         uint64_t revision = 0;  // foreground cache identity, not callback state
+        // Bumped only when what round-robin turns depend on changes (TurnLayout):
+        // a filter or envelope edit republishes the keys but keeps the turns.
+        uint64_t layout_revision = 0;
+        uint64_t layout = 0;  // TurnLayout() of the keys as last prepared
         // The Track override when one is set, else the first key's Voice policy
         // (a summary for the Mono mask; Describe picks the matching key's).
         Allocation::Policy policy;
@@ -105,6 +109,7 @@ struct SequencerVoiceMap {
         dest.override_policy = !allocation.inherit;
         dest.policy = allocation.inherit ? Allocation::Policy{} : allocation.policy;
         const bool complete = PrepareKeys(dest, preset, voices, resolver, track);
+        NoteLayout(dest);
         if (!dest.override_policy && preset) {
             // The summary is the first ref's Voice policy even when none of its
             // zones resolve, so the Track's sound policy reads back.
@@ -241,7 +246,7 @@ struct SequencerVoiceMap {
 
     // Callback-owned round-robin state, shared by sequencer and live notes so a
     // Track's turns advance whichever plays it. Not part of the immutable map:
-    // a Track's turns restart when its prepared keys change revision.
+    // a Track's turns restart when its key layout changes (layout_revision).
     struct RoundRobin {
         uint64_t revision[kNumTracks]{};
         uint8_t turns[kNumTracks][kMaxPresetKeys]{};
@@ -268,10 +273,10 @@ struct SequencerVoiceMap {
         if (!source.round_robin || !round_robin)
             return SelectFrom(source, track, note, velocity, max);
         auto& state = *round_robin;
-        if (state.revision[track] != source.revision) {
+        if (state.revision[track] != source.layout_revision) {
             for (auto& turn: state.turns[track])
                 turn = 0;
-            state.revision[track] = source.revision;
+            state.revision[track] = source.layout_revision;
         }
         return SelectFrom(source, track, note, velocity, max, state.turns[track], state.Draw());
     }
@@ -412,6 +417,8 @@ struct SequencerVoiceMap {
             if (src.revision != 0 && dest.revision == src.revision)
                 continue;
             dest.revision = src.revision;
+            dest.layout_revision = src.layout_revision;
+            dest.layout = src.layout;
             dest.policy = src.policy;
             dest.override_policy = src.override_policy;
             dest.arp = src.arp;
@@ -439,7 +446,42 @@ struct SequencerVoiceMap {
             if ((mask & (1u << track)) && tracks[track].count != 0) {
                 ++tracks[track].revision;
                 tracks[track].count = 0;
+                NoteLayout(tracks[track]);
             }
+    }
+
+    // FNV-1a over everything Select's turn state depends on: key order, note
+    // and velocity windows, sequence length/position and random window.
+    // Sound parameters (filter, envelope, gain, tuning) are left out.
+    static uint64_t TurnLayout(const PreparedOscillator& prepared) {
+        uint64_t hash = 0xcbf29ce484222325ull;
+        const auto mix = [&hash](uint8_t byte) {
+            hash ^= byte;
+            hash *= 0x100000001b3ull;
+        };
+        mix(prepared.count);
+        mix(prepared.direct_drum);
+        mix(prepared.drum_base);
+        for (uint8_t i = 0; i < prepared.count && i < kMaxPresetKeys; ++i) {
+            const auto& key = prepared.keys[i];
+            for (uint8_t byte: {key.key_lo,
+                                key.key_hi,
+                                key.vel_lo,
+                                key.vel_hi,
+                                key.seq_length,
+                                key.seq_position,
+                                key.rand_lo,
+                                key.rand_hi})
+                mix(byte);
+        }
+        return hash;
+    }
+    static void NoteLayout(PreparedTrack& track) {
+        const uint64_t layout = TurnLayout(track);
+        if (layout != track.layout) {
+            track.layout = layout;
+            ++track.layout_revision;
+        }
     }
 };
 

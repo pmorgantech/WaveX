@@ -474,6 +474,17 @@ TEST_F(SequencerVoiceMapTest, RoundRobinZonesTakeTurnsPerRegion) {
     EXPECT_EQ(map.Select(4, 60, 100).zones[0], 0);
     EXPECT_EQ(map.Select(4, 60, 100).zones[0], 0);
 
+    // Republishing the same keys, or a sound edit such as a filter sweep,
+    // keeps the turn: the last turned call above played zone 1.
+    TestSupport::PrepareOneRef(map, 4, voice, resolver);
+    EXPECT_EQ(map.Select(4, 60, 100, kMaxLayerTriggers, &rr).zones[0], 2);
+    voice.filter.cutoff_hz = 1200.0f;
+    TestSupport::PrepareOneRef(map, 4, voice, resolver);
+    EXPECT_EQ(map.Select(4, 60, 100, kMaxLayerTriggers, &rr).zones[0], 0);
+    EXPECT_EQ(map.Select(4, 60, 100, kMaxLayerTriggers, &rr).zones[0], 1);
+
+    // A changed key window restarts the turns.
+    voice.osc.zones[2].key_hi = 63;
     TestSupport::PrepareOneRef(map, 4, voice, resolver);
     EXPECT_EQ(map.Select(4, 60, 100, kMaxLayerTriggers, &rr).zones[0], 0);
 
