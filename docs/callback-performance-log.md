@@ -1436,6 +1436,8 @@ locally as `logs/perf-itcm-workload.py` under its baseline SHA256 above.
 | 2026-09-20 | dbd1ebf+ | 16 Tracks x 4 Mono layers, same-frame batch, dual osc, ladder, modulation, locks, stream and Pattern files | 8 | 48000/48 | 480 MHz | qspi `-O2` | 605.9s (121 windows) | 480000 | 169698 (35.4%) | 316812 (66.0025%) | 33.9975% | 0 | yes | STAY | ac4f254f candidate; 10 Pattern cycles, zero stream underruns; mixed-channel final-image soak pending |
 | 2026-09-20 | dbd1ebf+ | Rapid full-channel stereo/Mono rotation every ten seconds, two oscillators, ladder, modulation, locks, streaming, live edits and ten Pattern cycles | 8 | 48000/48 | 480 MHz | qspi `-O2` | 605.2s (121 windows) | 480000 | 145494 (30.3%) | 287832 (59.9650%) | 40.0350% | 0 | yes | COMFORTABLE | Batched admission candidate ac4f254f, ESP32 82fbc618; rapid transitions only, final-image one-hour soak remains open |
 | 2026-09-21 | 7fbee5ed+ | Sample edit baseline: 4 stereo, 2 oscillators, ladder/modulation/locks, 16-Track bursts, SD audition and Pattern I/O; 1s loop, crossfade absent | 4 | 48000/48 | 480 MHz | qspi `-O2` | 606.2s (121 windows) | 480000 | 138670 (28.9%) | 320513 (66.7735%) | 33.2265% | 0 | yes | STAY | Pre-crossfade baseline only. SHA256 4adb9f177a1048ccbc66ac9d0c3f22ca995ffe2ba05b0f84b2724f2f820d1ab4; HV-026 candidate comparison remains open. |
+| 2026-12-10 | 611efd74 | 8 Mono voices, one oscillator (current architecture); full-drive 24 dB ladder; 8 routes incl. extended destinations; four locks per step; live lock recording; MIDI expression and Mono held-key bursts; arp; 20 s internal recording; 512-frame loop, 20 ms crossfade; SD audition; Pattern save/load | 8 | 48000/48 | 480 MHz | qspi `-O2` | 610.2s (122 windows) | 480000 | 194579 (40.5%) | 297270 (61.9312%) | 38.0688% | 0 | yes | STAY | Combined 2.C workload on the current one-oscillator architecture; see "Combined 2.C capacity gate — 2026-12-10" |
+| 2026-12-10 | 611efd74 | 8 Mono voices, one oscillator (current architecture); full-drive 24 dB SVF; 8 routes incl. extended destinations; four locks per step; live lock recording; MIDI expression and Mono held-key bursts; arp; 20 s internal recording; 512-frame loop, 20 ms crossfade; SD audition; Pattern save/load | 8 | 48000/48 | 480 MHz | qspi `-O2` | 610.2s (122 windows) | 480000 | 180189 (37.5%) | 280552 (58.4483%) | 41.5517% | 0 | yes | COMFORTABLE | Combined 2.C workload on the current one-oscillator architecture; see "Combined 2.C capacity gate — 2026-12-10" |
 
 ## Sample channel selection — diagnostic screen, 2026-09-21
 
@@ -10767,6 +10769,115 @@ head (round 4 lost to a DFU erase failure):
 −770 in `voice_render`, matching the 2026-12-05 single run (−771), and
 about −875 on the callback. Captures:
 `logs/stereo-0-ladder-20261206-{221534,222233,222930}`.
+
+## SD, voice-map and deadline commits A/B — 2026-12-10
+
+Matched profiling images (`-DWAVEX_PROFILING_ENABLED=ON
+-DWAVEX_BUILD_DEBUG=ON`) flashed by DFU:
+- **base**: c8735e63, `build-profile-restrict`, SHA-256
+  `50490d6af3b6b568701ffec7081203418da62bdcd002f81afc567d3f2cdb0439`. It was
+  built from the uncommitted variant that became c8735e63; the commit's
+  firmware diff is that variant alone.
+- **HEAD**: 611efd74, SHA-256
+  `8150725ac52006d9152f7cf6d6244bd21c281be78c4e4641151ee0045083a803`. It
+  adds 1599480b (SD alignment bounce), 0c7b176b (stream phase placement),
+  520e224a (round-robin layout revision), 3c469a70 (VMAPCOST) and 611efd74
+  (DEADLINE wrapper).
+
+Each round ran `scripts/bench_ab_rounds.sh` (8 Mono × 8 routes, ladder,
+looped SD audition, 180 s, then the envelope bench), in the order base,
+HEAD, base, HEAD. Bench values are means over 34 windows, skipping the
+first two.
+
+| Run | Image | `voice_render` | `voice_modulation` | `voice_events` | Callback avg | Worst max | Envelope idle mean |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | base | 109,931 | 16,837 | 2,394 | 141,462 | 213,957 | 7,985 |
+| 2 | HEAD | 109,934 | 16,609 | 3,671 | 141,638 | 215,106 | 9,091 |
+| 3 | base | 109,935 | 16,836 | 2,394 | 141,461 | 214,782 | 7,969 |
+| 4 | HEAD | 109,932 | 16,606 | 3,670 | 141,609 | 214,838 | 9,122 |
+
+Envelope 24-held-note mean (window 50): base 78,868 / 78,875, HEAD
+79,574 / 79,536.
+
+- **`voice_events` +1,277 cycles and idle +1,130 on HEAD, repeatably.**
+  `voice_events` covers only the note-queue drain and the control
+  publishes, and none of these commits changes that code, so this is a
+  layout effect.
+  - Data: the stream slots and prebuffer grew by a line each, moving every
+    later AXI `.bss` object 160–192 B (for example
+    `s_track_live_updates` 0x240644c8 → 0x24064568), which changes D-cache
+    sets.
+  - Code: `elf_layout_diff.py` reports D2 callback code +64 B with 34
+    functions moved, and ITCM fetch alignment changed for 11 functions:
+    `Callback` −20 B, `drain_sequencer` −16 B, `Select` −6 B.
+  - Neither cause was isolated.
+- `voice_modulation` −230 and `voice_render` unchanged. Net callback avg
+  +160 (+0.03% of budget), worst max about +600.
+- HEAD's `DEADLINE` after each full round: whole-interrupt max 235,449 /
+  232,115 cycles, slack_min 23 / 24 frames; late_max, missed, tx_inside
+  and SAI error counts all 0.
+- No underruns or drops in any round.
+
+Captures: `logs/stereo-0-ladder-20261209-{235242,235943}` and
+`logs/stereo-0-ladder-20261210-{000648,001351}`; envelope output in
+`logs/ab/dl{1..4}-R1_env.out`.
+
+## Combined 2.C capacity gate — 2026-12-10
+
+The first full-length run of the 2.C combined workload since the second
+oscillator was removed (4a6ce8ac, 2026-10-09). It uses the 2026-09-27
+arguments: 8 Mono voices, 8 routes with extended destinations, sequencer
+locks, live lock recording, MIDI expression and Mono held-key bursts,
+arpeggiator, 20 s internal recording, a 512-frame loop with a 20 ms
+crossfade, streamed audition and a Pattern save/load cycle.
+`bench_stereo_channels.py` now builds one oscillator per voice; the
+2026-10-01 screens (75.75% / 77.31%) rendered two per voice, so they are
+not a like-for-like baseline. USB import was inactive.
+
+The image is HEAD 611efd74 as a profiling build (SHA-256 `8150725a…`,
+above). Firmware and bench scripts were clean; the tree's only uncommitted
+changes were docs, an unused bench script and settings, so the rows carry
+the commit without `+`.
+
+| Run | Duration | Windows / calls | Mean | Peak | Decision |
+|---|---:|---:|---:|---:|---|
+| Ladder, 90 s screen | 90.7 s | 18 / 90,029 | 196,149 | 254,720 (53.07%) | screen only |
+| Ladder, gate | 610.2 s | 122 / 610,000 | 194,579 | 297,270 (61.93%) | STAY |
+| SVF, gate | 610.2 s | 122 / 610,000 | 180,189 | 280,552 (58.45%) | COMFORTABLE |
+
+- Checkpoint decision: **STAY**, the worse of the two rows. Inner budget
+  windows: no blocks at or above 70%, no missing windows. Zero sampled
+  stream underruns and console drops.
+- The 90 s screen missed the rarer peaks: 53% against 62% over ten minutes.
+  Short screens understate this workload's peak.
+- `DEADLINE` (whole DMA interrupt, including dispatch and conversion) over
+  each gate run:
+
+  | Run | `svc_max` | `slack_min` | missed / tx_inside / SAI errors |
+  |---|---|---|---|
+  | Ladder | 303,989 (63.3%) | 17 frames | all 0 |
+  | SVF | 287,285 (59.9%) | 18 frames | all 0 |
+
+  The interrupt adds about 6–7k cycles over the callback's own peak.
+- Gate means:
+
+  | Stage | Ladder | SVF |
+  |---|---:|---:|
+  | voice_render | 157,293 | 143,003 |
+  | voice_modulation | 16,986 | 16,968 |
+  | voice_events | 5,412 | 5,426 |
+
+  765 / 763 MIDI bursts. Render accounts for nearly all of the gap to the
+  simpler A/B bench (render 110k).
+
+The roadmap's 2.C figures (85–122%, 2026-09) predate both the 2026-09-28/29
+remediation and the oscillator removal; this run supersedes them for the
+current architecture. Still open: the one-hour soak, physical listening,
+and active USB import (HV-042) concurrent with this load.
+
+Captures: `logs/stereo-0-ladder-20261210-{002117,002404}` and
+`logs/stereo-0-svf-20261210-003453` (`.log`/`.json`); `DEADLINE` readings
+in `logs/deadline/{combined-90,gate}.summary`.
 
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
