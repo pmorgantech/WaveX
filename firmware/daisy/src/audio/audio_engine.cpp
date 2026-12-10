@@ -4859,6 +4859,22 @@ void CheckAndLogUnderruns() {
 uint32_t DebugUnderruns() {
     return s_diag_underruns;
 }
+
+VoiceMapCost DebugRepublishCost(uint16_t tracks) {
+    VoiceMapCost cost;
+    if (!s_seq_voices || !tracks || s_usb_storage_lease || SfzLoader::Busy())
+        return cost;
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    const uint32_t start = DWT->CYCCNT;
+    PublishSequencerVoiceMap(tracks);
+    cost.cycles = DWT->CYCCNT - start;
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (tracks & (1u << t))
+            cost.keys += s_seq_voices->pending.tracks[t].count;
+    cost.ok = true;
+    return cost;
+}
 #endif
 
 // Main-loop only: performs the blocking CV DAC transaction (~225 us

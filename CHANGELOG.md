@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- `VMAPCOST <track mask>` Daisy console verb: main-loop cycles of one
+  voice-map republish of those Tracks, the work a filter or envelope CC
+  costs per pass. An 11-key Track measured 110k cycles (229 µs), an empty
+  Track 21k.
+
 - Daisy `STREAM` console verb reports `reads`, `read_avg_us` and
   `read_max_us`: the streaming refill reads of the current or last stream.
 

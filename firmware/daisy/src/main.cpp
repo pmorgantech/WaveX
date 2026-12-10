@@ -781,6 +781,23 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             len = AppendKvInt(reply, sizeof(reply), len, "avg", static_cast<long>(total / count));
             AppendKvInt(reply, sizeof(reply), len, "max", static_cast<long>(peak));
         }
+    } else if (std::strcmp(c.verb, "VMAPCOST") == 0) {
+        // VMAPCOST <track mask>: main-loop cycles of one voice-map republish
+        // of those Tracks, the work a filter/envelope CC costs per pass.
+        char word[8];
+        long mask = -1;
+        if (NextWord(&p, word, sizeof(word)))
+            mask = std::strtol(word, nullptr, 0);
+        const auto cost = mask > 0 && mask <= 0xFFFF
+                              ? WaveX::AudioEngine::DebugRepublishCost(static_cast<uint16_t>(mask))
+                              : WaveX::AudioEngine::VoiceMapCost{};
+        if (!cost.ok) {
+            FormatErr(seq, "busy_or_badarg", reply, sizeof(reply));
+        } else {
+            size_t len = FormatOk(seq, reply, sizeof(reply));
+            len = AppendKvInt(reply, sizeof(reply), len, "cycles", static_cast<long>(cost.cycles));
+            AppendKvInt(reply, sizeof(reply), len, "keys", static_cast<long>(cost.keys));
+        }
     } else if (std::strcmp(c.verb, "NOTE") == 0) {
         // NOTE <index> <note> <vel> [ON|OFF] [TRACK|MIDI]: the wire's own
         // NoteMessage. TRACK (the default, and what every existing caller

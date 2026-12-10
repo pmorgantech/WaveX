@@ -348,6 +348,14 @@ SampleAllocationStats DebugSampleAllocationStats();
 /// save rather than writing an unloadable zone.
 bool SamplePathForId(uint16_t sample_id, char* out, size_t out_len);
 uint32_t DebugUnderruns();
+// Republishes the voice map of `tracks` (bit per Track) as a filter or
+// envelope CC does, and times it. Refused (ok false) under the same
+// conditions PumpControlEdits waits out. Main loop only.
+struct VoiceMapCost {
+    bool ok = false;
+    uint32_t cycles = 0, keys = 0;
+};
+VoiceMapCost DebugRepublishCost(uint16_t tracks);
 #endif
 
 }  // namespace AudioEngine

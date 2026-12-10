@@ -470,6 +470,7 @@ scrolling an unknown card by pot detent.
 | `MSG <type_hex> <payload_hex>` | straight into `ProcessInterMcuMessage` |
 | `NOTE <track> <note> <vel> [ON\|OFF]` | the wire's own `NoteMessage` |
 | `SEQBURST <op> <arg>` | Bench only: queues one `SeqPatternOpMessage` with that op and `arg_u8` for every Track (step 0), back to back, so one callback drains them all; replies `ops=16`. `scripts/bench_row_sync.py` sends `SEQBURST 4 1` (Track mute op, enable). |
+| `VMAPCOST <track mask>` | Bench only: republishes the sequencer voice map of the masked Tracks (hex or decimal, bit 0 = Track 1) exactly as a filter or envelope CC does once per main-loop pass, and replies `cycles` (480 MHz DWT) and `keys` (prepared keys in those Tracks). Refused with `busy_or_badarg` during a Voice load or a USB storage lease. Measured 2026-12-09: an empty Track 21k cycles, an 11-key Track 110k, all 16 Tracks 148k. |
 
 ### The suite
 
