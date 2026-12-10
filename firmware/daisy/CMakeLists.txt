@@ -157,6 +157,7 @@ set(FIRMWARE_SOURCES
     src/profiling/callback_irqs.cpp
     ../shared/spi_protocol/protocol.cpp
     ../shared/uart_protocol/uart_protocol.cpp
+    src/audio/audio_deadline.cpp
 )
 
 # QSPI remains the persistent/default image. The fast SWD iteration target
@@ -622,7 +623,7 @@ if(WAVEX_RAW_DSP_BENCH)
     target_link_options(${FIRMWARE_NAME} PRIVATE "-Wl,--wrap=HAL_DMA_IRQHandler")
 else()
     target_link_options(${FIRMWARE_NAME} PRIVATE
-        "-Wl,--wrap=disk_read,--wrap=disk_write,--wrap=HAL_SD_IRQHandler,--wrap=SDMMC_CmdWriteSingleBlock,--wrap=SDMMC_CmdSendStatus")
+        "-Wl,--wrap=disk_read,--wrap=disk_write,--wrap=HAL_SD_IRQHandler,--wrap=SDMMC_CmdWriteSingleBlock,--wrap=SDMMC_CmdSendStatus,--wrap=HAL_DMA_IRQHandler")
 endif()
 
 # Set linker specs to use nano library with nosys stubs

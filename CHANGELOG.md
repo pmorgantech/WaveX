@@ -13,6 +13,14 @@ versioning and release process.
 
 ### Added
 
+- `DEADLINE [RESET]` Daisy console verb, all builds: a link-time wrap of
+  the audio DMA interrupt reports whole-interrupt cycles (`svc`,
+  `svc_max`, events at 90% of the block budget), how late the interrupt
+  started and how much headroom the transmit DMA had left, both in DMA
+  frames, blocks missed, and SAI underrun, overrun and frame-sync errors.
+  An underrun at the codec was invisible before. Idle 15k cycles, 45 of
+  48 frames of slack.
+
 - `VMAPCOST <track mask>` Daisy console verb: main-loop cycles of one
   voice-map republish of those Tracks, the work a filter or envelope CC
   costs per pass. An 11-key Track measured 110k cycles (229 µs), an empty

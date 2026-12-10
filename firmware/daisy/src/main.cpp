@@ -35,6 +35,7 @@ extern "C" uint8_t __wavex_debug_runtime_end__;
 #include "comm/daisy_inter_mcu_message_handlers.h"
 #include "profiling/profiler.h"
 
+#include "audio/audio_deadline.hpp"
 #include "audio/sfz_loader.hpp"
 #include "profiling/callback_budget_detail.hpp"
 #include "profiling/callback_detail.hpp"
@@ -346,6 +347,30 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         if (c.args && std::strncmp(c.args, "RESET", 5) == 0)
             WaveX::Comm::UartLinkResetWaitStats();
 #endif
+    } else if (std::strcmp(c.verb, "DEADLINE") == 0) {
+        // Audio DMA deadline: whole-interrupt cycles, entry latency and exit
+        // slack in DMA frames, missed blocks, SAI flags. "DEADLINE RESET"
+        // reports, then clears them.
+        const auto d = WaveX::AudioDeadline::Snapshot();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "n", d.events);
+        len = AppendKvInt(reply, sizeof(reply), len, "svc", d.service_last);
+        len = AppendKvInt(reply, sizeof(reply), len, "svc_max", d.service_max);
+        len = AppendKvInt(reply, sizeof(reply), len, "ge90", d.service_ge90);
+        len = AppendKvInt(reply, sizeof(reply), len, "budget", d.budget);
+        len = AppendKvInt(reply, sizeof(reply), len, "late_max", d.late_max);
+        len = AppendKvInt(reply,
+                          sizeof(reply),
+                          len,
+                          "slack_min",
+                          d.slack_min == UINT32_MAX ? -1L : static_cast<long>(d.slack_min));
+        len = AppendKvInt(reply, sizeof(reply), len, "tx_inside", d.tx_inside);
+        len = AppendKvInt(reply, sizeof(reply), len, "missed", d.missed);
+        len = AppendKvInt(reply, sizeof(reply), len, "udr", d.sai_underrun);
+        len = AppendKvInt(reply, sizeof(reply), len, "ovr", d.sai_overrun);
+        AppendKvInt(reply, sizeof(reply), len, "fs", d.sai_sync);
+        if (c.args && std::strncmp(c.args, "RESET", 5) == 0)
+            WaveX::AudioDeadline::Reset();
     } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
         // Bench-only, foreground: exercise newlib's failure propagation, then
         // prove a small allocation still works. No live allocations are freed.

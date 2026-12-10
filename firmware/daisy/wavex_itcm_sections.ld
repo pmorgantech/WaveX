@@ -28,6 +28,9 @@
         *(.text.arm_sin_f32)
         *(.text.arm_linear_interp_q31)
         *libm.a:libm_a-sf_exp2.o(.text)
+        /* Additions go last so everything above keeps its address and fetch
+           alignment: the audio DMA deadline wrapper (audio_deadline.cpp). */
+        *(.wavex_itcm_tail*)
         . = ALIGN(4);
         __itcm_text_end__ = .;
     } > ITCMRAM AT > QSPIFLASH

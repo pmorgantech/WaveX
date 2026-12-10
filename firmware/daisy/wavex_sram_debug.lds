@@ -243,6 +243,7 @@ SECTIONS
         __itcm_text_start__ = .;
         *(.itcm_text)
         *(.itcm_text*)
+        *(.wavex_itcm_tail*)
         . = ALIGN(4);
         __itcm_text_end__ = .;
     } > ITCMRAM

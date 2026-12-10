@@ -43,6 +43,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "../storage/fatfs_wav_reader.hpp"
 #include "../timebase.hpp"
 #include "arp_runtime.hpp"
+#include "audio/audio_deadline.hpp"
 #include "audio/sample_pool.hpp"
 #include "callback_stop_fence.hpp"
 #include "envelope_scan.hpp"
@@ -2649,6 +2650,9 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     // Preserve 1 Hz CPU-load smoothing, using the callback's existing DWT
     // duration and core-clock timebase rather than a second TIM2 timer pair.
     s_cpu_load_meter.Init(sample_rate, 48, SystemCoreClock);
+    WaveX::AudioDeadline::Init(SystemCoreClock,
+                               static_cast<uint32_t>(sample_rate),
+                               static_cast<uint32_t>(hw.AudioBlockSize()));
 #if WAVEX_PROFILING_ENABLED
     WaveX::Profiling::callback_budget_window.Init(SystemCoreClock,
                                                   static_cast<uint32_t>(sample_rate),
