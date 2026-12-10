@@ -63,10 +63,18 @@ class FirstFailure {
 };
 
 Failure Snapshot();
+// Transfers copied through the SDRAM bounce buffer because their buffer was
+// not word aligned (writes) or not cache-line aligned (reads). Foreground.
+struct BounceCounts {
+    uint32_t reads = 0, writes = 0;
+};
+BounceCounts Bounces();
+// Clears the latched failure and the bounce counts.
 void Reset();
 // Debug-only experiments. Call only with all foreground storage jobs idle.
 // Bit 0: isolate <=4 KiB DMA through a dedicated aligned AXI buffer.
 // Bit 1: enable FIFO flow control. Bit 2: 100 us pre-transfer idle interval.
+// Bit 3: turn the alignment bounce off, to reproduce misaligned IDMA transfers.
 // Reboot restores defaults; none of these experiments is a production fix.
 bool ConfigureExperiment(uint32_t mode);
 uint32_t Experiment();

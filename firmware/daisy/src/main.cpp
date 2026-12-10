@@ -298,7 +298,7 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             std::snprintf(reply,
                           sizeof(reply),
                           "WAVEX-DBG: %ld OK valid=%u seq=%lu op=%c lba=%lu blocks=%lu buf=%08lx "
-                          "ms=%lu result=%lu irq=%u speed=%d",
+                          "ms=%lu result=%lu irq=%u speed=%d bounce_r=%lu bounce_w=%lu",
                           static_cast<long>(seq),
                           f.valid,
                           f.sequence,
@@ -309,7 +309,9 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
                           f.elapsed_ms,
                           f.result,
                           f.irq,
-                          WaveX::Storage::SdSdio::CurrentSpeedIndex());
+                          WaveX::Storage::SdSdio::CurrentSpeedIndex(),
+                          static_cast<unsigned long>(WaveX::Storage::SdIo::Bounces().reads),
+                          static_cast<unsigned long>(WaveX::Storage::SdIo::Bounces().writes));
         }
 #endif
 #if !WAVEX_SPI_LINK_ENABLED

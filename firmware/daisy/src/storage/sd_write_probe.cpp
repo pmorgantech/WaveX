@@ -34,7 +34,7 @@ bool SdWriteProbe::Begin(uint32_t bytes,
                          uint32_t directory,
                          uint32_t gap_ms) {
     if (Busy() || !SdSdio::IsMounted() || bytes == 0 || bytes > 64u * 1024u * 1024u ||
-        (chunk != 512 && chunk != 4096) || (shift != 0 && shift != 4) ||
+        (chunk != 512 && chunk != 4096) || (shift != 0 && shift != 2 && shift != 4) ||
         (prefix != 0 && prefix != 44) || prefix > bytes || pattern > 3 || directory > 1 ||
         gap_ms > 20)
         return false;

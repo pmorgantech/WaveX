@@ -139,6 +139,19 @@ versioning and release process.
 
 ### Fixed
 
+- SD transfers from buffers that are not word aligned no longer land 1–3
+  bytes off. SDMMC1's IDMA ignores address bits [1:0], and FatFs hands its
+  direct multi-sector path the caller's buffer plus the partial-sector head,
+  so in every other 8 KiB slot of a 24-bit stream the whole-sector middle
+  landed two bytes early, and any load or write starting at an unaligned
+  file offset could do the same (inferred from the FatFs path; reproduced
+  with the write probe, not yet with a 24-bit audition). The Daisy's diskio wrapper now copies
+  writes that are not word aligned, and reads that are not cache-line
+  aligned, through a 4 KiB buffer in its own SDRAM partition. `SDIO` reports
+  `bounce_r`/`bounce_w`; debug `SDIO MODE` 8 turns the guard off and
+  `SDTEST` accepts buffer shift 2 to reproduce the fault
+  (`tests/hil/test_sd_alignment.py`).
+
 - `make daisy-debug` links and boots again. The SRAM debug image now loads its
   DTCM data and ITCM code straight to their run addresses over SWD instead of
   staging copies in AXI SRAM (about 42 KB freed; it had overflowed by 3,352 B).

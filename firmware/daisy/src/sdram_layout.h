@@ -41,22 +41,26 @@ constexpr uint32_t kVoicePoolBytes = WAVEX_VOICE_POOL_CAPACITY * 5u * 1024u;
 // identity and revision; Voice/Preset roadmap Stage 6a). It also comes out of
 // the render scratch, so the sample arena is unchanged.
 constexpr uint32_t kPresetPoolBytes = 32u * 1024u;
+// SD bounce buffer (storage/sd_io_diagnostics.cpp): SDMMC1's IDMA ignores
+// address bits [1:0], so transfers whose buffer is not cache-line aligned are
+// copied through here. Foreground disk I/O only; no other user.
+constexpr uint32_t kSdBounceBytes = 4096u;
 // Everything beside the sample arena shares one fixed 4 MiB. Check the sum
 // before the subtraction below: unsigned arithmetic would wrap the scratch
 // size, and the coverage asserts further down hold modulo 2^32 regardless.
 constexpr uint32_t kBesideArenaBytes = 4u * 1024u * 1024u;
 static_assert(kSampleRegistryBytes + kVoiceDocumentBytes + kVoicePoolBytes + kPresetPoolBytes +
-                      kDebugRuntimeBytes <=
+                      kSdBounceBytes + kDebugRuntimeBytes <=
                   kBesideArenaBytes,
-              "SDRAM: registry + WXV document + Voice Pool + Preset Pool + debug runtime exceed "
-              "the 4 MiB beside the sample arena; lower WAVEX_VOICE_POOL_CAPACITY "
-              "(5 KiB per Voice) or shrink a reservation");
+              "SDRAM: registry + WXV document + Voice Pool + Preset Pool + SD bounce + debug "
+              "runtime exceed the 4 MiB beside the sample arena; lower "
+              "WAVEX_VOICE_POOL_CAPACITY (5 KiB per Voice) or shrink a reservation");
 constexpr uint32_t kRenderScratchBytes = kBesideArenaBytes - kSampleRegistryBytes -
                                          kVoiceDocumentBytes - kVoicePoolBytes - kPresetPoolBytes -
-                                         kDebugRuntimeBytes;
+                                         kSdBounceBytes - kDebugRuntimeBytes;
 constexpr uint32_t kSampleArenaBytes = kTotalBytes - kSampleRegistryBytes - kVoiceDocumentBytes -
-                                       kVoicePoolBytes - kPresetPoolBytes - kRenderScratchBytes -
-                                       kDebugRuntimeBytes;
+                                       kVoicePoolBytes - kPresetPoolBytes - kSdBounceBytes -
+                                       kRenderScratchBytes - kDebugRuntimeBytes;
 constexpr uint32_t kSmallSamplePoolBytes = 256u * 1024u;
 static_assert(kSmallSamplePoolBytes < kSampleArenaBytes,
               "SDRAM: the small-sample slab pool must leave room for the large pool");
@@ -65,10 +69,12 @@ constexpr uintptr_t kSampleRegistryBase = kBase + kSampleArenaBytes;
 constexpr uintptr_t kVoiceDocumentBase = kSampleRegistryBase + kSampleRegistryBytes;
 constexpr uintptr_t kVoicePoolBase = kVoiceDocumentBase + kVoiceDocumentBytes;
 constexpr uintptr_t kPresetPoolBase = kVoicePoolBase + kVoicePoolBytes;
-constexpr uintptr_t kRenderScratchBase = kPresetPoolBase + kPresetPoolBytes;
+constexpr uintptr_t kSdBounceBase = kPresetPoolBase + kPresetPoolBytes;
+constexpr uintptr_t kRenderScratchBase = kSdBounceBase + kSdBounceBytes;
 
 static_assert(kSampleArenaBytes + kSampleRegistryBytes + kVoiceDocumentBytes + kVoicePoolBytes +
-                      kPresetPoolBytes + kRenderScratchBytes + kDebugRuntimeBytes ==
+                      kPresetPoolBytes + kSdBounceBytes + kRenderScratchBytes +
+                      kDebugRuntimeBytes ==
                   kTotalBytes,
               "SDRAM: the partitions must sum to the 64 MiB device");
 static_assert(kRenderScratchBase + kRenderScratchBytes == kDebugRuntimeBase,
@@ -79,6 +85,8 @@ static_assert(kVoicePoolBase % 32 == 0 && kVoicePoolBytes % 32 == 0,
               "SDRAM: kVoicePoolBase/Bytes must be 32-byte (cache-line) aligned");
 static_assert(kPresetPoolBase % 32 == 0 && kPresetPoolBytes % 32 == 0,
               "SDRAM: kPresetPoolBase/Bytes must be 32-byte (cache-line) aligned");
+static_assert(kSdBounceBase % 32 == 0 && kSdBounceBytes % 512 == 0,
+              "SDRAM: the SD bounce buffer must be cache-line aligned and whole sectors");
 static_assert(!WAVEX_SRAM_DEBUG || kDebugRuntimeBase == 0xC3F80000u,
               "debug runtime reservation must match wavex_sram_debug.lds");
 static_assert((kSampleArenaBytes % (64u * 1024u)) == 0,
