@@ -458,7 +458,10 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "rewinds", state.rewinds);
         len = AppendKvInt(reply, sizeof(reply), len, "rate", state.sample_rate);
         len = AppendKvInt(reply, sizeof(reply), len, "channels", state.channels);
-        AppendKvInt(reply, sizeof(reply), len, "bits", state.bits);
+        len = AppendKvInt(reply, sizeof(reply), len, "bits", state.bits);
+        len = AppendKvInt(reply, sizeof(reply), len, "reads", state.reads);
+        len = AppendKvInt(reply, sizeof(reply), len, "read_avg_us", state.read_avg_us);
+        AppendKvInt(reply, sizeof(reply), len, "read_max_us", state.read_max_us);
     } else if (std::strcmp(c.verb, "ALLOFF") == 0) {
         // Releases every live key still held (a bench run that died mid-note).
         size_t len = FormatOk(seq, reply, sizeof(reply));

@@ -328,6 +328,9 @@ struct StreamDebugState {
     uint32_t start = 0, end = 0, loop_start = 0, loop_end = 0, rewinds = 0;
     int32_t gain_q15 = 0;
     bool open = false, loop = false;
+    // Streaming refill reads (f_read) since the last stream opened; kept after
+    // it closes, so a bench can read them once playback stops.
+    uint32_t reads = 0, read_avg_us = 0, read_max_us = 0;
 };
 StreamDebugState DebugStreamState();
 // Foreground-only copy of the authoritative playback markers for bench checks.

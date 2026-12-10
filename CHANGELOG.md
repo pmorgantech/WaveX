@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Daisy `STREAM` console verb reports `reads`, `read_avg_us` and
+  `read_max_us`: the streaming refill reads of the current or last stream.
+
 - `LINKWAIT [RESET]` Daisy console verb: how long received link bytes
   wait for the main loop (UART interrupt to pickup) and how long a queued
   frame waits for its DMA start, as count, mean and max in microseconds.
@@ -30,6 +33,15 @@ versioning and release process.
   since only a power cycle clears a stuck QSPI erase.
 
 ### Changed
+
+- Streaming refill reads land in their 8 KiB slot (and the prebuffer and
+  loop-head buffers) at the file offset's position within a cache line, so
+  FatFs' whole-sector middle starts on a line boundary and skips the SD
+  alignment bounce added for unaligned buffers. A 44-byte-header 16-bit
+  stereo stream drops from 1,904/1,833 µs to 1,596/1,551 µs per refill read
+  (two files, matched images, A-B-A); bounces fall from about 2.3 to one per
+  read (FatFs' own tail sector). One cache line of slack per buffer, 128 B
+  of AXI SRAM.
 
 - The Daisy's sine and `exp2f` lookup tables (`sinTable_f32`,
   `__exp2f_data`, 2,384 bytes) are copied into DTCM instead of ITCM;

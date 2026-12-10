@@ -1239,6 +1239,11 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
     }
 }
 
+// Refill reads of the current (or last) stream, for the STREAM console verb.
+static uint32_t s_stream_reads = 0;
+static uint64_t s_stream_read_ticks = 0;
+static uint32_t s_stream_read_max_ticks = 0;
+
 #if WAVEX_DEBUG_HARNESS_ENABLED
 void DebugTrackBinding(uint8_t track, TrackBindingMessage& out) {
     if (track >= kNumTracks) {
@@ -1280,6 +1285,13 @@ uint8_t DebugActiveVoices() {
 
 StreamDebugState DebugStreamState() {
     StreamDebugState state;
+    const uint32_t per_us = System::GetTickFreq() / 1000000u;
+    const uint32_t ticks_per_us = per_us ? per_us : 1u;
+    state.reads = s_stream_reads;
+    state.read_avg_us =
+        s_stream_reads ? static_cast<uint32_t>(s_stream_read_ticks / s_stream_reads / ticks_per_us)
+                       : 0u;
+    state.read_max_us = s_stream_read_max_ticks / ticks_per_us;
     state.open = s_wav.open;
     if (!state.open) {
         return state;
@@ -1617,8 +1629,18 @@ static bool s_prebuffering = false;      // Whether we're currently pre-bufferin
 
 // Background SD I/O system with larger buffers
 static const uint32_t SD_BUFFER_SIZE = 8192;  // 8KB SD read buffer for better performance
+// Stream reads land at PhaseAligned(): the buffer address matches the file
+// offset modulo a cache line, so FatFs' whole-sector middle (one multi-sector
+// IDMA read straight into the caller's buffer) starts on a line boundary and
+// the diskio wrapper never bounces it (storage/sd_io_diagnostics.cpp). Each
+// buffer carries one line of slack for that offset.
+static constexpr uint32_t kSdReadBufferBytes = SD_BUFFER_SIZE + kSdBufferAlignment;
+static inline uint8_t* PhaseAligned(uint8_t* buffer, uint32_t file_offset) {
+    return buffer + file_offset % kSdBufferAlignment;
+}
 struct SdBufferSlot {
-    alignas(kSdBufferAlignment) uint8_t data[SD_BUFFER_SIZE];
+    alignas(kSdBufferAlignment) uint8_t data[kSdReadBufferBytes];
+    const uint8_t* frames_at = data;  // first frame, PhaseAligned(data, file_offset)
     uint32_t bytes = 0;
     uint32_t frames = 0;
     uint32_t consumed = 0;
@@ -1635,7 +1657,7 @@ static uint32_t s_sd_consume_index = 0;
 // (A 64 KB s_conversion_buffer scratch array sat here, unreferenced since
 // the scratch-pool refactor - deleted, review H1. Conversion/resample
 // scratch comes from s_scratch_pool via AcquireScratch().)
-alignas(kSdBufferAlignment) static uint8_t s_prebuffer_sd[SD_BUFFER_SIZE];
+alignas(kSdBufferAlignment) static uint8_t s_prebuffer_sd[kSdReadBufferBytes];
 // Audio performance instrumentation
 static uint32_t s_io_start_time = 0;
 static uint32_t s_io_duration = 0;
@@ -1732,10 +1754,11 @@ static bool PrepareWavCrossfade() {
     uint32_t copied = 0;
     while (copied < n) {  // <=2 reads, independent of sample length
         const uint32_t frames = std::min(n - copied, uint32_t(SD_BUFFER_SIZE / bpf));
+        uint8_t* const read_to = PhaseAligned(s_prebuffer_sd, WavTell());
         UINT bytes = 0;
-        if (WavRead(s_prebuffer_sd, frames * bpf, &bytes) != FR_OK || bytes != frames * bpf)
+        if (WavRead(read_to, frames * bpf, &bytes) != FR_OK || bytes != frames * bpf)
             return false;
-        ConvertFramesToOutput(s_prebuffer_sd,
+        ConvertFramesToOutput(read_to,
                               s_loop_head + copied * s_output_channels,
                               frames,
                               s_wav.num_channels,
@@ -1962,7 +1985,8 @@ static bool prebuffer_audio() {
     UINT br = 0;
     s_io_start_time = System::GetTick();
     const uint32_t source_first = (WavTell() - s_wav.data_start) / file_bpf;
-    FRESULT fr = WavRead(s_prebuffer_sd, req_bytes, &br);
+    uint8_t* const read_to = PhaseAligned(s_prebuffer_sd, WavTell());
+    FRESULT fr = WavRead(read_to, req_bytes, &br);
     s_io_duration = System::GetTick() - s_io_start_time;
 
     // Track I/O performance
@@ -1999,7 +2023,7 @@ static bool prebuffer_audio() {
         conversion_output = &s_prebuffer[s_prebuffer_filled * s_output_channels];
     }
 
-    const uint8_t* src = s_prebuffer_sd;
+    const uint8_t* src = read_to;
     PROFILE_SCOPE(format_conversion);
     ConvertFramesToOutput(src,
                           conversion_output,
@@ -2165,7 +2189,8 @@ static bool refill_sd_buffer() {
         UINT br = 0;
         const uint32_t read_at = WavTell();
         s_io_start_time = System::GetTick();
-        FRESULT fr = WavRead(slot.data, req_bytes, &br);
+        uint8_t* const read_to = PhaseAligned(slot.data, read_at);
+        FRESULT fr = WavRead(read_to, req_bytes, &br);
         s_io_duration = System::GetTick() - s_io_start_time;
 
         if (fr != FR_OK || br == 0) {
@@ -2252,6 +2277,7 @@ static bool refill_sd_buffer() {
             return false;
         }
 
+        slot.frames_at = read_to;
         slot.bytes = br;
         slot.frames = br / file_bpf;
         slot.consumed = 0;
@@ -2264,6 +2290,9 @@ static bool refill_sd_buffer() {
         if (s_io_duration > s_max_io_duration) {
             s_max_io_duration = s_io_duration;
         }
+        ++s_stream_reads;
+        s_stream_read_ticks += s_io_duration;
+        s_stream_read_max_ticks = std::max(s_stream_read_max_ticks, s_io_duration);
         s_iv_bytes += br;
         s_iv_reads++;
         s_iv_ticks += s_io_duration;
@@ -5018,6 +5047,9 @@ bool OpenWav(const char* path) {
     s_io_errors = 0;
     s_io_recoveries = 0;
     s_io_backoff_until_ms = 0;
+    s_stream_reads = 0;
+    s_stream_read_ticks = 0;
+    s_stream_read_max_ticks = 0;
     s_resampler.Reset();
     s_wav.open = true;
     std::strncpy(s_wav.path, path, sizeof(s_wav.path) - 1);
@@ -5422,7 +5454,7 @@ void PumpWavIO() {
     ResetScratchPool();
     uint32_t bytes_per_sample = (s_wav.bits_per_sample == 24) ? 3u : 2u;
     uint32_t file_bpf = (uint32_t)s_wav.num_channels * bytes_per_sample;
-    const uint8_t* src = slot.data + (slot.consumed * file_bpf);
+    const uint8_t* src = slot.frames_at + (slot.consumed * file_bpf);
 
     q15_t* conversion_output = AcquireScratch(frames_to_transfer * s_output_channels);
     if (conversion_output == nullptr)
