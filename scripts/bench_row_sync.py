@@ -7,10 +7,12 @@ next step boundary copies every dirty row back (CommitPendingPattern). The
 Daisy's SEQBURST verb queues one such edit for all 16 Tracks back to back,
 so one callback drains the lot: 16 row syncs, then 16 row commits.
 
-Three phases while playing: no edits (baseline), launches alone, and
-launches each followed by a SEQBURST of TRACK_MUTE enabled=1 (no audible
-change; the row is still copied and committed). Prints each 5000-callback
-window's peak callback and its sequencer stages.
+Four phases while playing: no edits (baseline), launches alone, launches
+each followed by a SEQBURST of TRACK_MUTE enabled=1 (no audible change; the
+row is still copied and committed), and launches each followed by a SEQBURST
+of CLEAR_TRACK (every row zero-filled in the mirror and again at commit; it
+empties bench slots 1 and 2). Prints each 5000-callback window's peak
+callback and its sequencer stages.
 
 Needs the loggers running and a Daisy image with profiling enabled. The
 detail-profiling image (WAVEX_PROFILE_CALLBACK_DETAIL=ON, e.g. `make
@@ -35,6 +37,7 @@ LOG = os.path.join(ROOT, "logs", "daisy.log")
 QUIET_S = 30
 LAUNCHES = 40
 SEQ_OP_TRACK_MUTE = 4
+SEQ_OP_CLEAR_TRACK = 10
 BUDGET = 480_000  # cycles per 48-frame block at 480 MHz
 PEAK = r"callback_peak: window=(\d+) block=\d+ total_cycles=(\d+)"
 PEAK_RE = re.compile(PEAK)
@@ -97,7 +100,7 @@ def summarize(text, label):
         print(f"worst total={worst} ({100.0 * worst / BUDGET:.2f}%)")
 
 
-def launches(esp, daisy, burst):
+def launches(esp, daisy, burst_op=None):
     target, done = 1, 0
     for _ in range(LAUNCHES):
         target = 2 if target == 1 else 1
@@ -109,9 +112,9 @@ def launches(esp, daisy, burst):
             done += 1
         except Exception as error:  # noqa: BLE001
             print("launch", target, "not confirmed:", error)
-        if burst:
+        if burst_op is not None:
             time.sleep(0.2)
-            daisy.cmd("SEQBURST", SEQ_OP_TRACK_MUTE, 1)
+            daisy.cmd("SEQBURST", burst_op, 1)
         time.sleep(0.5)
     time.sleep(6)  # let the last 5000-callback window close
     return done
@@ -141,11 +144,14 @@ def main():
     esp.open_mode("Sequence", "Patterns")
     esp.wait_state(slotready=1)
     start = log_size()
-    plain = launches(esp, daisy, burst=False)
+    plain = launches(esp, daisy)
     launching = log_since(start)
     start = log_size()
-    bursts = launches(esp, daisy, burst=True)
+    bursts = launches(esp, daisy, SEQ_OP_TRACK_MUTE)
     bursting = log_since(start)
+    start = log_size()
+    clears = launches(esp, daisy, SEQ_OP_CLEAR_TRACK)
+    clearing = log_since(start)
 
     esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
@@ -154,10 +160,14 @@ def main():
     esp.close()
     daisy.close()
 
-    print(f"launches confirmed: {plain}/{LAUNCHES}, {bursts}/{LAUNCHES}")
+    print(
+        f"launches confirmed: {plain}/{LAUNCHES}, {bursts}/{LAUNCHES},"
+        f" {clears}/{LAUNCHES}"
+    )
     summarize(quiet, "playing, no edits")
     summarize(launching, "playing, launching slots 1/2")
-    summarize(bursting, "playing, launch then 16-Track SEQBURST")
+    summarize(bursting, "playing, launch then 16-Track mute SEQBURST")
+    summarize(clearing, "playing, launch then 16-Track clear SEQBURST")
 
 
 if __name__ == "__main__":
