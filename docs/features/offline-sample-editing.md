@@ -195,6 +195,7 @@ and zone overrides are remapped before publication.
 | EII prep | 27,778 Hz | 8-bit mu-255 closed-loop DPCM, 50/51 integrator | Step-based coder gain; stereo-linked peak normalization |
 | Emax-inspired | 27,778 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
 | DSS-1-inspired | 32,000 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
+| DSS-1-inspired, DAC 10/8/7/6-bit | 32,000 Hz | The 12-bit word with its low bits dropped (rounds toward −∞) | Preserve input level |
 | Mirage-inspired | 29,412 Hz | Uniform signed 8-bit levels in PCM16, −127..+127 | Preserve input level |
 
 Linear conversion rounds to the nearest representable signed level, saturates
@@ -245,6 +246,11 @@ specifies 12-bit converters and distinguishes internal compression from
 companding. Korg's [DSS-1 brochure](http://korgforums.com/support/brochure/DSS-1_1986_Brochure.pdf)
 and published [Making It Happen guide](https://audiopro.r-massive.com/Korg/Korg_DSS-1_Making_It_Happen_(REVAMP).pdf)
 ground the 12-bit sampling system; this preset selects its 32 kHz capture mode.
+The DSS-1 can lower a patch's DAC resolution to 10, 8, 7 or 6 bits
+([Sound On Sound review](https://www.soundonsound.com/reviews/korg-dss1)); the
+four variants print that into the capture. Dropping the low bits, rather than
+rounding, is inferred from a DAC fed the word's top bits; it adds a DC offset
+of half a step, as such hardware would.
 The [Ensoniq Mirage musician's manual](https://www.deepsonic.ch/deep/docs_manuals/ensoniq_mirage_dsk-1_dsk-8_musicians_manual.pdf)
 rounds the default to 30,000 samples/second in its overview, but parameter 73
 (Sample Time Adjust) defines the default as a 34 µs period, 29.4 kHz: the

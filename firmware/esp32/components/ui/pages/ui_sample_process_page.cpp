@@ -24,6 +24,10 @@ constexpr uint8_t kOperations[] = {SAMPLE_PROCESS_NORMALIZE,
                                    SAMPLE_PROCESS_EII,
                                    SAMPLE_PROCESS_EMAX,
                                    SAMPLE_PROCESS_DSS1,
+                                   SAMPLE_PROCESS_DSS1_10,
+                                   SAMPLE_PROCESS_DSS1_8,
+                                   SAMPLE_PROCESS_DSS1_7,
+                                   SAMPLE_PROCESS_DSS1_6,
                                    SAMPLE_PROCESS_MIRAGE};
 uint8_t nextOperation(uint8_t current, int delta) {
     constexpr int count = sizeof(kOperations) / sizeof(kOperations[0]);
@@ -56,6 +60,14 @@ const char* operation(uint8_t op) {
             return "Emax-inspired: 27.778 kHz / 12-bit linear";
         case SAMPLE_PROCESS_DSS1:
             return "DSS-1-inspired: 32 kHz / 12-bit linear";
+        case SAMPLE_PROCESS_DSS1_10:
+            return "DSS-1-inspired: 32 kHz / DAC 10-bit";
+        case SAMPLE_PROCESS_DSS1_8:
+            return "DSS-1-inspired: 32 kHz / DAC 8-bit";
+        case SAMPLE_PROCESS_DSS1_7:
+            return "DSS-1-inspired: 32 kHz / DAC 7-bit";
+        case SAMPLE_PROCESS_DSS1_6:
+            return "DSS-1-inspired: 32 kHz / DAC 6-bit";
         case SAMPLE_PROCESS_MIRAGE:
             return "Mirage-inspired: 29.4 kHz / 8-bit linear";
         default:

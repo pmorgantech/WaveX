@@ -59,6 +59,7 @@ class SampleCapture {
         source_rate_ = metadata.sample_rate;
         linear_bits_ = recipe.linear_bits;
         symmetric_ = recipe.symmetric;
+        dac_bits_ = recipe.dac_bits;
         normalize_ = recipe.normalize;
         meta_ = metadata;
         meta_.Resolve();
@@ -232,8 +233,11 @@ class SampleCapture {
             auto* output = output_ + position_ * meta_.channels;
             arm_float_to_q15(block, output, samples);
             if (linear_bits_) {
-                for (uint32_t i = 0; i < samples; ++i)
+                for (uint32_t i = 0; i < samples; ++i) {
                     output[i] = Audio::QuantizeLinear(output[i], linear_bits_, symmetric_);
+                    if (dac_bits_)
+                        output[i] = Audio::TruncateLinear(output[i], dac_bits_);
+                }
             }
         }
         position_ += count;
@@ -290,7 +294,7 @@ class SampleCapture {
     uint32_t taps_ = kTaps, offset_ = 31, response_len_ = 1;
     Audio::CaptureFilter filter_ = Audio::CaptureFilter::Ideal;
     uint16_t filter_hz_ = 0;
-    uint8_t linear_bits_ = 0;
+    uint8_t linear_bits_ = 0, dac_bits_ = 0;
     bool symmetric_ = false;
     bool normalize_ = true;
 };

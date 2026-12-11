@@ -21,6 +21,9 @@ struct SamplerCaptureRecipe {
     bool symmetric = false;
     CaptureFilter filter = CaptureFilter::Ideal;
     uint16_t filter_hz = 0;
+    // Korg DSS-1 per-patch DAC resolution (10/8/7/6 bits): the converter's low
+    // bits are dropped from the 12-bit word; 0 keeps the full word.
+    uint8_t dac_bits = 0;
 };
 
 // E-mu Emulator II coding (service manual; Tuth/eii-emu, emu2utils e2codec):
@@ -42,6 +45,14 @@ constexpr SamplerCaptureRecipe CaptureRecipe(uint8_t op) {
             return {27778, 12, false};
         case SAMPLE_PROCESS_DSS1:
             return {32000, 12, false};
+        case SAMPLE_PROCESS_DSS1_10:
+            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 10};
+        case SAMPLE_PROCESS_DSS1_8:
+            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 8};
+        case SAMPLE_PROCESS_DSS1_7:
+            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 7};
+        case SAMPLE_PROCESS_DSS1_6:
+            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 6};
         case SAMPLE_PROCESS_MIRAGE:
             // Musician's manual parameter 73 default: 34 us, the DOC32 scan rate.
             // Input filter (parameter 74) fully open: the CEM3328 at 15 kHz.
@@ -68,5 +79,14 @@ inline int16_t QuantizeLinear(int16_t value, uint8_t bits, bool symmetric = fals
     const int32_t limit = value < 0 && !symmetric ? 32768 : 32768 - step;
     const int32_t bounded = rounded < limit ? rounded : limit;
     return static_cast<int16_t>(value < 0 ? -bounded : bounded);
+}
+
+// Drops a two's-complement word's low bits, as a DAC wired to its top bits
+// would: rounds toward negative infinity. Foreground-only.
+inline int16_t TruncateLinear(int16_t value, uint8_t bits) {
+    if (bits < 2 || bits > 16)
+        return value;
+    const int shift = 16 - bits;
+    return static_cast<int16_t>((int32_t(value) >> shift) * (int32_t{1} << shift));
 }
 }  // namespace WaveX::Audio

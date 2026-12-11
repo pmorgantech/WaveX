@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Process offers DSS-1-inspired captures with the DSS-1's reduced DAC
+  resolutions: 32 kHz with the 12-bit word cut to 10, 8, 7 or 6 bits by
+  dropping its low bits.
+
 - `DEADLINE [RESET]` Daisy console verb, all builds: a link-time wrap of
   the audio DMA interrupt reports whole-interrupt cycles (`svc`,
   `svc_max`, events at 90% of the block budget), how late the interrupt

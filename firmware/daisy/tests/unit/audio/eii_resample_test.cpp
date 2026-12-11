@@ -167,6 +167,30 @@ TEST(SamplerCapture, LinearQuantizerIsMonotoneBoundedAndHasUniformLevels) {
                   WaveX::Audio::QuantizeLinear(-1000, bits));
     }
 }
+TEST(SamplerCapture, DssResolutionRecipesDropLowBitsOfTheTwelveBitWord) {
+    EXPECT_EQ(WaveX::Audio::TruncateLinear(1008, 6), 0);
+    EXPECT_EQ(WaveX::Audio::TruncateLinear(-496, 6), -1024);
+    EXPECT_EQ(WaveX::Audio::TruncateLinear(-32768, 6), -32768);
+    EXPECT_EQ(WaveX::Audio::TruncateLinear(32767, 10), 32704);
+    const uint8_t bits[] = {10, 8, 7, 6};
+    const uint8_t ops[] = {SAMPLE_PROCESS_DSS1_10,
+                           SAMPLE_PROCESS_DSS1_8,
+                           SAMPLE_PROCESS_DSS1_7,
+                           SAMPLE_PROCESS_DSS1_6};
+    for (int k = 0; k < 4; ++k) {
+        const auto recipe = WaveX::Audio::CaptureRecipe(ops[k]);
+        EXPECT_EQ(recipe.rate, 32000u);
+        EXPECT_EQ(recipe.dac_bits, bits[k]);
+        std::vector<int16_t> source(4800);
+        for (size_t i = 0; i < source.size(); ++i)
+            source[i] = std::lround(20000 * std::sin(2 * 3.141592653589793 * 440 * i / 48000));
+        Render r;
+        r.Run(source, 48000, 1, 32, ops[k]);
+        const int step = 1 << (16 - bits[k]);
+        for (auto v: r.output)
+            ASSERT_EQ(((int(v) % step) + step) % step, 0);
+    }
+}
 TEST(SamplerCapture, MirageRecipeUsesTheDocScanRateAndTheChipsLevelRange) {
     const auto recipe = WaveX::Audio::CaptureRecipe(SAMPLE_PROCESS_MIRAGE);
     EXPECT_EQ(recipe.rate, 29412u);

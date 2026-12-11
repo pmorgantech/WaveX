@@ -195,6 +195,13 @@ TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds
     Press(1);  // Wrap backward from Normalize to the last render operation.
     Preview("WAVEX_SAMPLE_CAPTURE_PREVIEW");
     process(SAMPLE_PROCESS_MIRAGE);
+    for (auto op: {SAMPLE_PROCESS_DSS1_6,
+                   SAMPLE_PROCESS_DSS1_7,
+                   SAMPLE_PROCESS_DSS1_8,
+                   SAMPLE_PROCESS_DSS1_10}) {
+        Press(1);
+        process(op);
+    }
     Press(1);
     process(SAMPLE_PROCESS_DSS1);
     Press(1);
@@ -203,9 +210,8 @@ TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds
     process(SAMPLE_PROCESS_EII);
     Press(2);
     process(SAMPLE_PROCESS_EMAX);
-    Press(2);
-    Press(2);
-    Press(2);  // Forward wrap must return to Normalize, never a control operation.
+    for (int i = 0; i < 7; ++i)  // DSS-1 and its four resolutions, Mirage, then wrap
+        Press(2);  // Forward wrap must return to Normalize, never a control operation.
     process(SAMPLE_PROCESS_NORMALIZE);
 }
 
