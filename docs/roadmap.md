@@ -68,6 +68,18 @@ that region without a UI freeze.
 
 ### 2.C — Callback capacity checkpoint
 
+**Current, 2026-12-10:** the combined eight-Mono workload (MIDI expression
+and bursts, arp, live lock recording, internal recording, looped crossfade,
+SD audition, Pattern I/O) on the one-oscillator architecture passed ten-minute
+gate runs. The ladder peak was **61.93% (STAY)** and the SVF peak **58.45%
+(COMFORTABLE)**, with no block at 70% or above. `DEADLINE` saw the whole
+interrupt peak at 63.3% with nothing missed. The figures below predate the
+late-September remediation and the removal of the second oscillator
+(2026-10-09). See
+[callback-performance-log.md](callback-performance-log.md#combined-2c-capacity-gate--2026-12-10).
+Still open: the one-hour soak and physical listening at this load, and active
+USB import (HV-042) running alongside it.
+
 **UPGRADE checkpoint, 2026-09-21:** eight Mono voices with extended modulation,
 live locks and a Pattern file cycle reached **85.3713%**. The implemented
 recording/arpeggiator continuation reached **86.5040%** in a short eight-Mono
@@ -687,46 +699,21 @@ work in the sample loop, and the ITCM→QSPI callees.
 
 **Storage — correctness (inspect first)**
 
-- **SD DMA buffers have no production guard.** `__wrap_disk_read` /
-  `__wrap_disk_write` (`storage/sd_io_diagnostics.cpp`) bounce only in
-  debug-harness and SRAM-debug images, and libDaisy's `SD_read` has no
-  alignment path at all. Two separate hazards:
-  - *Word alignment (unverified, check on hardware).* A 24-bit stream reads
-    whole frames into an 8 KiB slot, so the file offset walks through every
-    residue and FatFs hands the driver a multi-sector destination that is not
-    4-byte aligned (e.g. slot + 470). SDMMC IDMA is documented as needing a
-    word-aligned base. Test: audition a long 24-bit mono and a 24-bit stereo
-    file and compare against the source; or log `buffer & 3` in the wrapper.
-  - *Partial cache lines (latent).* `SD_read` cleans, transfers, then
-    invalidates whole 32-byte lines around the buffer. Any ISR write to a
-    variable sharing the first or last line during the transfer is silently
-    lost. FatFs' own sector buffers (`FATFS.win`, `FIL.buf`) are never
-    line-aligned. Checked in this ELF: `s_sd_fs` and `s_wav` have only
-    main-loop neighbours, so nothing is corrupt today, but nothing enforces
-    it and a moved static can introduce it.
-  - Mitigation for both: in the wrapper, send any buffer that is not 32-byte
-    aligned and a whole number of lines through the existing aligned bounce
-    buffer (a 512-byte copy for FatFs' internal reads; streaming slots stay
-    direct once reads are sector-aligned, below).
 - **SD waits are unbounded in practice.** libDaisy's `SD_read`/`SD_write`
   spin on the completion flag and then on card state, each with the vendor
   30-second timeout. A wedged card therefore stops link service and
   heartbeats for up to a minute per transfer while audio keeps running.
-  Owning the diskio (about 100 lines) gives a 1–2 s bound, the alignment
-  guard above, and the place for the restricted link-service hook that the
+  Owning the diskio (about 100 lines) gives a 1–2 s bound and the place for the restricted link-service hook that the
   2026-12-05 deferred item describes.
 
 **Storage — streaming efficiency**
 
-- **Stream reads are not sector-aligned.** `PumpWavIO` asks for
-  `frames * bytes_per_frame` from wherever the last read ended, starting at
-  the WAV data offset. FatFs then splits each read into a partial head
-  sector through `FIL.buf`, a direct multi-sector middle, and a partial tail
-  sector: three card transactions where one would do. Read short once to
-  reach a 512-byte file offset, then read whole sectors and carry any partial
-  frame into the next pass. Expected: fewer transactions per pump and a
-  shorter `sd_refill` tail (the 2.2 ms figure above). Confirm the split with
-  the `SDIO` console counters before changing anything.
+- **Stream reads still split into head, middle and tail.** Since 0c7b176b
+  each refill reads to the slot plus the file offset's cache-line phase, so
+  the middle goes straight to the slot, and only FatFs' tail sector bounces
+  (a 512-byte copy). A read still costs up to three card commands, about
+  1.6 ms on average and 2.2 ms at worst. Ending each read on a sector boundary
+  drops the tail read but needs partial frames carried between slots.
 - **Loop rewinds walk the FAT.** `_USE_FASTSEEK` is enabled but no link map
   (`cltbl`) is installed on the streaming `FIL`, so a backward `f_lseek`
   restarts from the file's first cluster and reads FAT sectors one at a time.
@@ -989,21 +976,16 @@ validation; whole-Pattern hand-offs are pointer swaps.
 
 **Voice maps and SFZ loader**
 
-- ✔ **Voice-map republish is the largest foreground cost found.**
-  `PrepareTrack` (`sequencer_voice_map.hpp`) bumps the Track revision
-  unconditionally, so `CopyLiveFrom`'s unchanged-skip never applies to a
-  prepared Track. Preparing a key costs several `std::pow` (tune ratios in
-  `voice.hpp`) and a ~230-byte copy into SDRAM; sixteen Tracks of 128 keys is
-  about 8,000 `pow` calls and ~470 KB copied in one main-loop pass. Filter and
-  envelope CC edits republish the affected Tracks (coalesced per pass through
-  `s_cc_map_dirty`, so a sweep pays it once per pass, not once per CC). This
-  is the "parameter unpacking in recurring processing" analogue. Bump the
-  revision only when content changes, cache tune ratios per Voice, and send
-  live filter/envelope edits through the live-params mailbox alone.
-  Measure with `CCBURST` before and after.
-- ✔ **Round-robin turns reset on every republish**: `Select` zeroes the
-  Track's turns whenever the revision changes, so during a knob sweep
-  round-robin zones always play turn 1. Needs a separate key-layout revision.
+- ✔ **Voice-map republish recomputes unchanged Tracks.** `PrepareTrack`
+  (`sequencer_voice_map.hpp`) bumps the Track revision unconditionally, so
+  `CopyLiveFrom`'s unchanged-skip never applies, and a filter or envelope CC
+  sweep re-prepares the linked Tracks once per main-loop pass. Measured with
+  `VMAPCOST` (2026-12-09): 21k cycles for an empty Track and 110k (229 µs)
+  for an 11-key Track, about 8k per key. A 128-key Preset would be about 2 ms
+  per pass (extrapolated, not measured). Left as is for typical Voices. If a
+  large Preset needs it: compare content before bumping, cache tune ratios
+  per Voice, or send live filter/envelope edits through the live-params
+  mailbox alone.
 - ✔ **`Begin()` reconstructs about 70 KB in the message handler** (parser,
   mapped Voice, SDRAM document) on every browser-cursor probe, including
   `.wxv` files that never use the parser. Reset lazily where each is first
@@ -1042,19 +1024,10 @@ No stack or D2 buffer reaches SD DMA: every `FIL` and job object is in AXI
   preallocation, sync and directory work, all in one pass. The main loop is
   frozen for tens of seconds. Walk the chain a bounded number of clusters per
   pass and without the +1 seek.
-- **More non-word-aligned SD destinations** (same hazard as the streaming
-  item above, same hardware check): bulk reads in `sample_load_job.cpp` and
-  `sample_file_job.cpp` start at the WAV data offset, which is 2 mod 4 for
-  an 18-byte `fmt` chunk, a LIST chunk or an odd mono trim start. If IDMA
-  truncates the address, every loaded or exported chunk is shifted by one
-  sample or has L/R swapped. The wrapper guard fixes all call sites at once.
-- ✔ **Browse scans are unbounded for non-matching entries.** `ListDir`
-  (`fs_browse.cpp`) stops at the entry limit, but only matching entries
-  count, so a folder of thousands of non-matching files is walked to the end
-  in one handler call. The page reply then opens up to 20 files. There is no
-  storage-owner gate on the Daisy side; during a USB copy the SDMMC interrupt
-  is disabled, so a browse then would wait out the vendor timeout
-  (plausible). Make the scan cooperative and gate it on `StorageBusy`.
+- **Browse has no storage-owner gate.** The listing is now read 32 entries
+  per pass (e46bfa30), but nothing stops a browse during a USB copy, when the
+  SDMMC interrupt is disabled, so it would wait out the vendor timeout
+  (plausible, not tested; USB import has not run on hardware, HV-042).
 - ✔ **Jobs do not check the media generation.** Only the card service, the
   write probe and the SD layer reference `MediaGeneration()`;
   bank/project/sample/recording/pattern jobs do not, and `OnSdCardEvent`
