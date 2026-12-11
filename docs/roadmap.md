@@ -369,7 +369,9 @@ be A/B'd against the original quickly. One stage, one verified commit, in this o
 7. **DOC32 band-limited reconstruction.** The host-frame box aperture folds
    the DAC's ultrasonic images back into the audible band (−26 dB at 13.6 kHz
    for a 5 kHz tone). Replace it with band-limited steps; measure callback cost
-   before and after.
+   before and after. *Done in code 2026-12-10: fold-back at the measurement
+   floor (−85 dB or lower); DTCM +5,184 B, D2 callback code +480 B. Callback
+   cost is not yet measured (see Outstanding hardware verification).*
 8. **Research only.** Emax E-chip compression (the service manual says it is
    not companding), EII/DSS-1 reconstruction filters, Mirage NE570 input
    compression and the stock OS oscillator count.
@@ -413,6 +415,15 @@ MIDI clock out repays dropped ticks at double rate, at most one bar (96
 ticks; kept by decision 2026-11-26, so a longer stall leaves slaves behind
 until the next Start/Continue). The double-rate catch-up has not been run
 against a hardware slave.
+
+DOC32 band-limited steps (2026-12-10) have no measured callback cost. Each
+DAC edge adds a 16-tap step to a per-voice ring, 0.61 edges per frame. The
+disassembly (12–15 instructions per tap) suggests 100–150 cycles per frame per
+DOC32 voice, so eight DOC32 voices could take roughly 10% of the frame budget.
+Measure with `scripts/bench_stereo_channels.py --playback 2` against the 2.C
+gate before and after, once the ESP32 can be reflashed. If it costs too much,
+index an exact 125-row table at 48 kHz instead of interpolating 64 phases, or
+shorten the kernel.
 
 ### Composition and performance workflows
 

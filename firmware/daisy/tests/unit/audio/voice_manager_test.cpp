@@ -2995,9 +2995,49 @@ TEST(VoiceHeld, CrossfadeMatchesBakedLoopAndLargeIncrementsStayBounded) {
     }
 }
 
-TEST(VoiceMirageDoc, MatchesIndependentScanIntervalReferenceAtSeveralPitches) {
-    // Independent oracle uses 125/204 scan events per host frame and integer
-    // source coordinates. No production HoldClock/Accumulator math is called.
+// Independent band-limited unit step: Simpson integration of the same
+// Kaiser-windowed sinc (beta 6, cutoff .46, 16 taps) on a 1/4096-frame grid,
+// not the production table's 1/64 trapezoid grid.
+static double ReferenceStep(double x) {
+    constexpr int kGrid = 4096, kPoints = 16 * kGrid;
+    static const std::vector<double> step = [] {
+        auto bessel = [](double v) {
+            double sum = 1, term = 1;
+            for (int k = 1; k < 40; ++k) {
+                term *= v * v / (4.0 * k * k);
+                sum += term;
+            }
+            return sum;
+        };
+        auto impulse = [&](double t) {
+            const double r = t / 8, w = bessel(6 * std::sqrt(std::max(0., 1 - r * r))) / bessel(6);
+            const double u = .92 * t;
+            return (u == 0 ? 1 : std::sin(M_PI * u) / (M_PI * u)) * w;
+        };
+        // Cumulative Simpson over each grid cell (midpoint rule weights 1-4-1).
+        std::vector<double> out(kPoints + 1, 0.);
+        const double h = 1. / kGrid;
+        for (int i = 1; i <= kPoints; ++i) {
+            const double t = -8 + (i - 1) * h;
+            out[i] = out[i - 1] + (impulse(t) + 4 * impulse(t + h / 2) + impulse(t + h)) * h / 6;
+        }
+        for (auto& value: out)
+            value /= out[kPoints];
+        return out;
+    }();
+    if (x <= -8)
+        return 0;
+    if (x >= 8)
+        return 1;
+    const double at = (x + 8) * kGrid;
+    const int i = std::min(int(at), kPoints - 1);
+    return step[i] + (step[i + 1] - step[i]) * (at - i);
+}
+
+TEST(VoiceMirageDoc, MatchesIndependentBandLimitedStepReferenceAtSeveralPitches) {
+    // Independent oracle: DAC edge k lands at host time k * 204/125 frames and
+    // contributes its level change through ReferenceStep, delayed 8 frames.
+    // No production HoldClock/Accumulator/table math is called.
     std::vector<int16_t> pcm(20000);
     for (size_t i = 0; i < pcm.size(); ++i)
         pcm[i] = int16_t((i * 7919u) % 60000u - 30000);
@@ -3010,25 +3050,58 @@ TEST(VoiceMirageDoc, MatchesIndependentScanIntervalReferenceAtSeveralPitches) {
         p.playback = WaveX::Audio::Playback::MirageDoc32;
         player.Trigger(p);
         const uint32_t word = std::min(65535u, uint32_t(std::lround(522.24 * pitch)));
-        const auto quantize = [&](uint64_t tick) {
+        const auto quantize = [&](int64_t tick) {
+            if (tick < 0)
+                return 0.;
             const int32_t value = pcm[(tick * word) / 512];
-            const int32_t magnitude = std::abs(value);
-            int32_t level = (magnitude + 128) / 256;
-            level = std::min(level, value < 0 ? 128 : 127);
-            return (value < 0 ? -level : level) * (256.f / 32768.f);
+            const int32_t level = std::min((std::abs(value) + 128) / 256, 127);
+            return (value < 0 ? -level : level) * (256. / 32768.);
         };
-        for (uint64_t n = 0; n < 240; ++n) {
-            const uint64_t before = n * 125 / 204;
-            const uint64_t after = (n + 1) * 125 / 204;
-            const float weight = after > before ? float((n + 1) * 125 - after * 204) / 125.f : 0;
-            const float expected =
-                (quantize(before) * (1 - weight) + quantize(after) * weight) * .5f;
+        for (int64_t n = 0; n < 240; ++n) {
+            double expected = 0;
+            for (int64_t k = 0; k * 204 <= (n + 9) * 125; ++k) {
+                const double at = double(k) * 204 / 125;
+                expected += (quantize(k) - quantize(k - 1)) * ReferenceStep(n + 1 - at - 8);
+            }
+            expected *= .5;
             float left, right;
             player.Render(&left, &right, 1);
-            EXPECT_NEAR(left, expected, 2e-6f) << "pitch=" << pitch << " frame=" << n;
-            EXPECT_NEAR(right, expected, 2e-6f);
+            EXPECT_NEAR(left, expected, 2e-4) << "pitch=" << pitch << " frame=" << n;
+            EXPECT_NEAR(right, expected, 2e-4);
         }
     }
+}
+
+static double ToneLevel(const std::vector<float>& x, double hz) {
+    double re = 0, im = 0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        const double w = .5 - .5 * std::cos(2 * M_PI * i / (x.size() - 1));
+        re += x[i] * w * std::cos(2 * M_PI * hz * i / 48000);
+        im += x[i] * w * std::sin(2 * M_PI * hz * i / 48000);
+    }
+    return std::hypot(re, im);
+}
+
+TEST(VoiceMirageDoc, UltrasonicImagesDoNotFoldIntoTheAudioBand) {
+    // The DAC's first upper image of a 5 kHz tone sits near 34.4 kHz. A box
+    // average over each host frame folded it to 13.6 kHz at -26 dB.
+    std::vector<int16_t> pcm(30000 * 2);
+    for (size_t i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t(std::lround(29000 * std::sin(2 * M_PI * 5000 * i / 30000.)));
+    VoiceManager player;
+    player.Init(48000);
+    auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+    p.sample_rate_hz = 30000;
+    p.playback = WaveX::Audio::Playback::MirageDoc32;
+    player.Trigger(p);
+    std::vector<float> left(48 * 427), right(left.size());  // whole 48-frame blocks
+    for (size_t at = 0; at < left.size(); at += 48)
+        player.Render(left.data() + at, right.data() + at, 48);
+    left.erase(left.begin(), left.begin() + 4096);
+    const double scan = 8000000. / 272, tone = 5000. / 30000 * 522 / 512 * scan;
+    const double fundamental = ToneLevel(left, tone);
+    const double folded = ToneLevel(left, 48000 - (scan + tone));
+    EXPECT_LT(20 * std::log10(folded / fundamental), -70);
 }
 
 TEST(VoiceMirageDoc, LongRegionAndChunkPartitionKeepStateWithoutChipAddressWrapping) {

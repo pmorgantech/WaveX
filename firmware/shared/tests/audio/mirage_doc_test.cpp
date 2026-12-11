@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <vector>
 
 using namespace WaveX::Audio::MirageDoc;
 TEST(MirageDocReference, SelectedClockAndNativeAccumulatorAddressing) {
@@ -57,4 +58,41 @@ TEST(MirageDocReference, SignedEightBitLevelsPreserveSilenceAndSaturate) {
     EXPECT_EQ(Quantize(-32768), -32512);  // code 0 is the chip's end marker
     for (int value = -32768; value <= 32767; ++value)
         EXPECT_EQ(Quantize(static_cast<int16_t>(value)) % 256, 0);
+}
+TEST(MirageDocReference, StepTableRunsFromSilenceToTheFullStep) {
+    std::vector<float> table(StepTableSize);
+    BuildSteps(table.data());
+    EXPECT_NEAR(table[0], -1.f, 1e-6f);  // edge at the frame's end: nothing yet
+    EXPECT_NEAR(table[StepPhases * StepTaps + StepTaps - 1], 0.f, 1e-6f);
+    EXPECT_NEAR(table[StepTaps / 2], -.5f, 1e-6f);  // centered: half the step
+    // Row StepPhases continues row 0 one tap later: the grid is seamless.
+    for (uint32_t j = 0; j + 1 < StepTaps; ++j)
+        EXPECT_EQ(table[StepPhases * StepTaps + j], table[j + 1]);
+    float previous = -1.f;
+    for (uint32_t j = 0; j < StepTaps; ++j)
+        for (uint32_t p = 0; p < StepPhases; ++p) {
+            const float value = table[p * StepTaps + j];
+            EXPECT_GT(value, -1.1f);
+            EXPECT_LT(value, .1f);  // Gibbs ripple stays bounded
+            if (j == StepTaps / 2 && p > 0)
+                EXPECT_GT(value, previous);  // monotonic through the edge
+            previous = value;
+        }
+}
+TEST(MirageDocReference, HeldLevelsSettleExactlyAfterTheStepWindow) {
+    std::vector<float> table(StepTableSize);
+    BuildSteps(table.data());
+    HoldClock clock;
+    clock.Init(48000);
+    clock.left = 12800;
+    clock.right = -6400;
+    clock.Edge(table.data(), .3f, 12800 / 32768.f, -6400 / 32768.f, true);
+    float left = 0, right = 0;
+    for (uint32_t n = 0; n < StepTaps; ++n)
+        clock.Take(left, right, true);
+    clock.Take(left, right, true);
+    EXPECT_FLOAT_EQ(left, 12800 / 32768.f);
+    EXPECT_FLOAT_EQ(right, -6400 / 32768.f);
+    clock.Take(left, right, false);  // mono reads the left ring only
+    EXPECT_FLOAT_EQ(right, left);
 }

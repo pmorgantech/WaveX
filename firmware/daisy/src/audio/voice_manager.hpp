@@ -466,6 +466,7 @@ class VoiceManager {
         track_bindings_.fill(1);
         note_pitch_.Init();
         InitModulationExpTable();
+        Audio::MirageDoc::BuildSteps(doc_steps_.data());
         SetTempo(120);
         live_pitch_scales_.fill(1.0f);
         live_pan_offsets_.fill(0.0f);
@@ -1193,7 +1194,7 @@ class VoiceManager {
                     uint32_t frame = 0;
                     bool ended = false;
                     RAW_DSP_BEGIN(source_cycles);
-                    StereoFrame s = ReadSource(v, frame, ended);
+                    StereoFrame s = ReadSource(v, doc_steps_.data(), frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
                     if (ended)
@@ -1203,7 +1204,8 @@ class VoiceManager {
                     if (v.bench_source.sample) {
                         uint32_t second_frame = 0;
                         bool second_ended = false;
-                        const auto second = ReadSource(v.bench_source, second_frame, second_ended);
+                        const auto second = ReadSource(
+                            v.bench_source, doc_steps_.data(), second_frame, second_ended);
                         s.left += second.left * v.bench_source.source_level;
                         s.right += second.right * v.bench_source.source_level;
                         if (!second_ended)
@@ -1364,7 +1366,7 @@ class VoiceManager {
                     }
                     uint32_t frame = 0;
                     bool ended = false;
-                    StereoFrame s = ReadSource(v, frame, ended);
+                    StereoFrame s = ReadSource(v, doc_steps_.data(), frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
                     if (ended)
@@ -1699,12 +1701,13 @@ class VoiceManager {
         return {mono, mono};
     }
 
-    // The DOC reads on its scan clock. The host converter integrates each
-    // held DAC interval over the current output frame (a box aperture). This
-    // blends DAC steps, never neighboring WaveRAM addresses. It is bounded
-    // and suppresses host-grid edge error, but is not an ideal bandlimit or
-    // a measured Mirage analog reconstruction filter. Kept out of ITCM.
+    // The DOC reads on its scan clock and holds each level for a whole scan.
+    // Every DAC edge is rendered as a band-limited step at its exact time
+    // within the host frame (MirageDoc::BuildSteps), so the staircase's
+    // ultrasonic images are removed instead of folding into the audio band.
+    // Output lags MirageDoc::StepTaps/2 frames. Kept out of ITCM.
     [[gnu::noinline]] static StereoFrame ReadDoc(VoiceSampleState& v,
+                                                 const float* steps,
                                                  uint32_t& frame,
                                                  bool& ended) {
         auto read = [&]() {
@@ -1712,10 +1715,12 @@ class VoiceManager {
             v.doc.left = Audio::MirageDoc::Quantize(static_cast<int16_t>(value.left * 32768.f));
             v.doc.right = Audio::MirageDoc::Quantize(static_cast<int16_t>(value.right * 32768.f));
         };
-        if (v.doc.First())
-            read();
-        const float left = v.doc.left * (1.f / 32768.f);
-        const float right = v.doc.right * (1.f / 32768.f);
+        if (v.doc.First()) {
+            read();  // the DAC steps up from silence at the note's start
+            v.doc.Edge(
+                steps, 1.f, v.doc.left * (1.f / 32768.f), v.doc.right * (1.f / 32768.f), v.stereo);
+        }
+        const int16_t left = v.doc.left, right = v.doc.right;
         const float after = v.doc.Step();
         if (after > 0 || v.doc.phase == 0) {
             if (v.loop || v.phase.Frame() < v.end_frame - 1)
@@ -1725,18 +1730,25 @@ class VoiceManager {
             if (v.loop && v.phase.Frame() >= v.loop_end)
                 v.phase.SubtractFrames((v.phase.Frame() - resume) / length * length);
             read();
+            v.doc.Edge(steps,
+                       after,
+                       (v.doc.left - left) * (1.f / 32768.f),
+                       (v.doc.right - right) * (1.f / 32768.f),
+                       v.stereo);
         } else {
             frame = v.loop ? v.phase.Frame() : std::min(v.phase.Frame(), v.end_frame - 1);
             ended = !v.loop && frame >= v.end_frame - 1;
         }
-        return {left + (v.doc.left * (1.f / 32768.f) - left) * after,
-                right + (v.doc.right * (1.f / 32768.f) - right) * after};
+        StereoFrame out;
+        v.doc.Take(out.left, out.right, v.stereo);
+        return out;
     }
     [[gnu::always_inline]] static inline StereoFrame ReadSource(VoiceSampleState& v,
+                                                                const float* doc_steps,
                                                                 uint32_t& frame,
                                                                 bool& ended) {
         return v.playback == Audio::Playback::MirageDoc32
-                   ? ReadDoc(v, frame, ended)
+                   ? ReadDoc(v, doc_steps, frame, ended)
                    : ReadLinearOrHeld(v, frame, ended, v.playback == Audio::Playback::Held);
     }
 
@@ -1918,6 +1930,8 @@ class VoiceManager {
     }
     // Const observation resolves only lazy, callback-owned DSP initialization.
     mutable std::array<VoiceInstance, WAVEX_NUM_VOICE_INSTANCES> voices_{};
+    // Band-limited DAC step shapes for DOC32 playback, built once at Init.
+    std::array<float, Audio::MirageDoc::StepTableSize> doc_steps_{};
     std::array<PendingDsp, WAVEX_NUM_VOICE_INSTANCES> pending_dsp_{};
     mutable uint64_t pending_dsp_mask_ = 0;
     bool defer_dsp_ = false;

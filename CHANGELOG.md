@@ -59,6 +59,13 @@ versioning and release process.
 
 ### Changed
 
+- Mirage DOC32 playback renders each DAC step band-limited at its exact
+  time instead of averaging the held level over each output frame. The
+  DAC's ultrasonic images no longer fold into the audible band: a 5 kHz
+  tone's image at 13.6 kHz fell from −26 dB to below −85 dB. Response is
+  flat to 15 kHz and −1.8 dB at 20 kHz; DOC32 voices lag the other playback
+  modes by 8 frames (0.17 ms).
+
 - EII prep follows the Emulator II's hardware path (service manual; the
   open-source eii-emu, emu2utils and ConvertWithMoss): 27,778 Hz (was
   27,700, 4.8 cents flat), the S3528 7th-order elliptic input filter at

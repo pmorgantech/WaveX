@@ -459,19 +459,29 @@ Disable seam crossfade for unblended reads. Large increments wrap loops with
 bounded integer remainder arithmetic; no per-edge traversal depends on pitch.
 
 The 48 kHz converter uses an exact rational scan phase (125/204 scans per
-output frame) and integrates the held signal over each host-frame interval.
-At most one scan edge occurs per interval. This box aperture over `[n/48000, (n+1)/48000)` blends DAC
-steps at fractional times; it never interpolates WaveRAM addresses. Its extra
-`sinc(f/48000)` aperture response is a declared host-conversion approximation,
-not an ideal anti-alias filter or measured analog reconstruction. Residual
-above-24-kHz image foldover and analog filtering need measured refinement.
+output frame); at most one scan edge falls in each output interval. Each DAC
+edge is rendered as a band-limited step at its exact fractional time
+(2026-12-10): an integrated Kaiser-windowed sinc (beta 6, cutoff 0.46 of the
+host rate, 16 taps, 64 interpolated phases), accumulated in a 16-frame ring
+per channel. The held staircase's images above 28 kHz used to fold below
+20 kHz. A box average over each host frame put a 5 kHz tone's image at
+13.6 kHz, −26 dB; it is now at the measurement floor, −85 to −100 dB, across
+the harness's 1–12 kHz tones at root and +7 semitones. The passband is flat to
+15 kHz, −0.3 dB at 18 kHz and −1.8 dB at 20 kHz; images between 24 and 28 kHz
+still fold, but only into 20–24 kHz. In-band DAC images (scan rate minus the
+tone, when below 24 kHz) are kept, as the hardware produces them. DOC32 output
+lags the other playback modes by 8 frames (0.17 ms). This is an ideal
+host-side bandlimit, not a measured Mirage analog reconstruction or output
+filter; WaveRAM addresses are still never interpolated.
 Note-on starts with address zero relative to the region and a scan at time zero;
 clock/cursor survive render slices, pitch edits and loops. Per-note scan phase
 is a deterministic adapter choice, not the original chip's global voice-slot
 phase or measured note-on latency. Host test engines
 below the selected scan rate fall back to Held; production remains 48 kHz.
 
-DOC state adds 12 bytes per source. Source initialization, optional frequency
+DOC state adds 144 bytes per source (the step ring is 128 of them), plus one
+4,160-byte step table per engine, built at Init; both live in DTCM.
+Source initialization, optional frequency
 math and DOC reads are selected into copied cacheable CPU D2 SRAM to keep the
 profiling image inside ITCM; the ELF placement audit guards emitted bodies.
 Host reference/persistence tests and selected connected-board checks are tracked
