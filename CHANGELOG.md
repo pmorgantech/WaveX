@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Daisy profiling builds time the sequencer's stages as separate profiler
+  zones: `seq_drain`, `seq_commands`, `seq_tick`, `seq_arp`, `seq_gates`,
+  `seq_admit` and `live_observe`. They are the baseline for moving the
+  sequencer out of the audio callback (roadmap 2.S S1); normal images are
+  unchanged.
+
 - Process keeps the original and the processed copy resident as an A/B
   pair: slot 0 on the Process page offers Hear original / Hear processed,
   which swaps the zone's binding for the next notes. Undo from either

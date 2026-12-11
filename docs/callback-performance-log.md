@@ -10921,6 +10921,102 @@ blocks, callback detail off).
 Captures: `logs/stereo-0-ladder-20261211-{073826,075129}` (`.log`/`.json`);
 images `logs/doc-blep-{before,after}-profile.bin`.
 
+## Sequencer-context baseline (2.S S1) — 2026-12-11
+
+Baseline for [roadmap 2.S](roadmap.md#2s--sequencer-out-of-the-audio-callback):
+what each sequencer stage costs inside the callback today, before any of it
+moves to the [sequencer context](features/sequencer-context.md). The
+callback-detail image no longer links (AXI heap reserve; roadmap backlog), so
+S1 adds ordinary profiler zones instead. They print avg/max per 5 s window,
+not the stages of one peak block:
+
+| Zone | Covers | 2.S |
+|---|---|---|
+| `seq_drain` | all of `drain_sequencer`, render slices included | parent |
+| `seq_commands` | command drain and Pattern ops (`SeqCommands`) | moves (S3) |
+| `seq_tick` | transport tick: scheduler, exchange, publish, commits (`SeqTick`) | moves (S3) |
+| `seq_arp` | arp generation and the event sort (`ArpGenerate`, `SeqSort`) | moves (S4) |
+| `seq_gates` | arp and sequence gate preparation, per render slice | moves (S3/S4) |
+| `live_observe` | live-input observer: arp input and live recording, row copy included; nests in `voice_events` | moves (S4) |
+| `seq_admit` | `TriggerBatch`: resolution, admission, materialization, locks | stays |
+
+`MapRefresh` runs in the live-note drain and is only inside `voice_events`
+here.
+
+The image is 64081f2a plus the S1 zones as a profiling build (QSPI `-O2`,
+480 MHz, 48 kHz/48-frame blocks, callback detail off), SHA-256
+`17900cee855fe1ccaf8b01cc2affd6663f0c16ab876c3c7475eac2e1f50dfe72`.
+The workload is the 2026-12-10 2.C gate's, ladder topology.
+
+| Run | Duration | Windows / calls | Mean | Peak | Decision |
+|---|---:|---:|---:|---:|---|
+| Ladder, 2.C + S1 zones | 610.4 s | 122 / 610,000 | 197,725 (41.2%) | 298,832 (62.26%) | STAY |
+
+The peak matches the 2026-12-10 gate (61.93%), so the zones cost little. No
+inner call reached 70%, no windows were missing, and there were no stream
+underruns or drops.
+
+Per zone over the run, as cycles (share of the 480,000 budget):
+
+| Zone | Calls / window | Mean per block | Max |
+|---|---:|---:|---:|
+| `seq_drain` | 5,003 | 187,877 (39.1%) | 242,692 (50.6%) |
+| `seq_commands` | 5,003 | 182 (0.04%) | 10,719 (2.2%) |
+| `seq_tick` | 5,003 | 5,600 (1.2%) | 27,066 (5.6%) |
+| `seq_arp` | 5,003 | 846 (0.2%) | 22,254 (4.6%) |
+| `seq_gates` | 5,063 | 1,092 (0.2%) | 6,283 (1.3%) |
+| `live_observe` | 13 | 19 (0.0%) | 9,285 (1.9%) |
+| `seq_admit` | 100 | 460 (0.1%) | 61,836 (12.9%) |
+| `voice_events` | 5,003 | 5,055 (1.1%) | 62,310 (13.0%) |
+| `voice_modulation` | 5,063 | 17,625 (3.7%) | 33,223 (6.9%) |
+| `voice_render` | 5,063 | 159,787 (33.3%) | 169,786 (35.4%) |
+
+- The stages that move average **7,739 cycles per block (1.6%)**. The
+  callback's mean falls by about that much and the context's grows by the
+  same amount; the gate counts both.
+- In the four highest-peak windows (296–299k) the moving stages' maxima are
+  about `seq_tick` 26k, `seq_arp` 6k, `seq_gates` 6k, `seq_commands` 4k and
+  `live_observe` 8–9k. Together that is at most about 51k, 10.6% of a block,
+  if they coincide. These are window maxima, not one block's stages.
+- `seq_tick`'s maximum is steady: 25.7–27.1k in every window (median 26.1k).
+  It is a recurring step-boundary cost, not a rare event. `seq_arp` reached
+  22k in one window; its median maximum is 5.9k.
+- What stays is larger: `seq_admit` peaks at 61.8k and live-note admission
+  (`voice_events`) at 62.3k. The peak windows are render (~168k), the
+  sequencer drain (~240k, render included) and a live-note burst (~60k)
+  together.
+- Live recording (`live_observe`) costs 7.5k cycles per live note on average,
+  9.3k at most, row copy included. That is under 2% of a block.
+
+**Clear burst.** `bench_row_sync.py` on the same image, straight after the
+run (the 2.C Patterns still playing until the first clear emptied them).
+40/40 launches were confirmed in each phase.
+
+| Phase | Callback max | `seq_commands` max | `seq_tick` max |
+|---|---:|---:|---:|
+| Playing, no edits | 245,820 (51.2%) | 3,507 | 16,542 |
+| Launching slots 1/2 | 247,678 (51.6%) | 3,489 | 28,724 |
+| Launch + 16-Track mute `SEQBURST` | 244,816 (51.0%) | 6,203 | 27,940 |
+| Launch + 16-Track clear `SEQBURST` | 309,034 (64.4%) | 103,421 (21.5%) | 117,907 (24.6%) |
+
+- Sixteen `CLEAR_TRACK` ops in one drain cost about 100k cycles in the drain
+  and about 118k in the commit at the next step boundary. The two land in
+  different blocks. The loaded worst case was 64.4%: under the 70% gate,
+  above the roadmap's 10%-of-a-block revisit threshold for each part.
+- It is not the row copy: the mute burst copies and commits the same sixteen
+  rows for 6k and 28k. Attributing the clear cost needs the detail image.
+- A real clear is one Track per user action; sixteen in one drain needs a
+  backed-up queue, as with the mute burst.
+
+**Memory.** Profiling image link: `RAM_D2` 193,472 / 262,144 bytes (73.8%),
+`RAM_D2_DMA` 22,268 / 32,768, AXI `SRAM` 507,112 / 524,288 (96.7%: 17,176
+bytes above `end`, 792 over the 16 KiB heap reserve), `ITCMRAM` 60,944 /
+65,536 (93.0%).
+
+Captures: `logs/stereo-0-ladder-20261211-092007` (`.log`/`.json`); clear
+burst in `logs/daisy.log` windows 142–199 of that boot; image
+`logs/s1-seq-baseline-profile.bin`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

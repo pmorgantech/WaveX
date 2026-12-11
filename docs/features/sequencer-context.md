@@ -113,8 +113,10 @@ and one being read, need about 5–8 KB. Bounds are compile-time constants with
 `static_assert`s; nothing can overflow at run time.
 
 **Placement.** The CPU-only part of D2 SRAM, not the first 32 KiB DMA region.
-It was 55% used (140.3 KB) at the last size-log measurement (2026-09-27). AXI
-SRAM has too little margin. S2 records before/after region usage
+On the S1 profiling image (2026-12-11) `RAM_D2` holds 193,472 of 262,144
+bytes (73.8%; about 67 KB free), callback code included. AXI SRAM has too
+little margin: the profiling image leaves about 17 KB above `end`, against a
+16 KiB heap reserve the linker asserts. S2 records before/after region usage
 ([size log](../firmware-size-log.md)).
 
 **Ring.** Two slots with release/acquire indices. The context publishes a slot
@@ -263,7 +265,7 @@ Decided in S0 (2026-12-11):
 
 Measure before relying on them:
 
-- current D2 SRAM free space (the last figure is from 2026-09-27);
 - the context's worst case on the combined 2.C workload, with its code in
   QSPI;
-- the current cost of each stage that moves (S1).
+- the current cost of each stage that moves: measured in S1
+  ([callback log](../callback-performance-log.md#sequencer-context-baseline-2s-s1--2026-12-11)).

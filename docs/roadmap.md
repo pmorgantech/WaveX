@@ -172,6 +172,9 @@ Stages, one verified commit each:
    observer), and of those that stay (`MapRefresh`, `SeqResolve`, `SeqLocks`,
    admission). Also measure the clear-burst and live-record row copies, which
    are still unmeasured. Record current D2 SRAM usage.
+   *Done 2026-12-11* ([callback log](callback-performance-log.md#sequencer-context-baseline-2s-s1--2026-12-11)).
+   S3 must budget for the 16-Track clear burst: about 100k cycles in the drain
+   and 118k in the commit.
 2. **S2: context skeleton.** Add the PendSV handler, its counters (normal
    images, console verb, `DiagPushMessage`), the empty prepared-block ring and
    the feedback queue. There is no behaviour change; measure the overhead.
@@ -1174,10 +1177,12 @@ project/bank/preset APIs (`sfz_loader.cpp` 2312–2882, 3304–4120), and
   4,098–12,712 cycles and `seq_mirror` 1,825–13,644 in peak blocks (≤3% of
   a block each); Song exit is 12–13k cycles since the October fix. The ESP32
   sends one `CLEAR_TRACK` per user action (current Track only), so sixteen
-  clears in one drain needs a backed-up queue, like the mute burst. Only
-  the clear burst and recorder row copies remain unmeasured: run
-  `SEQBURST 10 0` and a live-record take on the detail image before
-  changing anything.
+  clears in one drain needs a backed-up queue, like the mute burst.
+  *Measured 2026-12-11 (2.S S1):* the 16-Track clear burst costs about
+  100k cycles in the drain and 118k in the commit, in separate blocks, with
+  a 64.4% worst callback under the 2.C load; the mute burst over the same
+  rows costs 6k and 28k, so the row copy is not the cost. Live recording
+  costs at most 9.3k per note.
   - *Structural option (proposed 2026-12-09, deferred 2026-12-09):* apply pattern
     ops on the Daisy **main loop** to the staging Pattern instead of in the
     callback, and publish by pointer swap at the step boundary. The callback

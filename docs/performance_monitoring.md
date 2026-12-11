@@ -212,8 +212,11 @@ PROFILE_END(my_section);
 Real zones already registered in `audio_engine.cpp`: `audio_callback`,
 `voice_events`, `voice_modulation`, `voice_render`,
 `wav_pump_io`, `format_conversion`, `ring_buffer_push`, `prebuffer_audio`,
-`sd_refill` — grep `PROFILE_SCOPE`/`PROFILE_REGISTER_ZONE` there for live
-examples.
+`sd_refill`, and the sequencer stages `seq_drain`, `seq_commands`,
+`seq_tick`, `seq_arp`, `seq_gates`, `seq_admit` and `live_observe` (roadmap
+2.S S1; nesting in the
+[callback log](callback-performance-log.md#sequencer-context-baseline-2s-s1--2026-12-11)) —
+grep `PROFILE_SCOPE`/`PROFILE_REGISTER_ZONE` there for live examples.
 
 Call `Profiler::TakeWindow()` once from foreground before printing. It returns
 an immutable `ProfileWindow` (`zones`, `count`, `sequence`), valid until the
@@ -784,8 +787,9 @@ costs the same whether the PPA is helping or not.
 
 ### Voice-path attribution
 
-Profiling builds split the callback into `voice_events` (queued notes,
-live controls and sequencer dispatch), `voice_modulation` and `voice_render`.
+Profiling builds split the callback into `voice_events` (queued live notes
+and live controls), `seq_drain` (the sequencer, render slices included),
+`voice_modulation` and `voice_render`.
 These nested zone maxima need not occur in the same callback. The complete
 `audio_callback` measurement remains the capacity gate. Selective ITCM
 placement and the inlined source reader are measured in

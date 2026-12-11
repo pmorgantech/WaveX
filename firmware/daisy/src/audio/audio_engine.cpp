@@ -129,6 +129,19 @@ PROFILE_DEFINE_ZONE(format_conversion);
 PROFILE_DEFINE_ZONE(ring_buffer_push);
 PROFILE_DEFINE_ZONE(prebuffer_audio);
 PROFILE_DEFINE_ZONE(sd_refill);
+// Sequencer driver stages (roadmap 2.S S1). seq_drain is inclusive: it nests
+// the render slices (voice_modulation, voice_render). seq_commands, seq_tick,
+// seq_arp and seq_gates move to the sequencer context in S3/S4; seq_admit
+// (resolution, admission, materialization, locks) stays in the callback.
+// live_observe (arp input + live recording, row copy included) nests in
+// voice_events and moves in S4.
+PROFILE_DEFINE_ZONE(seq_drain);
+PROFILE_DEFINE_ZONE(seq_commands);
+PROFILE_DEFINE_ZONE(seq_tick);
+PROFILE_DEFINE_ZONE(seq_arp);
+PROFILE_DEFINE_ZONE(seq_gates);
+PROFILE_DEFINE_ZONE(seq_admit);
+PROFILE_DEFINE_ZONE(live_observe);
 
 static DaisySeed* s_hw = nullptr;
 static bool s_sample_memory_available = false;
@@ -427,6 +440,7 @@ static StopState StopTracks(uint16_t tracks) {
 // Returns true if any trigger was applied - the paraphonic envelope's
 // note-on edge (item 5).
 static WAVEX_ITCM_CODE_NAMED("live.Observe") void ObserveLiveInput(void*, LiveNoteEvent& event) {
+    PROFILE_SCOPE(live_observe);
     s_arps.Get().Input(event);
     SeqTransport().RecordInput(
         event.id.source, event.id.note, event.id.serial, event.velocity, event.tracks);
@@ -482,9 +496,13 @@ struct RenderSliceContext {
 
 static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     const RenderSliceContext& context, uint16_t offset, uint16_t frames, uint64_t start) {
-    s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
-    s_voice_manager.PrepareSequenceGates(
-        start, frames, [&](double tick) { return SeqTransport().scheduler().FrameAtTick(tick); });
+    {
+        PROFILE_SCOPE(seq_gates);
+        s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
+        s_voice_manager.PrepareSequenceGates(start, frames, [&](double tick) {
+            return SeqTransport().scheduler().FrameAtTick(tick);
+        });
+    }
     {
         PROFILE_SCOPE(voice_modulation);
         CALLBACK_DETAIL_SCOPE(Modulation);
@@ -515,6 +533,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
 // function-template instantiation in QSPI despite its named ITCM attribute.
 [[gnu::noinline]] static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(
     AudioHandle::OutputBuffer out, size_t size, bool metering, bool live_note_on) {
+    PROFILE_SCOPE(seq_drain);
     CALLBACK_DETAIL_SCOPE(Sequencer);
     const auto block_size = static_cast<uint16_t>(size);
     const auto& midi_sources = s_midi_modulation.Acquire();
@@ -527,6 +546,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     SeqPatternRequestMessage notes_request;
     WaveX::Sequencer::SequencerCommand command;
     {
+        PROFILE_SCOPE(seq_commands);
         CALLBACK_DETAIL_SCOPE(SeqCommands);
         // At most 32 commands: the sole producer is the interrupted foreground.
         // Only a Song-exit preparation miss defers the ordered suffix. Stop has
@@ -614,6 +634,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     bool cleanup_holds_only = false;
     size_t event_count;
     {
+        PROFILE_SCOPE(seq_tick);
         CALLBACK_DETAIL_SCOPE(SeqTick);
         event_count = SeqTransport().Tick(events, WaveX::Sequencer::kMaxEventsPerTick);
         {
@@ -643,6 +664,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
         s_voice_manager.SetTempo(SeqTransport().scheduler().Tempo());
     }
     size_t arp_count;
+    PROFILE_BEGIN(seq_arp);
     {
         CALLBACK_DETAIL_SCOPE(ArpGenerate);
         arp_count = s_arps.Get().Events(SeqTransport().scheduler(),
@@ -662,6 +684,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
             return a.frame < b.frame || (a.frame == b.frame && a.track < b.track);
         });
     }
+    PROFILE_END(seq_arp);
     static uint32_t lock_notice_count = 0;
     const auto& notice = SeqTransport().LockNotice();
     if (notice.count != lock_notice_count) {
@@ -698,6 +721,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
             for (size_t i = begin; i < end; ++i)
                 if (events[i].lane != 0xff)
                     s_voice_manager.EndSequenceLane(events[i].track, events[i].lane, 0);
+            PROFILE_BEGIN(seq_admit);
             const auto admitted = s_voice_manager.TriggerBatch(
                 static_cast<uint16_t>(end - begin),
                 [&](uint16_t request) {
@@ -734,6 +758,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                     if (event.arp)
                         s_arps.Get().Admit(event, group, s_voice_manager, RecordArp);
                 });
+            PROFILE_END(seq_admit);
             any_trigger = admitted != 0 || any_trigger;
         }
         begin = end;
@@ -2512,6 +2537,13 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     PROFILE_REGISTER_ZONE(ring_buffer_push);
     PROFILE_REGISTER_ZONE(prebuffer_audio);
     PROFILE_REGISTER_ZONE(sd_refill);
+    PROFILE_REGISTER_ZONE(seq_drain);
+    PROFILE_REGISTER_ZONE(seq_commands);
+    PROFILE_REGISTER_ZONE(seq_tick);
+    PROFILE_REGISTER_ZONE(seq_arp);
+    PROFILE_REGISTER_ZONE(seq_gates);
+    PROFILE_REGISTER_ZONE(seq_admit);
+    PROFILE_REGISTER_ZONE(live_observe);
 
 #if WAVEX_ANALOG_CV_ENABLED
 #if WAVEX_CV_BACKEND == WAVEX_CV_BACKEND_MCP4728
