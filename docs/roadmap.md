@@ -148,82 +148,49 @@ Reference: Drumboy Pro (open source, STM32H723) runs its sequencer in a timer
 interrupt below audio priority, and its audio block only copies in hits that
 are already prepared ([comparison](#drumboy-pro-comparison--2026-12-11)).
 
-**Today** `drain_sequencer` (`audio_engine.cpp`) runs inside the callback:
-the command queue (transport, Pattern ops, slot edits, MIDI clock),
-`BuildSlotPage`/`BuildNotes` readback, Pattern exchange and step-boundary
-commits, the scheduler tick, arp event generation and sort, the global LFO
-tick, voice-map `Select`/`Describe`/`Materialize`, parameter locks, the live
-recorder, and playhead and lock-notice publication. Of these, only admission,
-voice setup and rendering need the callback's voice state.
-
-**Target.** A **sequencer context**: one software-pended interrupt below the
-SAI DMA priority and above the UART, pended by the callback as it exits. It
-owns the transport, scheduler, Patterns, arp generation and voice-map
-resolution, and it prepares block N+L as one bounded *prepared block*. That
-block holds frame-offset trigger records with every layer's
-`VoiceTriggerParams` materialized and locked, lane-end and cut operations with
-their offsets, the mute mask, and the tempo/tick-to-frame anchor that sequence
-gates need. The callback pops the prepared block for its own frame, applies
-lane ends, runs admission (stealing needs live voice state) and renders the
-slices. It never reads Pattern or transport state. There is still no RTOS:
-this is a third fixed-priority level, so the two-level rationale in
-architecture §4.2 and the priority list in §7 change with it.
-
-**What this buys, and what it does not.** It removes control-plane bursts
-(edit commits, readback copies, resolution of coincident events) from the
-callback's worst case. Sequencer code also no longer needs ITCM, which frees
-room for render code. It does not reduce total CPU, because the sequencer
-context must still finish inside the period. The
+**Design (S0, done 2026-12-11):** [sequencer context](features/sequencer-context.md).
+A PendSV handler at priority 7, pended by the callback as it exits, owns the
+transport, scheduler, Patterns, arp generation, recorder and gate timing. It
+prepares the next block as a bounded list of frame-offset operations
+(Trigger, Release, End lane, Cut, Mixer recall). The callback applies them in
+frame order. Preset resolution, admission, materialization, parameter locks
+and round-robin stay in the callback, because they need the voices' state at
+that frame; sound and voice allocation do not change. Transport and edits take
+effect one block (1 ms) later. MIDI clock in and out are compensated. Live
+notes keep their current latency. Total CPU does not fall, so the
 [callback-headroom gate](performance_monitoring.md#callback-headroom-gate)
-must therefore measure the callback, the sequencer context, their sum per
-period, and the context's deadline misses. A lower callback peak alone does
-not pass. On the RT1170 the same context is the natural candidate for the M4
-core ([migration plan](rt1170-migration.md)).
+now takes its band from callback + context cycles per period and fails on any
+late block. On the RT1170 the same context is the natural candidate for the
+M4 core ([migration plan](rt1170-migration.md)).
 
 Stages, one verified commit each:
 
-1. **S0: design, no code.** Settle these in `architecture.md` §4.2/§7 and
-   `features/sequencer.md`:
-   - The lookahead depth L (1 or 2 blocks) and the miss policy: a late
-     prepared block either plays one block late and is counted, or is
-     dropped.
-   - Whether live notes stay in the callback at offset 0, or join the context
-     at +L ms. The arp-input and live-record observers move to the context
-     either way, through a callback-to-context event queue.
-   - The prepared block's size and placement. It holds up to
-     `kMaxEventsPerTick` events, each with four layers of `VoiceTriggerParams`.
-     AXI SRAM is about 96% full and static DTCM is capped.
-   - Transport latency (Play, Stop and seek take effect L blocks later) and
-     MIDI clock phase compensation.
-   - The gate definition above.
-2. **S1: baseline.** On the detail image and the combined 2.C workload,
+1. **S1: baseline.** On the detail image and the combined 2.C workload,
    record in the [callback log](callback-performance-log.md) the cycles of
-   every stage that will move: `SeqCommands`, `SeqTick`, `SeqExchange`,
-   `SeqPublish`, `ArpGenerate`, `SeqSort`, `SeqResolve`, `SeqLocks` and
-   `MapRefresh`. Also measure the clear-burst and live-record row copies,
-   which are still unmeasured.
-3. **S2: context skeleton.** Add the pended interrupt, its cycle and miss
-   counters (in normal images, through a console verb and
-   `DiagPushMessage`), and an empty prepared-block ring. There is no
-   behaviour change; measure the overhead.
-4. **S3: transport and Patterns.** Command drain, Pattern ops, exchange,
-   commits, readback, MIDI clock, the scheduler tick and playhead
-   publication move together, because they share ownership of `SeqTransport`.
-   The context emits frame-stamped events, and the callback still resolves
-   them.
-5. **S4: resolution.** Voice-map selection, materialization, parameter locks
-   and gate-frame computation move. The callback receives finished layer
-   parameters.
-6. **S5: arp, live recording and global LFO.** Arp generation and the live
-   recorder and erase move. Live-note observation reaches them through the
-   event queue.
-7. **S6: gate.** First, a host differential test: over recorded workloads,
+   every stage that moves (`SeqCommands`, `SeqTick`, `SeqExchange`,
+   `SeqPublish`, `ArpGenerate`, `SeqSort`, gate preparation, the live-input
+   observer), and of those that stay (`MapRefresh`, `SeqResolve`, `SeqLocks`,
+   admission). Also measure the clear-burst and live-record row copies, which
+   are still unmeasured. Record current D2 SRAM usage.
+2. **S2: context skeleton.** Add the PendSV handler, its counters (normal
+   images, console verb, `DiagPushMessage`), the empty prepared-block ring and
+   the feedback queue. There is no behaviour change; measure the overhead.
+3. **S3: transport, Patterns and gates.** Command drain, Pattern ops,
+   exchange, commits, Song changes, readback, capture, playhead, the scheduler
+   tick, tempo follower and clock out move together, because they share
+   `SeqTransport`. Gate ends, lane ends, cleanup and mixer-recall timing become
+   operations, because the callback can no longer reach the scheduler. Add the
+   MIDI clock in/out compensation.
+4. **S4: arp and live recording.** Arp generation and lifetimes (handles),
+   the recorder and live erase move. Live input, overflow releases, admission
+   results and Track stops reach them through the feedback queue.
+5. **S5: gate.** First, a host differential test: over recorded workloads,
    the old and new paths must produce identical trigger frames, layer
-   parameters and gate ends. Then run HV-005 sample-offset timing, the full
-   2.C combined workload under the new gate definition, and the one-hour
-   soak.
+   parameters and gate ends. Then run HV-005 sample-offset timing, MIDI clock
+   alignment against the current image, the full 2.C combined workload under
+   the new gate definition, and the one-hour soak.
 
-S2–S5 must each leave the sample-offset timing of sequenced events unchanged,
+S2–S4 must each leave the sample-offset timing of sequenced events unchanged,
 and each re-runs the 2.C workload before its commit.
 
 ### 2.P — Panel controls and MIDI I/O (physical integration)
@@ -616,6 +583,12 @@ the review:
 - **Shared send-bus effects.** This is an unscheduled idea, not an accepted
   design. Filters and effects on sends cost O(1) in the voice count. It is a
   product decision, not remediation.
+- **Stereo voices stay as built (user decision, 2026-12-11).** A stereo sample
+  is one voice instance using two of the eight channels, with one filter per
+  side before panning and shared envelopes, LFOs and modulation. Splitting it
+  into two mono voices panned left and right was considered and rejected: the
+  filter count is the same, modulation work doubles, and the two sides could
+  drift or be stolen separately.
 
 ### Startup Project — proposed
 

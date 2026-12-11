@@ -205,6 +205,15 @@ Bare-metal cooperative model — **two execution contexts only**:
 1. **Audio callback** (highest priority, DMA-driven, 48 kHz / block 48 = 1 ms): pulls decoded q15 frames from the ring buffer, mixes voices, updates meters, advances the 1 kHz control tick (envelopes, LFOs, CV staging). Never blocks (§1).
 2. **Main loop** (`main.cpp`): UART link servicing, message dispatch, `PumpWavIO()` (SD streaming producer), underrun logging, metrics, and (future) offline render jobs — all cooperative, chunked, and preemptible by audio DMA interrupts.
 
+**Planned (roadmap 2.S, design only):** a third context, the
+[sequencer context](features/sequencer-context.md), runs between these two as
+a PendSV handler at priority 7. It is pended by the callback and prepares the
+next block's sequencer operations. It owns the transport, scheduler, Patterns,
+arp generation, recorder and gate timing. The callback keeps resolution,
+admission and rendering. Still bare-metal with fixed priorities and no
+scheduler, so the RTOS rationale below is unchanged. Until S2 lands, the two
+contexts above are as-built.
+
 Key subsystems:
 
 - **Resident reconstruction**: oscillator-owned Interpolated/Held is captured in
@@ -797,7 +806,7 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 2. **DMA1/DMA2 cannot access DTCM** (0x20000000) or ITCM. Stack lives in DTCM by default — **never DMA to/from stack buffers**. SDMMC's IDMA requires AXI SRAM (D1); SDRAM is DMA-reachable but slow. All active SD paths, including `OnSampleLoad`, stage reads through aligned AXI-SRAM buffers before copying into SDRAM.
 3. **SDRAM accesses from the audio callback** should be sequential/batched (the q15 ring buffer does this); random single-word SDRAM access in the hot loop destroys the budget.
 4. **No blocking transactions on the main loop longer than ~10 ms** (lesson learned from the UART-era ESP32-restart hang: a 100 ms blocking TX froze the system when the peer disappeared). All link I/O needs a timeout and a stuck-queue recovery path.
-5. **Interrupt priorities**: audio SAI DMA highest (5/6); UART RX/TX DMA below audio (7); SPI link DMA below UART (10); SysTick lowest. Any ISR added must be justified against the 1 ms budget.
+5. **Interrupt priorities**: audio SAI DMA highest (5/6); UART RX/TX DMA below audio (7); SPI link DMA below UART (10); SysTick lowest. Any ISR added must be justified against the 1 ms budget. Planned (2.S): the sequencer context's PendSV at 7, the UART's level, so neither preempts the other ([design](features/sequencer-context.md#2-execution)).
 6. **QSPI-resident code** (app runs from QSPI via bootloader, `BOOT_QSPI`): `WAVEX_ITCM_CODE` places measured hot functions in the copied-at-boot `.itcm_text` section. UART4 DMA RX position handling uses it; the IRQ entry points stay in QSPI so no vector can target ITCM during its early-boot copy. Audio callback code must move only after before/after DWT measurement. The generated QSPI script includes `wavex_itcm_sections.ld` before its generic `.text` rule to select measured vendor SAI dispatch bodies and the shared exponential coefficient and CMSIS sine lookup tables; startup-used accessors and memory routines remain in QSPI. The tables are copied with the code before audio starts; their math functions remain in QSPI. The concrete sequencer driver, render-slice helper and live-note drain/observer use the same placement; verify emitted ELF addresses because the former function-template instance remained in QSPI despite its attribute.
 
 7. **Selected callback code in CPU D2 SRAM (as built):** `.wavex_callback_text`

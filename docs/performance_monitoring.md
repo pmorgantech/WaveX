@@ -380,6 +380,14 @@ The gate uses the **maximum raw DWT cycle count for the whole callback**.
 Smoothed average load is useful supporting telemetry, but it cannot pass this
 gate: one slow block can glitch even when the average looks comfortable.
 
+**From roadmap stage 2.S S2 onward (planned):** with the
+[sequencer context](features/sequencer-context.md#8-measurement) in place,
+the decision band below is taken from the **maximum callback + sequencer
+context cycles in the same period**. The callback alone is still reported. Any
+late or skipped prepared block, or any feedback-queue overflow, fails the gate
+whatever the band. Until S2 lands, the whole-callback maximum stays the
+measure.
+
 At the current target of 480 MHz, 48 kHz, and 48-sample blocks, the callback
 deadline is 480,000 cycles. The decision bands are:
 

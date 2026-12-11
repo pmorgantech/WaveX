@@ -48,6 +48,7 @@ implementation.
 | [hybrid-inter-mcu-link.md](features/hybrid-inter-mcu-link.md) | Proposed; no hybrid firmware yet | UART controls and confirming replies, SPI waveform/meters, ownership, interval telemetry and recovery gates |
 | [panel-controls.md](features/panel-controls.md) | Logical keys built; drivers partial | Panel key/LED model, input stages and MIDI hardware gates |
 | [sequencer.md](features/sequencer.md) | Callback preview built; panel and Track integration open | Sequencer timing, digital audition, ownership and Phase 2 gaps |
+| [sequencer-context.md](features/sequencer-context.md) | Design settled (2.S S0, 2026-12-11); not implemented | Moving sequencer control out of the audio callback: execution, prepared blocks, handles, feedback, timing rules and the gate |
 | [track-and-patch-model.md](features/track-and-patch-model.md) | Confirmed vocabulary; decisions taken 2026-09-04 | Sample Pool → Oscillator → Voice → Track → Pattern/Scene/Song hierarchy, the Bank, the single-oscillator Voice, workflows, and save boundaries |
 | [oscillator-sources.md](features/oscillator-sources.md) | Sampler boundary accepted; wavetable deferred | Sample oscillator (the Voice has one) and deferred Wavetable contracts behind the shared Voice/voice-instance path |
 | [voice-model.md](features/voice-model.md) | Sampler core and WXV read path built | Zones, note resolution, common Sample Pool ownership and persistence boundaries |

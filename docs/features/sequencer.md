@@ -30,6 +30,11 @@ pattern and clock commands into a fixed SPSC queue. The callback drains the
 queue before ticking, so foreground edits do not mutate a pattern being read
 by the scheduler.
 
+Roadmap stage 2.S moves this ownership to a separate
+[sequencer context](sequencer-context.md) that prepares each block ahead.
+Resolution, admission and rendering stay in the callback. This section
+describes the as-built path until that stage lands.
+
 The main loop prepares each Track's zones into immutable sample/parameter
 snapshots, excluding loading Tracks. A fixed engine-lifetime allocation from
 the existing SDRAM allocator holds the pending map and triple-buffer mailbox;
