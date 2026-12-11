@@ -374,7 +374,12 @@ be A/B'd against the original quickly. One stage, one verified commit, in this o
    cost is not yet measured (see Outstanding hardware verification).*
 8. **Research only.** Emax E-chip compression (the service manual says it is
    not companding), EII/DSS-1 reconstruction filters, Mirage NE570 input
-   compression and the stock OS oscillator count.
+   compression and the stock OS oscillator count. Also scope the EII's
+   playback side, which a capture recipe cannot reproduce: each channel's
+   variable sample clock and its S3528 reconstruction filter. A playback mode
+   like DOC32 is the likely shape. Separately, the older file-based Save As
+   EII flag (`sample_file_job.cpp`) still writes plain mu-law, not the
+   closed-loop DPCM of stage 4; migrate it to the shared coder or retire it.
 
 Listening acceptance stays with HV-043h/HV-043i.
 
