@@ -184,8 +184,14 @@ process. Metadata gain is retained for these three recipes. Rate and PCM are
 authoritative on Save/reload; no new recipe identity tag or on-disk version is
 introduced. Existing EII preparation provenance survives later processing.
 
+The common 64-tap capture filter is tabulated at 128 fractional phases; each
+output sample blends the two nearest phases (2026-12-10). Nearest-phase
+selection alone limited the resampler to 70 dB SINAD at 1 kHz and 50 dB at
+10 kHz. With blending, a host harness measures ~94 dB, the PCM16 floor, from
+100 Hz to 12 kHz, and the 12-bit recipes reach their 73 dB ideal at −1 dBFS.
+
 These are creative approximations, not measured circuit emulations. The common
-64-tap capture filter does not reproduce each machine's analog input/output
+filter does not reproduce each machine's analog input/output
 filters, converter nonlinearity, noise, internal coding or clock timing. Stereo
 support extends the original mono capture concept. Interpolated/Held remains
 independent and is never selected by processing or Undo. Compression/excitation

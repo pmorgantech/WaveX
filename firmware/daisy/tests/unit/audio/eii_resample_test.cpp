@@ -218,3 +218,49 @@ TEST(SamplerCapture, EveryLinearProfileFiltersBeforeQuantizingAndMapsLoopMarkers
     }
 }
 }  // namespace
+// Least-squares sine fit at a known frequency; returns SINAD in dB.
+static double SineSinad(const std::vector<int16_t>& y, double f, double fs) {
+    const double w = 2 * 3.141592653589793 * f / fs;
+    double s[3][3] = {}, r[3] = {};
+    const size_t a = 200, b = y.size() - 200;
+    for (size_t n = a; n < b; ++n) {
+        const double v[3] = {std::sin(w * n), std::cos(w * n), 1};
+        for (int i = 0; i < 3; ++i) {
+            r[i] += v[i] * y[n];
+            for (int j = 0; j < 3; ++j)
+                s[i][j] += v[i] * v[j];
+        }
+    }
+    for (int i = 0; i < 3; ++i)
+        for (int k = i + 1; k < 3; ++k) {
+            const double f2 = s[k][i] / s[i][i];
+            for (int j = i; j < 3; ++j)
+                s[k][j] -= f2 * s[i][j];
+            r[k] -= f2 * r[i];
+        }
+    double x[3];
+    for (int i = 2; i >= 0; --i) {
+        double t = r[i];
+        for (int j = i + 1; j < 3; ++j)
+            t -= s[i][j] * x[j];
+        x[i] = t / s[i][i];
+    }
+    double signal = 0, error = 0;
+    for (size_t n = a; n < b; ++n) {
+        const double m = x[0] * std::sin(w * n) + x[1] * std::cos(w * n);
+        signal += m * m;
+        error += (y[n] - m - x[2]) * (y[n] - m - x[2]);
+    }
+    return 10 * std::log10(signal / error);
+}
+TEST(SamplerCapture, TwelveBitProfilesReachTheirQuantizerFloorAtHighFrequencies) {
+    // Nearest-phase selection measured 49.8 dB here; ideal 12-bit at -1 dBFS is 73 dB.
+    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1}) {
+        std::vector<int16_t> source(44100);
+        for (size_t i = 0; i < source.size(); ++i)
+            source[i] = std::lround(29204 * std::sin(2 * 3.141592653589793 * 10000 * i / 44100));
+        Render r;
+        r.Run(source, 44100, 1, 32, op);
+        EXPECT_GT(SineSinad(r.output, 10000, r.job.Metadata().sample_rate), 71.) << int(op);
+    }
+}

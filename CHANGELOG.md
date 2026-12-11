@@ -47,6 +47,15 @@ versioning and release process.
 
 ### Changed
 
+- Capture recipes (EII prep, Emax, DSS-1, Mirage) blend between the
+  resampler's two nearest filter phases instead of using the nearest one.
+  The resampler alone measured 70 dB SINAD at 1 kHz and 50 dB at 10 kHz, so
+  the 12-bit recipes behaved like ~9-bit converters above 1 kHz; it now
+  measures ~94 dB (the PCM16 floor) at every tested frequency, and a −1 dBFS
+  tone through the Emax or DSS-1 recipe reaches the 12-bit ideal of 73 dB.
+  Offline processing costs two filter dot products per output sample instead
+  of one.
+
 - The Mirage-inspired capture recipe records at 29,412 Hz, the
   musician's manual's default 34 µs sample period and the DOC32 scan
   rate, instead of 30,000 Hz. A Mirage-recipe sample played in DOC32

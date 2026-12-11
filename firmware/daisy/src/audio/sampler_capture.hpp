@@ -15,7 +15,8 @@ namespace WaveX::AudioEngine {
 class SampleCapture {
    public:
     static constexpr uint32_t kRate = 27700, kTaps = 64, kPhases = 128;
-    static constexpr uint32_t kWorkspaceFloats = kTaps * kPhases + kTaps + 64;
+    // kPhases + 1 rows: output instants interpolate between adjacent phases.
+    static constexpr uint32_t kWorkspaceFloats = kTaps * (kPhases + 1) + kTaps + 64;
     static constexpr uint32_t kWorkspaceBytes = kWorkspaceFloats * sizeof(float);
     static uint32_t OutputFrames(uint32_t frames,
                                  uint32_t rate,
@@ -88,18 +89,22 @@ class SampleCapture {
                 sum += coefficients[tap];
             }
             arm_scale_f32(coefficients, 1.f / sum, coefficients, kTaps);
-            if (++phase_index_ == kPhases)
+            if (++phase_index_ > kPhases)
                 phase_ = normalize_ ? Phase::Scan : Phase::Output;
             return;
         }
-        float* window = work_ + kTaps * kPhases;
+        float* window = work_ + kTaps * (kPhases + 1);
         float* block = window + kTaps;
         const auto count =
             std::min<uint32_t>(std::min<uint32_t>(budget, 32), meta_.total_frames - position_);
         for (uint32_t i = 0; i < count; ++i) {
             const uint64_t numerator = uint64_t(position_ + i) * source_rate_;
             const uint32_t frame = numerator / meta_.sample_rate;
-            const uint32_t phase = (numerator % meta_.sample_rate) * kPhases / meta_.sample_rate;
+            // Nearest-phase selection alone limits SINAD to ~70 dB at 1 kHz and
+            // ~50 dB at 10 kHz; blending the two neighbours removes that timing error.
+            const uint64_t scaled = (numerator % meta_.sample_rate) * kPhases;
+            const uint32_t phase = static_cast<uint32_t>(scaled / meta_.sample_rate);
+            const float blend = float(scaled % meta_.sample_rate) / float(meta_.sample_rate);
             for (uint8_t channel = 0; channel < meta_.channels; ++channel) {
                 for (uint32_t tap = 0; tap < kTaps; ++tap) {
                     const int64_t at = int64_t(frame) + tap - 31;
@@ -107,8 +112,10 @@ class SampleCapture {
                         static_cast<uint32_t>(std::clamp<int64_t>(at, 0, source_frames_ - 1));
                     window[tap] = source_[index * meta_.channels + channel] * (1.f / 32768.f);
                 }
-                arm_dot_prod_f32(
-                    window, work_ + phase * kTaps, kTaps, block + i * meta_.channels + channel);
+                float lower, upper;
+                arm_dot_prod_f32(window, work_ + phase * kTaps, kTaps, &lower);
+                arm_dot_prod_f32(window, work_ + (phase + 1) * kTaps, kTaps, &upper);
+                block[i * meta_.channels + channel] = lower + (upper - lower) * blend;
             }
         }
         const uint32_t samples = count * meta_.channels;
