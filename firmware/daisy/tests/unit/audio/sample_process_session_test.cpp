@@ -340,9 +340,10 @@ TEST_F(SampleProcessSessionTest, AbSwapsBetweenOriginalAndCopyKeepingBothResiden
     ASSERT_NE(copy, original);
     EXPECT_STREQ(pool.Find(copy)->payload.meta.name, "original Mirage");
     EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_PROCESSED);
-    // Both versions are leased by the pair, so neither waits on the collector.
+    // The unbound original is leased by the pair, so it does not wait on the
+    // collector. The bound copy holds no lease: a lease would refuse its edits.
     EXPECT_FALSE(pool.Find(original)->retired);
-    EXPECT_EQ(pool.Find(copy)->leases, 1);
+    EXPECT_EQ(pool.Find(copy)->leases, 0);
     for (int round = 0; round < 3; ++round) {
         Request(SAMPLE_PROCESS_SWAP);
         ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
@@ -350,11 +351,13 @@ TEST_F(SampleProcessSessionTest, AbSwapsBetweenOriginalAndCopyKeepingBothResiden
         EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_ORIGINAL);
         EXPECT_EQ(session.Status().undo, 1);
         EXPECT_FALSE(pool.Find(copy)->retired);
+        EXPECT_EQ(pool.Find(copy)->leases, 1);  // unbound: kept by the pair
         Request(SAMPLE_PROCESS_SWAP);
         ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
         EXPECT_EQ(binding.zone.sample_id, copy);
         EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_PROCESSED);
         EXPECT_FALSE(pool.Find(original)->retired);
+        EXPECT_EQ(pool.Find(copy)->leases, 0);
     }
     EXPECT_EQ(source[0], 500);
 }

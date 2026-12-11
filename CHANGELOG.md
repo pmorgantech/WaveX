@@ -19,7 +19,9 @@ versioning and release process.
   version returns to the original and drops the copy. Copies are named
   `<source> <operation>` (for example `kick Mirage`), which Save offers as
   the file name. Swapping does not stop playback; publishing a process no
-  longer makes the retirement collector stop every Track either.
+  longer makes the retirement collector stop every Track either. The bound
+  copy stays editable (trim, loop) for the life of the pair; the original
+  stays locked as the Undo point.
 
 - Process offers DSS-1-inspired captures with the DSS-1's reduced DAC
   resolutions: 32 kHz with the 12-bit word cut to 10, 8, 7 or 6 bits by

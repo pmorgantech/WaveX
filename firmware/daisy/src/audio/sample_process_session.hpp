@@ -83,11 +83,19 @@ class SampleProcessSession {
         if (r.op == SAMPLE_PROCESS_SWAP) {
             const bool on_copy = before.zone.sample_id == undo_result_;
             const Zone& next = on_copy ? undo_before_.zone : undo_after_;
-            if (!CanSwap(r, before) ||
+            // The copy is leased only while unbound: a lease also blocks edits
+            // (SetEditParams), and the bound copy must stay trimmable.
+            const bool leased = CanSwap(r, before) && on_copy && pool_->Acquire(undo_result_);
+            if (!CanSwap(r, before) || (on_copy && !leased) ||
                 !bindings_.replace(*pool_, r.voice, r.voice_id, r.zone, before, next, true)) {
+                if (leased)
+                    pool_->ReleaseLease(undo_result_);
                 Complete(r, SAMPLE_PROCESS_STALE);
             } else {
-                // The version just unbound stays leased by this pair, so it is
+                if (!on_copy)
+                    ReleaseKept(undo_result_);  // bound again: owned, not leased
+                copy_leased_ = on_copy;
+                // The version just unbound is leased by this pair, so it is
                 // not garbage: keep the retirement collector from stopping
                 // every Track to discover that.
                 Unretire(before.zone.sample_id);
@@ -270,8 +278,8 @@ class SampleProcessSession {
         undo_after_ = replacement;
         undo_target_ = request_;
         undo_result_ = candidate_;
-        // A/B keeps the copy alive while the original is bound.
-        result_lease_ = pool_->Acquire(candidate_);
+        // The bound copy needs no lease; a swap to the original takes one.
+        paired_ = true;
         Unretire(undo_source_);
         MarkChanged(request_, candidate_);
         candidate_ = 0;
@@ -292,7 +300,7 @@ class SampleProcessSession {
     }
     bool CanSwap(const Protocol::SampleProcessOpMessage& r,
                  const SampleEditBinding& current) const {
-        return result_lease_ && CanUndo(r, current);
+        return paired_ && CanUndo(r, current);
     }
     uint8_t AbState(const SampleEditBinding& current) const {
         if (!CanSwap(query_, current))
@@ -313,10 +321,10 @@ class SampleProcessSession {
     void ClearUndo() {
         if (undo_source_)
             ReleaseKept(undo_source_);
-        if (result_lease_)
+        if (copy_leased_)
             ReleaseKept(undo_result_);
         undo_source_ = undo_result_ = 0;
-        result_lease_ = false;
+        paired_ = copy_leased_ = false;
     }
     // "<source name> <operation>", so a saved copy and its original are told apart.
     static void NameCopy(char* out, size_t size, const SamplePool::Record* source, uint8_t op) {
@@ -450,6 +458,6 @@ class SampleProcessSession {
     uint16_t candidate_ = 0, source_lease_ = 0, undo_source_ = 0, undo_result_ = 0,
              changed_sample_ = 0;
     uint8_t changed_voice_ = 0;
-    bool pending_ = false, changed_ = false, result_lease_ = false;
+    bool pending_ = false, changed_ = false, paired_ = false, copy_leased_ = false;
 };
 }  // namespace WaveX::AudioEngine

@@ -196,6 +196,11 @@ def test_ab_swaps_versions_without_cutting_notes(process_source, daisy):
         processerror=0,
     )
     result = int(done["processsample"])
+    # The bound copy stays editable; a pair lease would refuse the trim.
+    half = int(daisy.cmd("SAMPLE", result)["frames"]) // 2
+    trim = (result, 1, 0, 0, 0, half, 0, half, 0, 0)
+    daisy.msg(0x3C, struct.pack("<HBBhIIIIHHx", *trim))
+    assert int(daisy.cmd("SAMPLE", result)["end"]) == half
     # A held note on the other Track must survive every swap: a leased
     # version is not garbage, so the retirement collector stops nothing.
     daisy.note(1, 60)
