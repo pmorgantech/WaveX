@@ -47,6 +47,16 @@ versioning and release process.
 
 ### Changed
 
+- EII prep follows the Emulator II's hardware path (service manual; the
+  open-source eii-emu, emu2utils and ConvertWithMoss): 27,778 Hz (was
+  27,700, 4.8 cents flat), the S3528 7th-order elliptic input filter at
+  12.5 kHz instead of a brick wall, and closed-loop DPCM: the 8-bit
+  mu-255 DAC codes the error of a 50/51 leaky integrator, whose output is
+  the sound. Coding noise now follows the signal's slope (−1 dBFS tones:
+  70 dB SINAD at 100 Hz, 33 dB at 10 kHz; plain mu-law was a flat 38.7 dB),
+  and loud bright transients overload. Normalized output now reaches
+  PCM16 full scale rather than 32124.
+
 - The Mirage-inspired capture recipe samples through a model of the
   Mirage's CEM3328 input filter (four poles at 15 kHz, the input filter
   fully open) instead of a brick wall at Nyquist: −6.4 dB at 10 kHz, and

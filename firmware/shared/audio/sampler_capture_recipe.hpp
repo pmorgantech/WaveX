@@ -14,7 +14,7 @@ enum class CaptureFilter : uint8_t { Ideal, Cem3328, S3528 };
 // Stored PCM16 and actual rate are authoritative; playback mode is independent.
 struct SamplerCaptureRecipe {
     uint32_t rate = 0;
-    uint8_t linear_bits = 0;  // 0 selects the existing EII mu-law approximation
+    uint8_t linear_bits = 0;  // 0 selects the EII's companded DPCM
     bool normalize = false;
     // Mirage converters are offset binary with code 0 reserved as the sample
     // end marker, so the negative limit mirrors the positive one.
@@ -23,11 +23,21 @@ struct SamplerCaptureRecipe {
     uint16_t filter_hz = 0;
 };
 
+// E-mu Emulator II coding (service manual; Tuth/eii-emu, emu2utils e2codec):
+// the AM6072 mu-255 DAC codes the prediction error of a switched-capacitor
+// leaky integrator, y[n] = 50/51 (y[n-1] + dac[n]), in a closed loop while
+// sampling. G.711's 132-bias levels are exactly 4x the AM6072's, so PCM16
+// full scale 32124 is the DAC's full scale 8031.
+constexpr float kEiiIntegrator = 50.f / 51.f;
+constexpr float kEiiDacFullScale = 32124.f;
+
 constexpr SamplerCaptureRecipe CaptureRecipe(uint8_t op) {
     using namespace Protocol;
     switch (op) {
         case SAMPLE_PROCESS_EII:
-            return {27700, 0, true};
+            // 10 MHz / 360 (8254 channel timer), sampled through the S3528
+            // elliptic low-pass at 12.5 kHz.
+            return {27778, 0, true, false, CaptureFilter::S3528, 12500};
         case SAMPLE_PROCESS_EMAX:
             return {27778, 12, false};
         case SAMPLE_PROCESS_DSS1:

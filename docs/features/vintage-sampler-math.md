@@ -3,7 +3,7 @@
 **Status:** research models below are distinct from the current implementation,
 except the explicitly labeled DOC32 section at the end.
 [EII Process](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
-now filters/resamples to 27,700 Hz, normalizes and compands into a resident PCM16
+now filters/resamples to 27,778 Hz, normalizes and DPCM-codes into a resident PCM16
 version with Undo. Independent Interpolated/Held oscillator selection implements
 a host-grid hold; fractional DAC-edge reconstruction and analog transfer matching
 remain research. The smooth logarithmic quantizer below is not the G.711-level

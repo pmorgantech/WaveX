@@ -229,10 +229,10 @@ TEST_F(SampleProcessSessionTest, EiiPublishesRateAndSavesSamePcmThenUndoRestores
     const auto edited = binding.zone.sample_id;
     ASSERT_NE(edited, original);
     const auto& meta = pool.Find(edited)->payload.meta;
-    EXPECT_EQ(meta.sample_rate, 27700u);
-    EXPECT_EQ(meta.total_frames, 591u);
+    EXPECT_EQ(meta.sample_rate, 27778u);
+    EXPECT_EQ(meta.total_frames, 593u);
     EXPECT_NE(meta.flags & SAMPLE_META_EII_PREPARED, 0);
-    EXPECT_EQ(Pcm(edited)[1], -32124);
+    EXPECT_LE(Pcm(edited)[1], -32700);  // normalized DPCM output
     EXPECT_EQ(source[1], -1000);
     Request(SAMPLE_PROCESS_SAVE);
     Finish();
@@ -241,7 +241,7 @@ TEST_F(SampleProcessSessionTest, EiiPublishesRateAndSavesSamePcmThenUndoRestores
     ASSERT_NE(wave, nullptr);
     uint32_t rate = 0;
     std::memcpy(&rate, wave->data() + 24, sizeof(rate));
-    EXPECT_EQ(rate, 27700u);
+    EXPECT_EQ(rate, 27778u);
     EXPECT_EQ(std::memcmp(wave->data() + 44, Pcm(edited), meta.total_frames * 4), 0);
     Request(SAMPLE_PROCESS_UNDO);
     EXPECT_EQ(binding.zone.sample_id, original);

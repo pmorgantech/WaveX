@@ -4,8 +4,8 @@
 #include <cstdint>
 
 namespace WaveX::Audio::MuLaw {
-// G.711 mu-law code levels, using a symmetric PCM16 encoder (132 bias).
-// This is a creative EII preparation baseline, not a measured AM6072 model.
+// G.711 mu-law code levels, using a symmetric PCM16 encoder (132 bias). The
+// levels are exactly 4x the EII's AM6072 DAC levels ((2m+33) << chord) - 33.
 constexpr int16_t Decode(uint8_t code) {
     const uint8_t bits = static_cast<uint8_t>(~code);
     const int32_t biased = ((int32_t(bits & 15u) << 3) + 132) << ((bits >> 4) & 7u);

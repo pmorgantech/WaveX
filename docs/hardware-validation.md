@@ -5344,16 +5344,16 @@ Panel/listening, SD recovery and complete loaded-render acceptance remain open.
 [Phase 4 and held-playback backlog](roadmap.md#phase-4--offline-editing-and-mangling).
 **Setup:** matching firmware, expendable SD, quiet mono/stereo PCM16 WAVs,
 silence, a file with its peak outside a selected trim, and a near-full-scale
-source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
+source. Include 27,778 and 48,000 Hz sources. Record both image hashes and date.
 
 - [ ] **043a — Panel workflow:** Key Map / Pad Map → Shift → the Sample → Process tab → EII
   prep must convert the selected zone immediately, with Undo and separate Save.
   Check touch/softkeys, stale/offline state and page reentry. Shared source PCM
   and other bindings must stay unchanged.
 - [ ] **043b — Render and listen:** convert quiet, silent and near-full-scale
-  sources at 22.05, 44.1, 48 and 96 kHz. Inspect 27,700 Hz output headers and
-  mapped markers. A non-silent output must reach mu-law magnitude 32124 using
-  one stereo-linked gain; silence stays zero. Compare source/result at matched
+  sources at 22.05, 44.1, 48 and 96 kHz. Inspect 27,778 Hz output headers and
+  mapped markers. A non-silent output must reach full scale using one
+  stereo-linked gain; silence stays zero (DPCM coding since 2026-12-10). Compare source/result at matched
   listening levels and verify root pitch and duration. Check high-frequency
   capture filtering and filter overshoot before normalization.
 - [ ] **043c — Persistence:** reload the copy and inspect its preparation flag
@@ -5378,7 +5378,7 @@ not close Phase 2 capacity or approve held-sample playback. Live held-DAC integr
 - [ ] **043f — Immediate resident edits and Undo (partial; complete bench acceptance pending):**
   follow the [common edit lifecycle](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29).
   Convert a 48 kHz sample to EII from a selected Voice zone. Verify the new
-  buffer reports 27,700 Hz, preserves root pitch/duration and has remapped valid
+  buffer reports 27,778 Hz, preserves root pitch/duration and has remapped valid
   markers. Play keys immediately after completion without Save/Assign/Accept;
   inspect dirty state and waveform. Undo must restore the original binding and
   sound. Repeat for Normalize and, when implemented, compression/excitation.
@@ -5399,7 +5399,7 @@ images compile. No connected bench device was available; listening, DWT and the
 85% task-specific peak gate remain unrun.
 
 - [ ] **043g — Interpolated/Held comparison (open):** use the same resident
-  27,700 Hz mono/stereo material, MIDI/sequence, levels, filter/modulation,
+  27,778 Hz mono/stereo material, MIDI/sequence, levels, filter/modulation,
   crossfade and logging settings in three runs: pre-Held interpolation image,
   candidate Interpolated and candidate Held. Record both MCU image hashes and
   DWT callback mean/peak/distribution at idle, normal use and full capacity,

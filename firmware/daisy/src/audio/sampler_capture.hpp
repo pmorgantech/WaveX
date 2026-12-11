@@ -24,7 +24,7 @@ namespace WaveX::AudioEngine {
 // oversampling, so no intermediate rate is needed.
 class SampleCapture {
    public:
-    static constexpr uint32_t kRate = 27700, kTaps = 64, kPhases = 128;
+    static constexpr uint32_t kRate = 27778, kTaps = 64, kPhases = 128;
     static constexpr uint32_t kMaxResponse = 256, kMaxTaps = kTaps + kMaxResponse - 1;
     static constexpr uint32_t kSpectrumBins = 512;  // half of a 1024-point inverse DFT
     // kPhases + 1 rows: output instants interpolate between adjacent phases.
@@ -94,8 +94,10 @@ class SampleCapture {
         taps_ = kTaps + response_len_ - 1;
         offset_ = 31 + response_len_ - 1;
         position_ = phase_index_ = 0;
-        peak_ = 0;
+        peak_ = step_ = 0;
         gain_ = 1;
+        dpcm_gain_ = 1;
+        previous_[0] = previous_[1] = integrator_[0] = integrator_[1] = 0;
         Response()[0] = 1.f;
         phase_ = filter_ == Audio::CaptureFilter::Ideal ? Phase::Coefficients : Phase::Spectrum;
         return true;
@@ -213,20 +215,33 @@ class SampleCapture {
             float peak;
             arm_absmax_no_idx_f32(block, samples, &peak);
             peak_ = std::max(peak_, peak);
+            if (!linear_bits_) {
+                // The integrator limits slope, not level: find the largest
+                // per-sample step the coder must send, stereo-linked.
+                for (uint32_t i = 0; i < samples; ++i) {
+                    const uint32_t c = i % meta_.channels;
+                    const float x = block[i];
+                    step_ = std::max(step_, std::fabs(x / Audio::kEiiIntegrator - previous_[c]));
+                    previous_[c] = x;
+                }
+            }
         } else {
+            if (!linear_bits_)
+                CodeDpcm(block, samples);
             arm_scale_f32(block, gain_, block, samples);
             auto* output = output_ + position_ * meta_.channels;
             arm_float_to_q15(block, output, samples);
             if (linear_bits_) {
                 for (uint32_t i = 0; i < samples; ++i)
                     output[i] = Audio::QuantizeLinear(output[i], linear_bits_, symmetric_);
-            } else
-                Audio::MuLaw::Prepare(output, samples);
+            }
         }
         position_ += count;
         if (position_ == meta_.total_frames) {
             if (phase_ == Phase::Scan) {
                 gain_ = peak_ > 0 ? (32767.f / 32768.f) / peak_ : 1.f;
+                // Like the hardware's input gain set just below slope overload.
+                dpcm_gain_ = step_ > 0 ? Audio::kEiiDacFullScale / step_ : 1.f;
                 position_ = 0;
                 phase_ = Phase::Output;
             } else
@@ -248,6 +263,19 @@ class SampleCapture {
     }
 
    private:
+    // Closed-loop EII coding of one block in place: each sample's prediction
+    // error is companded to a DAC level and integrated; the integrator is the
+    // decoded sound. Quiet passages keep fine levels, bright loud ones overload.
+    void CodeDpcm(float* block, uint32_t samples) {
+        for (uint32_t i = 0; i < samples; ++i) {
+            const uint32_t c = i % meta_.channels;
+            const float error = block[i] * dpcm_gain_ / Audio::kEiiIntegrator - integrator_[c];
+            const float bounded = std::clamp(error, -32768.f, 32767.f);
+            const auto code = Audio::MuLaw::Encode(static_cast<int16_t>(std::lround(bounded)));
+            integrator_[c] = Audio::kEiiIntegrator * (integrator_[c] + Audio::MuLaw::Decode(code));
+            block[i] = integrator_[c] / dpcm_gain_;
+        }
+    }
     enum class Phase { Spectrum, Response, Coefficients, Scan, Output, Done };
     float* Response() { return work_ + kTableFloats + kMaxTaps + 64; }
     float* Row() { return Response() + kMaxResponse; }
@@ -257,7 +285,8 @@ class SampleCapture {
     float* work_ = nullptr;
     Protocol::SampleMetadata meta_;
     uint32_t source_frames_ = 0, source_rate_ = 0, position_ = 0, phase_index_ = 0;
-    float cutoff_ = 0, peak_ = 0, gain_ = 1;
+    float cutoff_ = 0, peak_ = 0, gain_ = 1, step_ = 0, dpcm_gain_ = 1;
+    float previous_[2] = {}, integrator_[2] = {};
     uint32_t taps_ = kTaps, offset_ = 31, response_len_ = 1;
     Audio::CaptureFilter filter_ = Audio::CaptureFilter::Ideal;
     uint16_t filter_hz_ = 0;

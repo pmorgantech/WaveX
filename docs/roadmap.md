@@ -305,7 +305,7 @@ Implement the requested [immediate offline edits with Undo](features/offline-sam
    Undo limit visible; deeper history/Redo remains separate work.
 2. Extend remaining file-only loop rendering to the common resident lifecycle;
    retain Save As as an export path. Complete physical UI/listening acceptance.
-3. Validate the 27,700 Hz EII conversion at HV-043: listening, keyboard audition,
+3. Validate the 27,778 Hz EII conversion at HV-043: listening, keyboard audition,
    mapped markers, SD persistence/recovery and concurrent-render timing. Host
    results do not close the physical gate.
 4. Validate opt-in Mirage DOC32 at HV-043i: factory scan-register/timing evidence,

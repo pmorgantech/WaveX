@@ -2,11 +2,11 @@
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
 operations (trim, PCM16 gain, normalize, fade print, reverse, loop renders and
-EII preparation at 27,700 Hz and Emax/DSS-1/Mirage capture recipes) are implemented. The remaining destructive
+EII preparation at 27,778 Hz and Emax/DSS-1/Mirage capture recipes) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Resident workflow, 2026-09-29:** basic PCM processes now render a separate
 resident version, publish it to the selected zone and retain one Undo point.
-Keyboard audition uses the Voice immediately; saving is separate. EII preparation uses 27,700 Hz; independent Interpolated/Held selection is available on Voice → Osc → Shift (bench acceptance open). Compression/excitation remain planned processors.
+Keyboard audition uses the Voice immediately; saving is separate. EII preparation uses 27,778 Hz; independent Interpolated/Held selection is available on Voice → Osc → Shift (bench acceptance open). Compression/excitation remain planned processors.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -88,24 +88,44 @@ work; host tests do not establish card durability.
 ### EII preparation (as-built groundwork, 2026-09-28)
 
 Use **Key Map / Pad Map → Shift → Process → EII prep**. The foreground job
-renders a new **27,700 Hz** buffer and publishes it to the selected zone with
+renders a new **27,778 Hz** buffer and publishes it to the selected zone with
 one-step Undo. Save is separate. The old native-rate Save As wire operation
 remains compatible, but the page now directs EII preparation to Process.
 
-A 64-tap, 128-phase windowed-sinc capture filter precedes rate conversion.
-The renderer scans the floating-point filtered output for its peak, then repeats
-the deterministic conversion with one common stereo normalization gain before
-8-bit mu-law encoding/decoding. This accounts for filter overshoot without
-clipping before normalization. Silence stays zero; the largest decoded magnitude
-is 32124, using the full mu-law code range. No post-decode normalization or dither
-is applied. Scratch space is about 33 KiB from the sample arena and is released
-on completion, cancellation or failure. Work yields in bounded chunks.
+Since 2026-12-10 the recipe follows the hardware path documented by the
+service manual and the open-source eii-emu (GPL-3.0, built from the service
+schematics), emu2utils' e2codec and ConvertWithMoss:
+
+- **Rate:** 10 MHz / 360 = 27,777.8 Hz (an 8254 channel timer); stored as
+  27,778 Hz. It was 27,700 Hz before, 4.8 cents flat.
+- **Input filter:** an AMI S3528 switched-capacitor low-pass, 7th-order
+  elliptic, programmed for 12.5 kHz while sampling. Modelled as 0.1 dB ripple
+  and 51 dB stopband (`sampler_input_filter.hpp`), folded into the capture
+  kernel like the Mirage's CEM3328.
+- **Coding:** the AM6072 mu-255 DAC codes the prediction error of a
+  switched-capacitor leaky integrator, `y[n] = 50/51 · (y[n−1] + dac[n])`, in a
+  closed loop (e2codec's encoder; the integrator's components set 50/51). The
+  integrator output is the sound. G.711's 132-bias levels are exactly 4× the
+  AM6072's, so PCM16 32124 is the DAC's full scale 8031.
+- **Level:** the integrator limits slope, not level. A scan pass finds the
+  largest per-sample step `|x[n]/f − x[n−1]|`, stereo-linked, and sets it to
+  DAC full scale, like an input gain set just below slope overload. The same
+  scan's peak sets one stereo-linked output gain, so filter overshoot never
+  clips before normalization; the output then saturates at PCM16 full scale.
+
+The coding noise therefore follows the signal's slope. A host harness measures
+SINAD on −1 dBFS tones of 70 dB at 100 Hz, 51 dB at 1 kHz, 39 dB at 5 kHz and
+33 dB at 10 kHz; plain mu-law PCM gave a flat 38.7 dB. Silence stays zero. No
+dither is applied. The scratch workspace (169 KB) comes from the sample arena
+and is released on completion, cancellation or failure. Work yields in bounded
+chunks.
 
 The live buffer and saved WAV remain **PCM16**, so this gives no packed-8-bit
-RAM saving. They contain the expanded quantized levels at 27,700 Hz. Duration
+RAM saving. They contain the decoded integrator output at 27,778 Hz. Duration
 is rounded to the nearest output frame; markers are mapped to output boundaries,
-and collapsed regions/loops are rejected. Root tuning is unchanged. The G.711
-level approximation is EII-inspired, not a measured AM6072 transfer function.
+and collapsed regions/loops are rejected. Root tuning is unchanged. No emulator
+has been verified against a real unit; DAC nonlinearity, noise and the
+playback reconstruction filter are not modelled.
 
 `SAMPLE_META_EII_PREPARED` marks the new asset's preparation provenance.
 It is separate from Pool resident/pinned
@@ -172,7 +192,7 @@ and zone overrides are remapped before publication.
 
 | Process choice | Stored rate | Converter approximation | Level policy |
 |---|---:|---|---|
-| EII prep | 27,700 Hz | Existing 8-bit mu-law encode/decode | Stereo-linked peak normalization after filtering |
+| EII prep | 27,778 Hz | 8-bit mu-255 closed-loop DPCM, 50/51 integrator | Step-based coder gain; stereo-linked peak normalization |
 | Emax-inspired | 27,778 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
 | DSS-1-inspired | 32,000 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
 | Mirage-inspired | 29,412 Hz | Uniform signed 8-bit levels in PCM16, −127..+127 | Preserve input level |
@@ -203,7 +223,8 @@ unlimited oversampling rate; a bilinear IIR at the source rate would put a
 | Recipe | Input filter | Basis |
 |---|---|---|
 | Mirage-inspired | CEM3328, four identical poles at 15 kHz, no resonance: −1.8 dB at 5 kHz, −6.4 dB at 10 kHz, −12 dB at 15 kHz | Musician's manual parameter 74 fully open (50 Hz–15 kHz, 24 dB/octave); MAME `enmirage.cpp` routes the sampled input through a voice CEM3328 |
-| EII prep, Emax, DSS-1 | Brick wall at 0.45 × the recipe rate | See below |
+| EII prep | S3528 7th-order elliptic, 12.5 kHz passband edge, 0.1 dB ripple, 51 dB stopband | EII service manual; eii-emu's analysis of the OS 3.1 sampling setting |
+| Emax, DSS-1 | Brick wall at 0.45 × the recipe rate | No input filter documented |
 
 The capture adds the filter's group delay (42 µs for the CEM3328) without
 moving markers. The capture workspace borrowed from the sample arena is
@@ -313,10 +334,9 @@ audition or this ownership model.
 
 #### EII preparation and independent playback choice
 
-The first EII recipe uses **27,700 Hz** as an explicit creative preset rate:
-capture low-pass filtering and rate conversion → stereo-linked peak scan of
-the resampled result → normalization → 8-bit mu-law encode/decode → PCM16
-candidate. The resampler preserves root pitch and duration to output-frame
+The EII recipe uses **27,778 Hz**: input filtering and rate conversion →
+stereo-linked peak and slope scan of the resampled result → closed-loop DPCM
+→ normalization → PCM16 candidate. The resampler preserves root pitch and duration to output-frame
 rounding; region/loop indices and explicit zone overrides are remapped to the
 new frame grid. Validate collapsed short loops rather than publishing invalid
 bounds. Filtering state and fractional resampler position persist across chunks.

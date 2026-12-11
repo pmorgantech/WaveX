@@ -60,7 +60,7 @@ def open_process(esp, source):
 @pytest.mark.parametrize(
     "operation,rate,label",
     [
-        (6, 27700, "EII"),
+        (6, 27778, "EII"),
         (10, 27778, "Emax"),
         (11, 32000, "DSS1"),
         (12, 29412, "Mirage"),

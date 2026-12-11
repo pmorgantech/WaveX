@@ -41,11 +41,12 @@ TEST(EiiResample, RateDurationStereoLevelAndSilence) {
         }
         Render render;
         render.Run(source, rate);
-        ASSERT_EQ(render.job.Metadata().sample_rate, 27700u);
-        EXPECT_EQ(render.job.Metadata().total_frames, 2770u);
+        ASSERT_EQ(render.job.Metadata().sample_rate, 27778u);
+        EXPECT_EQ(render.job.Metadata().total_frames, 2778u);
+        // DPCM settles on the normalized level within its integrator's step.
         for (size_t i = 0; i < render.output.size(); i += 2) {
-            EXPECT_EQ(render.output[i], 32124);
-            EXPECT_EQ(render.output[i + 1], -16764);
+            EXPECT_NEAR(render.output[i], 32767, 32);
+            EXPECT_NEAR(render.output[i + 1], -16384, 164);  // 1%: mu-law step at DC
         }
     }
     Render silent;
@@ -88,17 +89,17 @@ TEST(EiiResample, RemapsMarkersAndRejectsCollapsedLoop) {
     m.loop_start = 960;
     m.loop_end = 3840;
     m.loop_enabled = 1;
-    std::vector<int16_t> source(4800, 1), out(2770);
+    std::vector<int16_t> source(4800, 1), out(2778);
     std::vector<float> scratch(EiiResample::kWorkspaceFloats);
     EiiResample job;
     ASSERT_TRUE(job.Begin(source.data(), out.data(), m, scratch.data()));
-    EXPECT_EQ(job.Metadata().start_frame, 277u);
-    EXPECT_EQ(job.Metadata().end_frame, 2493u);
-    EXPECT_EQ(job.Metadata().loop_start, 554u);
-    EXPECT_EQ(job.Metadata().loop_end, 2216u);
+    EXPECT_EQ(job.Metadata().start_frame, 278u);
+    EXPECT_EQ(job.Metadata().end_frame, 2500u);
+    EXPECT_EQ(job.Metadata().loop_start, 556u);
+    EXPECT_EQ(job.Metadata().loop_end, 2222u);
     m.sample_rate = 192000;
-    m.loop_start = 480;
-    m.loop_end = 481;
+    m.loop_start = 482;  // both map to frame 70
+    m.loop_end = 483;
     EXPECT_FALSE(job.Begin(source.data(), out.data(), m, scratch.data()));
 }
 TEST(EiiResample, NormalizesAfterFilterOvershootInsteadOfClippingBeforePeakScan) {
@@ -112,11 +113,12 @@ TEST(EiiResample, NormalizesAfterFilterOvershootInsteadOfClippingBeforePeakScan)
     int maximum = 0;
     for (auto sample: r.output)
         maximum = std::max(maximum, std::abs(int(sample)));
-    EXPECT_EQ(maximum, 32124);
+    EXPECT_GE(maximum, 32700);
     // Filter ringing exceeds the input's full-scale step. The common gain must
-    // therefore reduce the constant channel below what a clipped scan would yield.
+    // therefore reduce the constant channel below what a clipped scan would yield
+    // (8192); the elliptic S3528 rings about 20% of the step.
     EXPECT_LT(r.output[801], 7900);
-    EXPECT_GT(r.output[801], 6800);
+    EXPECT_GT(r.output[801], 5000);
 }
 TEST(SamplerCapture, LinearProfilesPreserveLevelStereoAndSilenceAtTheirOwnRate) {
     for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
@@ -291,4 +293,39 @@ TEST(SamplerCapture, MirageCaptureFollowsTheCem3328Response) {
             20 * std::log10(std::abs(WaveX::Audio::InputFilter::Cem3328(f, 15000)));
         EXPECT_NEAR(20 * std::log10(amplitude / 29204), expected, .15) << f;
     }
+}
+TEST(EiiResample, DpcmNoiseFollowsSlopeAndTheS3528PassbandIsFlat) {
+    // Closed-loop DPCM: a slow tone codes fine steps, a bright one coarse ones.
+    // Plain mu-law PCM measured a flat 38.7 dB at every frequency.
+    const auto sinad = [](double f) {
+        std::vector<int16_t> source(44100);
+        for (size_t i = 0; i < source.size(); ++i)
+            source[i] = std::lround(29204 * std::sin(2 * 3.141592653589793 * f * i / 44100));
+        Render r;
+        r.Run(source, 44100, 1, 32);
+        return SineSinad(r.output, f, r.job.Metadata().sample_rate);
+    };
+    EXPECT_GT(sinad(100), 60.);
+    EXPECT_LT(sinad(10000), 40.);
+    EXPECT_GT(sinad(10000), 28.);
+    // Stereo-linked: 1 kHz left and 12 kHz right at equal level stay within
+    // the elliptic filter's 0.1 dB ripple plus coding noise.
+    std::vector<int16_t> source(44100 * 2);
+    for (size_t i = 0; i < 44100; ++i) {
+        source[2 * i] = std::lround(16000 * std::sin(2 * 3.141592653589793 * 1000 * i / 44100));
+        source[2 * i + 1] =
+            std::lround(16000 * std::sin(2 * 3.141592653589793 * 12000 * i / 44100));
+    }
+    Render r;
+    r.Run(source, 44100, 2, 32);
+    std::vector<int16_t> left, right;
+    for (size_t i = 0; i < r.output.size(); i += 2) {
+        left.push_back(r.output[i]);
+        right.push_back(r.output[i + 1]);
+    }
+    double a = 0, b = 0;
+    const double fs = r.job.Metadata().sample_rate;
+    SineSinad(left, 1000, fs, &a);
+    SineSinad(right, 12000, fs, &b);
+    EXPECT_NEAR(20 * std::log10(b / a), 0, .3);
 }
