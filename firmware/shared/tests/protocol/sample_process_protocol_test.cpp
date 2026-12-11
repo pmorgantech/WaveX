@@ -77,3 +77,13 @@ TEST(SampleProcessProtocol, DssResolutionVariantsAreCaptures) {
         EXPECT_TRUE(IsSampleProcessRender(op));
     }
 }
+TEST(SampleProcessProtocol, SwapIsAControlNotARenderAndAbIsBounded) {
+    EXPECT_FALSE(IsSampleProcessRender(SAMPLE_PROCESS_SWAP));
+    EXPECT_FALSE(IsSampleProcessCapture(SAMPLE_PROCESS_SWAP));
+    SampleProcessStatusMessage s;
+    s.request_id = 1;
+    s.ab = SAMPLE_PROCESS_AB_PROCESSED;
+    EXPECT_TRUE(IsValidSampleProcessStatus(s));
+    s.ab = SAMPLE_PROCESS_AB_PROCESSED + 1;
+    EXPECT_FALSE(IsValidSampleProcessStatus(s));
+}

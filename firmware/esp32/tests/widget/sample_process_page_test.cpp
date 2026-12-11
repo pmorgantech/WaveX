@@ -125,6 +125,11 @@ esp_err_t inter_mcu_send_sample_process_op(const SampleProcessOpMessage& request
     }
     return ESP_OK;
 }
+bool inter_mcu_get_sample_meta(uint16_t, SampleMetadata* out) {
+    *out = SampleMetadata{};
+    std::snprintf(out->name, sizeof(out->name), "kick Mirage");
+    return true;
+}
 bool inter_mcu_get_sample_process_status(SampleProcessStatusMessage* out) {
     if (!respond)
         return false;
@@ -330,4 +335,33 @@ TEST_F(SampleProcessPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+TEST_F(SampleProcessPageTest, AbKeyNamesTheOtherVersionAndSendsSwap) {
+    Advance(5);
+    EXPECT_FALSE(page->getSoftkeys()[0].enabled);  // no pair yet
+    Press(3);
+    const auto id = mutations.back().request_id;
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.completed_request_id = id;
+    status.sample_id = 2345;
+    status.revision = 6;
+    status.undo = 1;
+    status.ab = SAMPLE_PROCESS_AB_PROCESSED;
+    Advance(5);
+    auto key = page->getSoftkeys()[0];
+    EXPECT_TRUE(key.enabled);
+    EXPECT_EQ(key.label, "Hear original");
+    Press(0);
+    EXPECT_EQ(mutations.back().op, SAMPLE_PROCESS_SWAP);
+    EXPECT_EQ(mutations.back().sample_id, 2345);
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.completed_request_id = mutations.back().request_id;
+    status.sample_id = 1234;
+    status.revision = 7;
+    status.ab = SAMPLE_PROCESS_AB_ORIGINAL;
+    Advance(5);
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Hear processed");
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);  // Undo still drops the copy
 }

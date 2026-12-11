@@ -294,7 +294,21 @@ keyboard audition requires an explicit Voice/zone editing context.
 
 Use a bounded, initially one-operation Undo record for the active edit context.
 A subsequent successful process replaces that record; a failed or cancelled
-process preserves it. Page navigation must not discard it. The UI exposes the
+process preserves it. Page navigation must not discard it.
+
+**A/B (as built 2026-12-10).** Processing never alters the original: the
+result is a new Pool copy, named `<source> <operation>` (for example
+`kick Mirage`), and Save stores it as a new file under that default name. The
+Undo record keeps leases on both the original and the copy, so either can be
+bound at once. On Process, slot 0 offers **Hear original** or **Hear
+processed**, naming the version a press binds. A swap changes only the
+zone's binding, so the next notes play the other version; sounding notes keep
+theirs. **Undo** from either version returns to the original and drops the
+copy. Processing again starts from the version you hear: from the original it
+replaces the copy, from the copy it chains, and the pair becomes copy / new
+copy. A leased version is not garbage, so swaps clear the retirement flag the
+binding change sets; the collector would otherwise stop every Track on each
+press to find that out. Before this, each Process also cost one such stop. The UI exposes the
 operation name, for example **Undo EII prep** or **Undo Normalize**. Additional
 history/Redo is separate work with an explicit RAM budget.
 

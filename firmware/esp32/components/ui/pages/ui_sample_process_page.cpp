@@ -160,6 +160,11 @@ class SampleProcessPage : public UIPage {
             keys[5] = {"Confirm", [this] { nameSheetConfirm(sheet_); }};
             return keys;
         }
+        // Slot-0 toggle: the label names the version a press binds.
+        keys[0] = {status_.ab == SAMPLE_PROCESS_AB_PROCESSED ? "Hear original" : "Hear processed",
+                   [this] { send(SAMPLE_PROCESS_SWAP); },
+                   ready() && status_.ab != SAMPLE_PROCESS_AB_NONE,
+                   "Process first"};
         keys[1] = {"< Operation",
                    [this] {
                        op_ = nextOperation(op_, -1);
@@ -206,13 +211,15 @@ class SampleProcessPage : public UIPage {
             const int n = std::snprintf(out + len,
                                         cap - len,
                                         " processop=%u processsample=%u processbusy=%u "
-                                        "processundo=%u processdirty=%u processerror=%u",
+                                        "processundo=%u processdirty=%u processerror=%u "
+                                        "processab=%u",
                                         op_,
                                         status_.sample_id,
                                         status_.busy,
                                         status_.undo,
                                         status_.unsaved,
-                                        status_.error);
+                                        status_.error,
+                                        status_.ab);
             if (n > 0)
                 len += static_cast<size_t>(n);
         }
@@ -226,6 +233,8 @@ class SampleProcessPage : public UIPage {
             send(op_);
         } else if (!std::strcmp(args, "UNDO"))
             send(SAMPLE_PROCESS_UNDO);
+        else if (!std::strcmp(args, "AB"))
+            send(SAMPLE_PROCESS_SWAP);
         else if (!std::strncmp(args, "SAVE ", 5))
             send(SAMPLE_PROCESS_SAVE, args + 5);
         else
@@ -322,11 +331,11 @@ class SampleProcessPage : public UIPage {
         } else if (UINavigator::instance().sampleMemoryLow()) {
             std::snprintf(memory, sizeof(memory), "\n\nSample memory is low.");
         }
-        char text[640];
+        char text[896];
         std::snprintf(
             text,
             sizeof(text),
-            "Voice %u / Zone %u\n\n%s\n%s\n\n%s%s\n\n%s%s\n%s",
+            "Voice %u / Zone %u\n\n%s\n%s\n\n%s%s\n\n%s%s%s\n%s",
             address_.voice + 1,
             address_.zone + 1,
             operation(op_),
@@ -343,14 +352,20 @@ class SampleProcessPage : public UIPage {
                 : (fresh() ? error(status_.error) : "Waiting for backend..."),
             memory,
             status_.busy ? "Processing... " : "",
+            status_.ab == SAMPLE_PROCESS_AB_ORIGINAL    ? "Hearing the original. "
+            : status_.ab == SAMPLE_PROCESS_AB_PROCESSED ? "Hearing the processed copy. "
+                                                        : "",
             status_.unsaved ? "Edited sample is unsaved." : "",
-            "Processing replaces this zone immediately. Undo restores its previous sample.\nOther "
-            "zones keep their samples. Save stores the result in /wavex/edits.");
+            "Processing puts a new copy on this zone and keeps the original in RAM; "
+            "Hear original / Hear processed switch between them for the next notes. "
+            "Undo returns to the original and drops the copy. Processing again starts "
+            "from the version you hear.\nOther zones keep their samples. Save stores the "
+            "copy in /wavex/edits.");
         if (label_ && std::strcmp(lv_label_get_text(label_), text))
             lv_label_set_text(label_, text);
         const uint32_t key = (fresh() ? 1 : 0) | (ready() ? 2 : 0) | (status_.busy ? 4 : 0) |
                              (status_.undo ? 8 : 0) | (status_.unsaved ? 16 : 0) |
-                             (sheet_.open() ? 32 : 0);
+                             (sheet_.open() ? 32 : 0) | (uint32_t(status_.ab) << 6);
         if (key != keys_) {
             keys_ = key;
             UINavigator::instance().refreshSoftkeys();
@@ -358,7 +373,17 @@ class SampleProcessPage : public UIPage {
     }
     void saveName() {
         NameSheetConfig cfg;
-        cfg.initial = "Edited sample";
+        // The copy's name ("<source> <operation>") from its published metadata.
+        SampleMetadata meta;
+        static char initial[FILE_NAME_MAX];
+        std::snprintf(initial, sizeof(initial), "Edited sample");
+        if (inter_mcu_get_sample_meta(status_.sample_id, &meta) && meta.name[0]) {
+            std::snprintf(initial, sizeof(initial), "%s", meta.name);
+            for (char* c = initial; *c; ++c)
+                if (!std::strchr(kNameSheetFileChars, *c))
+                    *c = '-';
+        }
+        cfg.initial = initial;
         cfg.placeholder = "New sample name";
         cfg.accepted = kNameSheetFileChars;
         cfg.max_len = FILE_NAME_MAX - 1;

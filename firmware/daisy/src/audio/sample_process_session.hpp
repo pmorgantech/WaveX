@@ -3,6 +3,7 @@
 #include "sample_edit_binding.hpp"
 #include "storage/recording_save.hpp"
 #include <cstdio>
+#include <cstring>
 
 namespace WaveX::AudioEngine {
 // Foreground transaction owner. Only complete PCM and prepared bindings escape.
@@ -64,13 +65,33 @@ class SampleProcessSession {
             return;
         }
         if (r.op == SAMPLE_PROCESS_UNDO) {
+            // From either version: the original ends bound and the copy is dropped.
+            const bool on_copy = before.zone.sample_id == undo_result_;
             if (!CanUndo(r, before) ||
-                !bindings_.replace(
-                    *pool_, r.voice, r.voice_id, r.zone, before, undo_before_.zone, true)) {
+                (on_copy &&
+                 !bindings_.replace(
+                     *pool_, r.voice, r.voice_id, r.zone, before, undo_before_.zone, true))) {
                 Complete(r, SAMPLE_PROCESS_STALE);
             } else {
                 MarkChanged(r, undo_before_.zone.sample_id);
                 ClearUndo();
+                Complete(r, SAMPLE_PROCESS_OK);
+            }
+            Refresh();
+            return;
+        }
+        if (r.op == SAMPLE_PROCESS_SWAP) {
+            const bool on_copy = before.zone.sample_id == undo_result_;
+            const Zone& next = on_copy ? undo_before_.zone : undo_after_;
+            if (!CanSwap(r, before) ||
+                !bindings_.replace(*pool_, r.voice, r.voice_id, r.zone, before, next, true)) {
+                Complete(r, SAMPLE_PROCESS_STALE);
+            } else {
+                // The version just unbound stays leased by this pair, so it is
+                // not garbage: keep the retirement collector from stopping
+                // every Track to discover that.
+                Unretire(before.zone.sample_id);
+                MarkChanged(r, next.sample_id);
                 Complete(r, SAMPLE_PROCESS_OK);
             }
             Refresh();
@@ -176,7 +197,9 @@ class SampleProcessSession {
                 SampleEditBinding current;
                 if (!bindings_.read(
                         undo_target_.voice, undo_target_.voice_id, undo_target_.zone, current) ||
-                    current.epoch != undo_before_.epoch || current.zone.sample_id != undo_result_)
+                    current.epoch != undo_before_.epoch ||
+                    (current.zone.sample_id != undo_result_ &&
+                     current.zone.sample_id != undo_before_.zone.sample_id))
                     ClearUndo();
             }
             return;
@@ -219,8 +242,10 @@ class SampleProcessSession {
         candidate->payload.meta.sample_id = candidate_;
         candidate->payload.meta.flags =
             (meta.flags & SAMPLE_META_PERSISTENT_MASK) | SAMPLE_META_RESIDENT;
-        std::snprintf(
-            candidate->payload.meta.name, sizeof(candidate->payload.meta.name), "Edited sample");
+        NameCopy(candidate->payload.meta.name,
+                 sizeof(candidate->payload.meta.name),
+                 pool_->Find(before_.zone.sample_id),
+                 request_.op);
         auto replacement = before_.zone;
         replacement.sample_id = candidate_;
         replacement.start_frame = replacement.end_frame = replacement.loop_start =
@@ -242,8 +267,12 @@ class SampleProcessSession {
         undo_source_ = source_lease_;
         source_lease_ = 0;
         undo_before_ = before_;
+        undo_after_ = replacement;
         undo_target_ = request_;
         undo_result_ = candidate_;
+        // A/B keeps the copy alive while the original is bound.
+        result_lease_ = pool_->Acquire(candidate_);
+        Unretire(undo_source_);
         MarkChanged(request_, candidate_);
         candidate_ = 0;
         Finish(SAMPLE_PROCESS_OK);
@@ -257,12 +286,99 @@ class SampleProcessSession {
     bool CanUndo(const Protocol::SampleProcessOpMessage& r,
                  const SampleEditBinding& current) const {
         return undo_source_ && SameTarget(r, undo_target_) && current.epoch == undo_before_.epoch &&
-               current.zone.sample_id == undo_result_ && pool_->Find(undo_source_);
+               (current.zone.sample_id == undo_result_ ||
+                current.zone.sample_id == undo_before_.zone.sample_id) &&
+               pool_->Find(undo_source_) && pool_->Find(undo_result_);
+    }
+    bool CanSwap(const Protocol::SampleProcessOpMessage& r,
+                 const SampleEditBinding& current) const {
+        return result_lease_ && CanUndo(r, current);
+    }
+    uint8_t AbState(const SampleEditBinding& current) const {
+        if (!CanSwap(query_, current))
+            return Protocol::SAMPLE_PROCESS_AB_NONE;
+        return current.zone.sample_id == undo_result_ ? Protocol::SAMPLE_PROCESS_AB_PROCESSED
+                                                      : Protocol::SAMPLE_PROCESS_AB_ORIGINAL;
+    }
+    // A record still owned by a Voice is not garbage: keep it off the collector.
+    void Unretire(uint16_t sample) {
+        auto* r = pool_->Find(sample);
+        if (r && (r->leases || r->voice_owners.Any()))
+            r->retired = false;
+    }
+    void ReleaseKept(uint16_t sample) {
+        pool_->ReleaseLease(sample);
+        Unretire(sample);
     }
     void ClearUndo() {
         if (undo_source_)
-            pool_->ReleaseLease(undo_source_);
+            ReleaseKept(undo_source_);
+        if (result_lease_)
+            ReleaseKept(undo_result_);
         undo_source_ = undo_result_ = 0;
+        result_lease_ = false;
+    }
+    // "<source name> <operation>", so a saved copy and its original are told apart.
+    static void NameCopy(char* out, size_t size, const SamplePool::Record* source, uint8_t op) {
+        using namespace Protocol;
+        const char* tag = "edit";
+        switch (op) {
+            case SAMPLE_PROCESS_NORMALIZE:
+                tag = "norm";
+                break;
+            case SAMPLE_PROCESS_REVERSE:
+                tag = "rev";
+                break;
+            case SAMPLE_PROCESS_TRIM:
+                tag = "trim";
+                break;
+            case SAMPLE_PROCESS_GAIN:
+                tag = "gain";
+                break;
+            case SAMPLE_PROCESS_FADES:
+                tag = "fades";
+                break;
+            case SAMPLE_PROCESS_EII:
+                tag = "EII";
+                break;
+            case SAMPLE_PROCESS_EMAX:
+                tag = "Emax";
+                break;
+            case SAMPLE_PROCESS_DSS1:
+                tag = "DSS1";
+                break;
+            case SAMPLE_PROCESS_DSS1_10:
+                tag = "DSS1 10b";
+                break;
+            case SAMPLE_PROCESS_DSS1_8:
+                tag = "DSS1 8b";
+                break;
+            case SAMPLE_PROCESS_DSS1_7:
+                tag = "DSS1 7b";
+                break;
+            case SAMPLE_PROCESS_DSS1_6:
+                tag = "DSS1 6b";
+                break;
+            case SAMPLE_PROCESS_MIRAGE:
+                tag = "Mirage";
+                break;
+            default:
+                break;
+        }
+        char stem[sizeof(SampleMetadata::name)] = "Sample";
+        if (source && source->payload.meta.name[0]) {
+            const char* name = source->payload.meta.name;
+            for (const char* c = name; *c; ++c)
+                if (*c == '/' || *c == ':')
+                    name = c + 1;
+            std::snprintf(stem, sizeof(stem), "%s", name[0] ? name : "Sample");
+            const size_t len = std::strlen(stem);
+            if (len > 4 &&
+                (!std::strcmp(stem + len - 4, ".wav") || !std::strcmp(stem + len - 4, ".WAV")))
+                stem[len - 4] = 0;
+        }
+        const size_t room = size > std::strlen(tag) + 2 ? size - std::strlen(tag) - 2 : 0;
+        std::snprintf(out, size, "%.*s %s", static_cast<int>(room), stem, tag);
     }
     void ReleaseSource() {
         if (source_lease_)
@@ -317,6 +433,7 @@ class SampleProcessSession {
         status_.sample_id = valid ? current.zone.sample_id : 0;
         status_.revision = valid ? current.revision : 0;
         status_.undo = valid && CanUndo(query_, current);
+        status_.ab = valid ? AbState(current) : Protocol::SAMPLE_PROCESS_AB_NONE;
         auto* r = pool_->Find(status_.sample_id);
         status_.unsaved = r && !r->payload.path[0];
     }
@@ -325,6 +442,7 @@ class SampleProcessSession {
     SampleEditBindings bindings_;
     ResidentSampleRender render_;
     SampleEditBinding before_, undo_before_;
+    Zone undo_after_{};
     Protocol::SampleProcessOpMessage request_, query_, undo_target_;
     Protocol::SampleProcessStatusMessage status_;
     wxsamp_t workspace_{};
@@ -332,6 +450,6 @@ class SampleProcessSession {
     uint16_t candidate_ = 0, source_lease_ = 0, undo_source_ = 0, undo_result_ = 0,
              changed_sample_ = 0;
     uint8_t changed_voice_ = 0;
-    bool pending_ = false, changed_ = false;
+    bool pending_ = false, changed_ = false, result_lease_ = false;
 };
 }  // namespace WaveX::AudioEngine

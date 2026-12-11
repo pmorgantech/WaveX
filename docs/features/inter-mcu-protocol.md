@@ -1193,10 +1193,13 @@ means unconfirmed. Leaving/reopening observes without resubmitting work.
 `MSG_SAMPLE_PROCESS_OP` / `MSG_SAMPLE_PROCESS_STATUS` use the packed definitions
 and validators in `protocol.h`. The command names a Track and zone plus
 expected revision and Pool sample identity. Operations are GET, Normalize,
-Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel, Save and the
-Emax/DSS-1/Mirage capture recipes. Names are
-used only by Save. Status retains active/completed request IDs, current binding
-revision/sample ID, progress, error, Undo availability and unsaved state.
+Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel, Save, the
+Emax/DSS-1/Mirage capture recipes, the four DSS-1 DAC-resolution recipes and
+Swap (A/B, 2026-12-10). Names are used only by Save. Status retains
+active/completed request IDs, current binding revision/sample ID, progress,
+error, Undo availability, unsaved state and `ab`: which version of an A/B pair
+is bound (none, original, processed). `SAMPLE_PROCESS_LAST` bounds the
+operations; the status grew by one byte.
 
 GET never mutates; a duplicate active/completed mutation never reruns DSP.
 Cancel must name the active request and target. Stale bindings reject publication;

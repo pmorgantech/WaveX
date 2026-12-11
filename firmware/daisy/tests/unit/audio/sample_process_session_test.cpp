@@ -332,3 +332,62 @@ TEST(ResidentSampleRender, StereoReverseAndNormalizeAreChunkInvariant) {
     }
 }
 }  // namespace
+TEST_F(SampleProcessSessionTest, AbSwapsBetweenOriginalAndCopyKeepingBothResident) {
+    EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_NONE);
+    Request(SAMPLE_PROCESS_MIRAGE);
+    Finish();
+    const auto copy = binding.zone.sample_id;
+    ASSERT_NE(copy, original);
+    EXPECT_STREQ(pool.Find(copy)->payload.meta.name, "original Mirage");
+    EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_PROCESSED);
+    // Both versions are leased by the pair, so neither waits on the collector.
+    EXPECT_FALSE(pool.Find(original)->retired);
+    EXPECT_EQ(pool.Find(copy)->leases, 1);
+    for (int round = 0; round < 3; ++round) {
+        Request(SAMPLE_PROCESS_SWAP);
+        ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+        EXPECT_EQ(binding.zone.sample_id, original);
+        EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_ORIGINAL);
+        EXPECT_EQ(session.Status().undo, 1);
+        EXPECT_FALSE(pool.Find(copy)->retired);
+        Request(SAMPLE_PROCESS_SWAP);
+        ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+        EXPECT_EQ(binding.zone.sample_id, copy);
+        EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_PROCESSED);
+        EXPECT_FALSE(pool.Find(original)->retired);
+    }
+    EXPECT_EQ(source[0], 500);
+}
+TEST_F(SampleProcessSessionTest, UndoFromEitherVersionEndsOnTheOriginalAndDropsTheCopy) {
+    for (bool from_original: {false, true}) {
+        Request(SAMPLE_PROCESS_REVERSE);
+        Finish();
+        const auto copy = binding.zone.sample_id;
+        if (from_original)
+            Request(SAMPLE_PROCESS_SWAP);
+        Request(SAMPLE_PROCESS_UNDO);
+        ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+        EXPECT_EQ(binding.zone.sample_id, original);
+        EXPECT_EQ(session.Status().ab, SAMPLE_PROCESS_AB_NONE);
+        EXPECT_EQ(session.Status().undo, 0);
+        EXPECT_EQ(pool.Find(copy)->leases, 0);
+        EXPECT_TRUE(pool.Find(copy)->retired);  // the collector may now free it
+        EXPECT_EQ(pool.Find(original)->leases, 0);
+        Request(SAMPLE_PROCESS_SWAP);
+        EXPECT_EQ(session.Status().error, SAMPLE_PROCESS_STALE);
+    }
+}
+TEST_F(SampleProcessSessionTest, ProcessingTheOriginalReplacesTheCopy) {
+    Request(SAMPLE_PROCESS_EMAX);
+    Finish();
+    const auto first = binding.zone.sample_id;
+    Request(SAMPLE_PROCESS_SWAP);
+    Request(SAMPLE_PROCESS_MIRAGE);
+    Finish();
+    const auto second = binding.zone.sample_id;
+    ASSERT_NE(second, first);
+    EXPECT_EQ(pool.Find(first)->leases, 0);
+    EXPECT_TRUE(pool.Find(first)->retired);
+    Request(SAMPLE_PROCESS_SWAP);
+    EXPECT_EQ(binding.zone.sample_id, original);  // the pair is original / new copy
+}

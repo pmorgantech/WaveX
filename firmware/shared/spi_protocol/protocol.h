@@ -1462,9 +1462,12 @@ enum SampleProcessOp : uint8_t {
     SAMPLE_PROCESS_DSS1_10,
     SAMPLE_PROCESS_DSS1_8,
     SAMPLE_PROCESS_DSS1_7,
-    SAMPLE_PROCESS_DSS1_6
+    SAMPLE_PROCESS_DSS1_6,
+    // A/B: bind the other version of the last process (original or processed
+    // copy). Both stay resident until Undo, a new process or a binding change.
+    SAMPLE_PROCESS_SWAP
 };
-constexpr uint8_t SAMPLE_PROCESS_LAST = SAMPLE_PROCESS_DSS1_6;
+constexpr uint8_t SAMPLE_PROCESS_LAST = SAMPLE_PROCESS_SWAP;
 constexpr bool IsSampleProcessCapture(uint8_t op) {
     return op == SAMPLE_PROCESS_EII || (op >= SAMPLE_PROCESS_EMAX && op <= SAMPLE_PROCESS_DSS1_6);
 }
@@ -1472,6 +1475,11 @@ constexpr bool IsSampleProcessRender(uint8_t op) {
     return (op >= SAMPLE_PROCESS_NORMALIZE && op <= SAMPLE_PROCESS_EII) ||
            IsSampleProcessCapture(op);
 }
+enum SampleProcessAb : uint8_t {
+    SAMPLE_PROCESS_AB_NONE,
+    SAMPLE_PROCESS_AB_ORIGINAL,
+    SAMPLE_PROCESS_AB_PROCESSED
+};
 enum SampleProcessError : uint8_t {
     SAMPLE_PROCESS_OK,
     SAMPLE_PROCESS_BUSY,
@@ -1496,6 +1504,7 @@ struct __attribute__((packed)) SampleProcessStatusMessage {
     uint8_t voice = 0, zone = 0;
     uint8_t busy = 0, progress = 0, undo = 0, unsaved = 0;
     uint8_t completed_op = SAMPLE_PROCESS_GET, error = SAMPLE_PROCESS_OK;
+    uint8_t ab = SAMPLE_PROCESS_AB_NONE;  // which version of an A/B pair is bound
 };
 inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
     return m.request_id && IsValidVoiceAddress(m.voice, m.voice_id) && m.zone < 32 &&
@@ -1507,7 +1516,8 @@ inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
 inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
     return m.request_id && m.voice < kVoicePoolCapacity && m.zone < 32 && m.busy <= 1 &&
            m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
-           m.completed_op <= SAMPLE_PROCESS_LAST && m.error <= SAMPLE_PROCESS_EXISTS;
+           m.completed_op <= SAMPLE_PROCESS_LAST && m.error <= SAMPLE_PROCESS_EXISTS &&
+           m.ab <= SAMPLE_PROCESS_AB_PROCESSED;
 }
 
 enum SampleFileOp : uint8_t {

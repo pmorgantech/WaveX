@@ -180,3 +180,44 @@ def test_playback_mode_survives_instrument_save_load(
         daisy.unbind_track(2)
         esp.perform()
         esp.track(0)
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_ab_swaps_versions_without_cutting_notes(process_source, daisy):
+    esp, source = process_source
+    open_process(esp, source)
+    esp.page("PROCESS", 12)  # Mirage-inspired
+    done = esp.wait_state(
+        timeout=120,
+        processsample=lambda value: int(value) != source,
+        processbusy=0,
+        processab=2,
+        processerror=0,
+    )
+    result = int(done["processsample"])
+    # A held note on the other Track must survive every swap: a leased
+    # version is not garbage, so the retirement collector stops nothing.
+    daisy.note(1, 60)
+    daisy.wait_state(voices=lambda value: int(value) >= 1)
+    for _ in range(3):
+        esp.softkey("Hear original")
+        on_original = dict(processsample=source, processab=1, processundo=1)
+        esp.wait_state(processerror=0, **on_original)
+        assert daisy.tracks()[0] == f"sample:{source}"
+        esp.softkey("Hear processed")
+        esp.wait_state(processsample=result, processab=2, processerror=0)
+        assert daisy.tracks()[0] == f"sample:{result}"
+    time.sleep(0.6)  # two collector passes
+    assert int(daisy.state()["voices"]) >= 1
+    daisy.note(1, 60, on=False)
+    daisy.wait_state(voices=0)
+    esp.softkey("Hear original")
+    esp.wait_state(processsample=source, processab=1)
+    esp.softkey("Undo")
+    dropped = dict(processsample=source, processab=0, processundo=0)
+    esp.wait_state(processerror=0, **dropped)
+    deadline = time.monotonic() + 10
+    while result in set(daisy.samples()):  # the dropped copy is freed
+        assert time.monotonic() < deadline
+        time.sleep(0.1)

@@ -13,6 +13,14 @@ versioning and release process.
 
 ### Added
 
+- Process keeps the original and the processed copy resident as an A/B
+  pair: slot 0 on the Process page offers Hear original / Hear processed,
+  which swaps the zone's binding for the next notes. Undo from either
+  version returns to the original and drops the copy. Copies are named
+  `<source> <operation>` (for example `kick Mirage`), which Save offers as
+  the file name. Swapping does not stop playback; publishing a process no
+  longer makes the retirement collector stop every Track either.
+
 - Process offers DSS-1-inspired captures with the DSS-1's reduced DAC
   resolutions: 32 kHz with the 12-bit word cut to 10, 8, 7 or 6 bits by
   dropping its low bits.
