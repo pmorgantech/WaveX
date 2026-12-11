@@ -672,6 +672,423 @@ scopes and the output probe compile out; the meter `sqrtf` veneers are only
 the errno fallback after `vsqrt` and never run; the double-precision envelope
 was measured free.
 
+### Daisy backend audit — 2026-12-07
+
+Static review of `firmware/daisy/src/` (UART link, SD path, audio callback,
+memory layout) plus `nm`/`size` on `build/wavex-daisy.elf` of 2026-12-06.
+Nothing was built or measured: every item is a hypothesis until a DWT
+before/after or a bench check says otherwise. Remove each entry as it is
+fixed or disproved.
+
+Re-found and already recorded in the 2026-12-05 section above, not repeated
+here: note jitter during SD reads, TX starting once per pass, the four RX
+copies, redundant UART cache maintenance, per-slice modulation, block-invariant
+work in the sample loop, and the ITCM→QSPI callees.
+
+**Storage — correctness (inspect first)**
+
+- **SD DMA buffers have no production guard.** `__wrap_disk_read` /
+  `__wrap_disk_write` (`storage/sd_io_diagnostics.cpp`) bounce only in
+  debug-harness and SRAM-debug images, and libDaisy's `SD_read` has no
+  alignment path at all. Two separate hazards:
+  - *Word alignment (unverified, check on hardware).* A 24-bit stream reads
+    whole frames into an 8 KiB slot, so the file offset walks through every
+    residue and FatFs hands the driver a multi-sector destination that is not
+    4-byte aligned (e.g. slot + 470). SDMMC IDMA is documented as needing a
+    word-aligned base. Test: audition a long 24-bit mono and a 24-bit stereo
+    file and compare against the source; or log `buffer & 3` in the wrapper.
+  - *Partial cache lines (latent).* `SD_read` cleans, transfers, then
+    invalidates whole 32-byte lines around the buffer. Any ISR write to a
+    variable sharing the first or last line during the transfer is silently
+    lost. FatFs' own sector buffers (`FATFS.win`, `FIL.buf`) are never
+    line-aligned. Checked in this ELF: `s_sd_fs` and `s_wav` have only
+    main-loop neighbours, so nothing is corrupt today, but nothing enforces
+    it and a moved static can introduce it.
+  - Mitigation for both: in the wrapper, send any buffer that is not 32-byte
+    aligned and a whole number of lines through the existing aligned bounce
+    buffer (a 512-byte copy for FatFs' internal reads; streaming slots stay
+    direct once reads are sector-aligned, below).
+- **SD waits are unbounded in practice.** libDaisy's `SD_read`/`SD_write`
+  spin on the completion flag and then on card state, each with the vendor
+  30-second timeout. A wedged card therefore stops link service and
+  heartbeats for up to a minute per transfer while audio keeps running.
+  Owning the diskio (about 100 lines) gives a 1–2 s bound, the alignment
+  guard above, and the place for the restricted link-service hook that the
+  2026-12-05 deferred item describes.
+
+**Storage — streaming efficiency**
+
+- **Stream reads are not sector-aligned.** `PumpWavIO` asks for
+  `frames * bytes_per_frame` from wherever the last read ended, starting at
+  the WAV data offset. FatFs then splits each read into a partial head
+  sector through `FIL.buf`, a direct multi-sector middle, and a partial tail
+  sector: three card transactions where one would do. Read short once to
+  reach a 512-byte file offset, then read whole sectors and carry any partial
+  frame into the next pass. Expected: fewer transactions per pump and a
+  shorter `sd_refill` tail (the 2.2 ms figure above). Confirm the split with
+  the `SDIO` console counters before changing anything.
+- **Loop rewinds walk the FAT.** `_USE_FASTSEEK` is enabled but no link map
+  (`cltbl`) is installed on the streaming `FIL`, so a backward `f_lseek`
+  restarts from the file's first cluster and reads FAT sectors one at a time.
+  On a large looped file that is tens of single-sector reads against a ring
+  that holds about 42 ms. Install a link map at open (buffer in AXI SRAM).
+
+**Link**
+
+- **RX backlog drops a whole span and nothing retransmits.** `RxPending`
+  holds twice `WAVEX_DAISY_UART_INTER_BUF_SIZE`; on overflow it discards the
+  pending span, and ACK/NACK frames are only logged. At the configured baud
+  that is roughly 10 ms of continuous inbound traffic, so it needs a
+  main-loop stall of that length *and* a sustained sender; steady traffic is
+  far below it. It becomes real if a stalled SD write (100 ms and up) meets a
+  burst of notes: a dropped note-off is a stuck note. Mitigation is the same
+  link-service hook; until then, watch `rx_overflow` in `UARTSTATS` during
+  recording saves.
+- **ISR re-entrancy depends on code elsewhere.** `ProcessRxPosition` runs from
+  both the UART4 and the RX DMA stream handlers and is only safe because
+  `main.cpp` later sets them to the same priority. Set the priorities inside
+  `Uart4Dma::Init` so the driver carries its own invariant.
+
+**Memory**
+
+- **AXI SRAM is 96% full**: `.data` + `.bss` is 504,304 of 524,288 bytes
+  (about 20 KB left for the heap, 4 KB above the 16 KiB reserve the linker
+  asserts).
+  D2 has about 69 KB free after the DMA window, `.wavex_callback_text` and
+  `.wavex_background`. Buffers that are never SD targets can move there
+  (IDMA cannot reach D2, so SD buffers stay in AXI). Largest AXI residents:
+  `s_seq_transport_storage` (120 KB), `s_rb` and `s_sample_io` (32 KB each),
+  `SfzLoader` `s_parser` (28.8 KB), `s_current_file_entries` (28 KB).
+- **Callback state in cached AXI while DTCM has room.** `s_track_mixer`,
+  `s_mixer_controls`, `s_global_lfo`, `s_midi_modulation`, `s_master_gain`,
+  `s_mix_meter_window` and `drain_sequencer`'s `events`/`selected` arrays
+  (about 7 KB together) are read or written every block from `.data`/`.bss`.
+  DTCM holds 36.9 KB of its 64 KiB static budget. Moving them removes their
+  dependence on main-loop D-cache pressure. Layout-sensitive like every
+  placement change: A/B with `scripts/elf_layout_diff.py`.
+
+**Corrections to the audit as first reported (2026-12-07 chat summary)**
+
+- It quoted an 88.67% peak from a September log entry; the current figures
+  are the 22.7% / 60.3% above.
+- It proposed `__restrict`, a block-peak local, starting the loop at
+  `start_offset`, and an inline `GetCycles`. All were trialled on 2026-12-05
+  and regressed as bundles (only `__restrict` on the mix pointers later
+  landed, c8735e63). Any retry must isolate one change per A/B.
+- It proposed a float block-ramp amp envelope; the double envelope was
+  already measured free.
+
+#### Deadline and reliability instrumentation — proposed
+
+Goal: tell apart "DSP too slow", "callback started late", "memory/cache
+variance", "storage starved the ring" and "the link lost or delayed it" from
+counters alone, in normal (non-profiling) images.
+
+What exists: the inner callback interval `s_dwt_callback_cycles` and its max
+(all builds); `CallbackBudgetWindow` with ≥70/80/90%/over counts and longest
+over-budget run (profiling builds only, and its own comment says it is not a
+DMA deadline detector because dispatch and output conversion are outside
+it); per-IRQ preemption accounting (detail builds); ring underruns and
+low-water; `LINKWAIT`, `UARTSTATS`, SD latency in `DiagPushMessage`.
+
+Gaps, with the cheapest way to close each:
+
+1. **Complete interrupt execution.** Wrap the SAI DMA stream handler that
+   drives the callback (`--wrap`, as `disk_read` already is) and take
+   `DWT->CYCCNT` at entry and exit. That includes HAL dispatch and libDaisy's
+   int↔float conversion, which the inner interval excludes. Keep last, max
+   and a ≥90% count.
+2. **Entry latency.** At wrapper entry read the stream's `NDTR`: the distance
+   already consumed past the half/complete boundary is how late the handler
+   started (preemption by same-or-higher priority work, or an IRQ-masked
+   section in the main loop). Keep the max. Resolution is one word, about
+   10 µs.
+3. **Missed deadline.** At wrapper exit, test whether the same stream's
+   half/complete flag is already set again. If it is, the callback overran a
+   whole block and the codec replayed stale data: count it. Also keep the
+   minimum exit slack from `NDTR` (frames left before the boundary); that is
+   the true headroom in the DMA's own clock rather than one inferred from
+   cycles.
+4. **SAI under/overrun.** `HAL_SAI_Transmit_DMA`/`Receive_DMA` enable the
+   OVRUDR interrupt source, but the SAI IRQ line is not enabled in the NVIC
+   and the firmware defines no handler (only the raw-DSP bench does), so a
+   hardware underrun is currently invisible. Poll both blocks' status
+   registers once per callback, count OVRUDR (and frame-sync errors), clear
+   through the clear-flag register. No new interrupt.
+5. **Always-on budget counts.** Move ≥90%, over and longest-run from the
+   profiling image into normal builds (a few compares per block; A/B it).
+6. **Reporting.** Add the counters to `DiagPushMessage` (wire change: bump
+   `PROTOCOL_VERSION`, flash both MCUs, round-trip test) and to a console
+   verb for HIL.
+
+Reading the result:
+
+| Symptom | Counter that moves | Points at |
+|---|---|---|
+| Inner cycles high, entry latency low | budget ≥90% / over | DSP load |
+| Inner cycles vary for an identical workload | max − avg spread, QSPI-callee stages | cache / placement |
+| Entry latency high, inner cycles normal | NDTR at entry | masked section or a higher-priority ISR |
+| Missed-deadline or OVRUDR with cycles in budget | exit flag, SAI status | dispatch / clocking, not DSP |
+| Ring low-water falling, callback normal | low-water, SD latency | storage refill |
+| Late or stuck notes, callback normal | `LINKWAIT` rx max, `rx_overflow`, seq drops | link service / main-loop stall |
+
+#### Output delay and the processing window — investigated, no change proposed
+
+The cited technique (one extra frame of output delay to use more of the
+window) applies when the render deadline is shorter than the block period.
+Here libDaisy's RX half/complete event starts the callback and the output is
+written to the same half of the circular TX buffer, so the nominal deadline
+is one full block. What is not known statically is how far the TX stream
+leads RX (TX FIFO prefill and start order); if TX leads by N frames the real
+window is (48 − N) frames. Instrument 3 above measures it directly (TX
+`NDTR` at the RX event). At a 22.7% / 60.3% worst case there is nothing to
+recover yet.
+
+If headroom ever becomes the limit, the equivalent lever is a two-block DMA
+buffer with two 48-frame engine ticks per interrupt: one block (1 ms) more
+output latency, the deadline averaged over two blocks so a burst block can
+borrow from its neighbour, and half the dispatch/conversion overhead. The
+1-block = 1-ms control tick (`timebase.hpp`) is preserved because the engine
+still ticks in 48-frame units. Cost: live-note quantization doubles unless
+live notes get a frame offset like sequencer events already have. Not
+recommended now; revisit only if exit slack falls under about 25% in real
+use.
+
+#### Wasted-work candidates — from the same reference
+
+Each is the WaveX analogue of one optimisation in the reference; none is
+measured.
+
+- **Unused computations.** `TickModulation` advances env2 and env3 and scans
+  all eight matrix slots for every sounding voice on every slice, whether or
+  not any route uses them (voice LFOs already return early when disabled).
+  Precompute, when a Voice is published, a compacted active-route list and a
+  used-source mask; skip the envelope advance and the scan when empty. The
+  callback also computes RMS sums, two `sqrtf` and a telemetry mailbox
+  publish every block for consumers that read at tens of hertz: keep peaks
+  per block and publish on a divider. libDaisy converts every input frame to
+  float each block although only recording and monitoring read it (small,
+  and needs a vendor change: lowest priority).
+- **Parameter unpacking in recurring processing.** See the trigger-path
+  findings in the review below.
+- **Repeated decoding.** Resident loop crossfades mix tail and head per
+  sample on every pass (`ReadLinearOrHeld` crossfade branch,
+  `ReadHeldCrossfade`); the streaming path already prebakes its loop head
+  (`s_loop_head`). Prebaking the crossfaded seam when the loop is edited
+  removes the per-sample weight and mix and the second SDRAM read stream.
+- **Unused tables.** None found: `nm` shows no CMSIS FFT, twiddle or
+  bit-reversal tables in the image; the only large read-only table is
+  `RomWaveforms::kTables` (139 KB, QSPI, in use).
+
+#### Review of the areas the first pass skipped — 2026-12-08
+
+Sequencer callback path, SFZ loader and voice maps, storage jobs and USB
+host. Read by delegated reviewers; the items marked ✔ were re-read against
+the source afterwards, the rest are as reported. Struct sizes are estimates
+from field lists. Placement claims come from the 2026-12-06 ELF: re-check
+with `nm`. Not read at all: the compiled-out SPI link, `bank_session.cpp`,
+`preset_session.cpp`, `pool_session.cpp`, `project_patterns.cpp`,
+`project_songs.cpp`, the SFZ opcode parser body, the loader's editor and
+project/bank/preset APIs (`sfz_loader.cpp` 2312–2882, 3304–4120), and
+`VoiceManager::TriggerBatch`. Several storage files were only partly read.
+
+**Sequencer (inside the callback)**
+
+- ✔ **Edit commits land on the busiest block.** `CommitPendingPattern`
+  (`sequencer_transport.hpp`) runs in the block that crossed a step boundary,
+  the same block that carries that step's triggers. `SEQ_OP_CLEAR_TRACK`
+  zero-fills a whole row in the mirror and commit zero-fills it again in the
+  live Pattern (a row is about 3.6 KB, a Pattern about 57 KB); sixteen
+  clears in one drain is two full-Pattern fills. A live-recorded note marks
+  its whole row dirty, so each note costs a row copy for a one-step change.
+  Options: commit in the next event-free block, a lazy per-row "cleared"
+  flag, step-dirty bits for recorder writes.
+  *Already measured (found 2026-12-09, [callback log](callback-performance-log.md#full-row-edit-burst--2026-11-27)):*
+  a 16-Track mute burst after a launch peaks at 32,770 cycles (6.8%), no
+  more than the launch alone; on the loaded Pattern workload `seq_commit` is
+  4,098–12,712 cycles and `seq_mirror` 1,825–13,644 in peak blocks (≤3% of
+  a block each); Song exit is 12–13k cycles since the October fix. The ESP32
+  sends one `CLEAR_TRACK` per user action (current Track only), so sixteen
+  clears in one drain needs a backed-up queue, like the mute burst. Only
+  the clear burst and recorder row copies remain unmeasured: run
+  `SEQBURST 10 0` and a live-record take on the detail image before
+  changing anything.
+  - *Structural option (proposed 2026-12-09, deferred 2026-12-09):* apply pattern
+    ops on the Daisy **main loop** to the staging Pattern instead of in the
+    callback, and publish by pointer swap at the step boundary. The callback
+    keeps only the O(1) swap and `RefreshTracks` for touched rows; op
+    semantics, mirror syncs, clear fills and row copies leave it (and with
+    them most of the QSPI-resident sequencer code listed below). Uses the two
+    Pattern buffers that already exist (no third 57 KB buffer: AXI is 96%
+    full); the foreground brings the retired buffer up to date after the
+    callback acknowledges the swap. Ordering with transport commands is kept
+    by putting a commit token in the existing command queue. Open points: the
+    live recorder writes the Pattern from the callback today and would post
+    events to the foreground instead; live-erase must still suppress the
+    step in the block it fires (a scheduler-side skip, data erased later);
+    `BuildSlotPage`/`BuildNotes` could then read the staging copy in the
+    foreground. Deferred: the measurements above put the most it could save
+    at roughly 10–25k cycles in an edit-bearing block, against moving the
+    recorder, live erase and readback out of the callback. Revisit only if
+    the clear-burst or recording measurement exceeds about 10% of a block,
+    and try the lazy "cleared" flag and recorder step-dirty bits first.
+  - *Rejected alternative:* making the ESP32 the Pattern authority and
+    sending the Daisy changes. The link already carries edits as 14-byte
+    ops and the ESP32 grid model is a view cache, so this would add nothing
+    there; the Daisy would still have to apply changes at a safe point (same
+    callback cost), compound ops (clear, copy) would become kilobytes of
+    step writes through a 4 KiB RX backlog, sample-accurate recording would
+    need cross-clock-domain timestamps or a second writer, and the Daisy,
+    which owns the card and saves Patterns, would hold a second copy of the
+    truth.
+- **MIDI-clock tempo hand-off — checked, no change needed.** The first
+  version of this entry said `SetTempo` re-anchors every block. It does not:
+  `InstantaneousBpm()` changes only when `OnMidiClock` updates the period or
+  phase-error estimates (or the lock state changes), and `SetTempo` returns
+  early on an equal value. So the re-anchor runs once per MIDI clock
+  (48/s at 120 BPM), a few double divides each. Drift from repeated
+  re-anchoring is rounding only (well under one frame per hour); the
+  float-quantized tempo bounds the scheduler's open-loop phase error at
+  about 0.1 ms per hour in the worst case where all rounding has the same
+  sign.
+- ✔ **Work every block while stopped.** `run_changed` is true whenever the
+  transport is stopped, so `EndSequence(0xffff)` scans every voice each
+  block, then `EndSequence(muted)` scans again after rebuilding the mute mask
+  from sixteen `enabled` flags a row apart (sixteen cache lines). Edge-trigger
+  the stop cut; cache the mute mask at commit/adopt.
+- **Per-block double conversions with nothing due.** The scheduler's
+  `AppendRange` converts tick→frame for all sixteen tracks every block and
+  `CurrentTick` is recomputed several times with a divide each. Cache a
+  per-track next-trigger frame and a global minimum, invalidated on tempo
+  change or reschedule.
+- **Callback-reachable sequencer code still in QSPI** (Song section change,
+  edit commit refresh, pattern ops, MIDI clock, `LocatePosition`, `fmod`):
+  `SetPattern`, `ClampAndRescheduleTrack`, `Seek`, `ApplyPatternOp`,
+  `SyncPendingTrack`, `AdoptPattern`, `InstallSongEntry`, `ArmSongBoundary`,
+  `CopyPatternRow`, `LocatePosition`, `NoteRecorder::Erase`,
+  `TempoFollower::OnMidiClock`. Candidates for `.wavex_callback_text`, under
+  the 2026-12-05 layout-sensitivity rules.
+- **`LocatePosition` loops over the Song in the callback**: two passes over up
+  to 128 entries in double on the first MIDI clock after Start/Continue.
+  Precompute cumulative ticks in the foreground.
+- **Command-queue overflow is log-only.** Capacity 32; a dropped Stop or
+  pattern op gets no NACK, so the ESP32's view diverges. The drain also
+  pauses while a Song exit awaits foreground preparation, so a foreground
+  stalled in SD I/O backs it up. Add a drop counter to telemetry and reserve
+  a slot for Stop. Reaching 32 is plausible, not demonstrated.
+- ✔ **Page and notes requests coalesce**: only the last request per block is
+  answered; earlier request ids never get a reply. Impact depends on the
+  ESP32 retry.
+- ✔ **The arp merge sort is unstable** (`drain_sequencer`: `std::sort` keyed
+  on frame and track only, up to 80 events). With an arp active, same-frame
+  order across lanes is not deterministic, which changes which hits lose at
+  admission. Use a full key.
+
+No problem found in the pattern-exchange hand-off, epoch handling or request
+validation; whole-Pattern hand-offs are pointer swaps.
+
+**Voice maps and SFZ loader**
+
+- ✔ **Voice-map republish is the largest foreground cost found.**
+  `PrepareTrack` (`sequencer_voice_map.hpp`) bumps the Track revision
+  unconditionally, so `CopyLiveFrom`'s unchanged-skip never applies to a
+  prepared Track. Preparing a key costs several `std::pow` (tune ratios in
+  `voice.hpp`) and a ~230-byte copy into SDRAM; sixteen Tracks of 128 keys is
+  about 8,000 `pow` calls and ~470 KB copied in one main-loop pass. Filter and
+  envelope CC edits republish the affected Tracks (coalesced per pass through
+  `s_cc_map_dirty`, so a sweep pays it once per pass, not once per CC). This
+  is the "parameter unpacking in recurring processing" analogue. Bump the
+  revision only when content changes, cache tune ratios per Voice, and send
+  live filter/envelope edits through the live-params mailbox alone.
+  Measure with `CCBURST` before and after.
+- ✔ **Round-robin turns reset on every republish**: `Select` zeroes the
+  Track's turns whenever the revision changes, so during a knob sweep
+  round-robin zones always play turn 1. Needs a separate key-layout revision.
+- ✔ **`Begin()` reconstructs about 70 KB in the message handler** (parser,
+  mapped Voice, SDRAM document) on every browser-cursor probe, including
+  `.wxv` files that never use the parser. Reset lazily where each is first
+  used.
+- **Loader steps that are more than one card operation per pass**:
+  `PlanSampleCopy` (three `f_mkdir`, up to 33 `f_stat`, `f_getfree`, which
+  scans the FAT when FSInfo is invalid); `SaveCopy` (the ~10 KB document
+  written in sub-sector calls plus open/close/rename); `ReadWxv` (whole
+  file); `ReadSample` (32 KB read plus 32 KB copy); `StepFallbackSearch` (up
+  to ~16 `f_opendir` per pass).
+- **Trigger-time cost**: `Select` scans up to 128 keys in SDRAM per note
+  unless the Track is a direct drum map (build a per-note first-key index at
+  prepare); `Materialize` copies ~200 bytes per layer, up to four layers;
+  `FadeGain` does a float divide when a fade flag is set (store the
+  reciprocal). No `pow`/`exp` at trigger.
+- **Error paths**: a card pull mid-save orphans earlier copied files and the
+  folder (`FailCopy` unlinks only the current file); replacing a probe skips
+  `CancelFallbackSearch` and leaves a `DIR` open; `s_resident_saving` may
+  survive `Reset` (plausible); pool hits are not retained between probe and
+  commit, so a recycled id could bind the wrong sample (plausible).
+- **Memory**: no heap. `s_parser` is about 30 KB (its comment says 20);
+  several paths put ~0.8 KB of buffers on the stack.
+
+Publication to the callback is safe: the copy goes to the producer's private
+slot and the swap is atomic.
+
+**Storage jobs and USB host**
+
+No stack or D2 buffer reaches SD DMA: every `FIL` and job object is in AXI
+`.bss`.
+
+- ✔ **USB import `Prepare()` is unbounded in one pass.** `Map`
+  (`usb_copy_io.cpp`) calls `f_lseek(offset + 1)` once per cluster, and the
+  unaligned seek makes FatFs read that data sector: a maximum-size import is
+  tens of thousands of blocking USB reads, plus the destination mapping,
+  preallocation, sync and directory work, all in one pass. The main loop is
+  frozen for tens of seconds. Walk the chain a bounded number of clusters per
+  pass and without the +1 seek.
+- **More non-word-aligned SD destinations** (same hazard as the streaming
+  item above, same hardware check): bulk reads in `sample_load_job.cpp` and
+  `sample_file_job.cpp` start at the WAV data offset, which is 2 mod 4 for
+  an 18-byte `fmt` chunk, a LIST chunk or an odd mono trim start. If IDMA
+  truncates the address, every loaded or exported chunk is shifted by one
+  sample or has L/R swapped. The wrapper guard fixes all call sites at once.
+- ✔ **Browse scans are unbounded for non-matching entries.** `ListDir`
+  (`fs_browse.cpp`) stops at the entry limit, but only matching entries
+  count, so a folder of thousands of non-matching files is walked to the end
+  in one handler call. The page reply then opens up to 20 files. There is no
+  storage-owner gate on the Daisy side; during a USB copy the SDMMC interrupt
+  is disabled, so a browse then would wait out the vendor timeout
+  (plausible). Make the scan cooperative and gate it on `StorageBusy`.
+- ✔ **Jobs do not check the media generation.** Only the card service, the
+  write probe and the SD layer reference `MediaGeneration()`;
+  bank/project/sample/recording/pattern jobs do not, and `OnSdCardEvent`
+  cancels none of them. A card pulled mid-job fails through multi-second
+  timeouts and then `Finish()` issues more path-based closes and unlinks;
+  held states could run them against a swapped card (plausible). Latch the
+  generation at start and abandon without I/O on mismatch.
+- **`f_mkfs` is one synchronous call with a 4 KB work buffer**
+  (`FormatCard`): the link is unserviced for its whole duration. Larger AXI
+  work buffer and a busy notice first.
+- ✔ **A stale `<wav>.wxs.bak` blocks Save As to that name.** Prepare returns
+  `SAMPLE_FILE_EXISTS` if the backup path exists; recovery and cleanup remove
+  only `.wxs`.
+- **Import leftovers are not recovered**: the imports folder is not in the
+  recovery scan, so a power loss mid-import leaves a preallocated `.part`
+  file until manual cleanup.
+- **Write chunks are not sector-aligned** (`recording_save.cpp`,
+  `sample_file_job.cpp`): 4 KB chunks starting after the 44-byte header
+  become a one-sector flush plus a seven-sector write each pass. Make the
+  first chunk 4096 − 44 bytes.
+- **Recovery unlinks by name** (`save_recovery.cpp`): after an interrupted
+  `f_rename` two directory entries can share one cluster chain, and unlinking
+  either frees the live file's clusters (plausible, narrow window).
+- **USB failure is terminal**: a 1 s read timeout calls `AbortRead()`, which
+  stops the host until reboot; an SD failure sets the quarantine flag, which
+  is never cleared.
+- **Browse names truncate at 47 bytes** in the index used to resolve a
+  selection back to a path, so longer filenames resolve to nonexistent
+  paths.
+- **Multi-operation passes**: project publish (stat, unlink, two renames,
+  unlink), project assets (getfree, three mkdir, two stat), card cleanup
+  (open plus up to 33 seek/reads, then unlink). `f_unlink` of a large file
+  walks its whole FAT chain.
+
 ### Melodic follow-ups
 
 The [as-built melodic contract](features/melodic-sequencing.md) resolves gate,
