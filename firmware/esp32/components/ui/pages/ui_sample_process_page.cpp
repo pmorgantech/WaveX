@@ -57,7 +57,7 @@ const char* operation(uint8_t op) {
         case SAMPLE_PROCESS_DSS1:
             return "DSS-1-inspired: 32 kHz / 12-bit linear";
         case SAMPLE_PROCESS_MIRAGE:
-            return "Mirage-inspired: 30 kHz / 8-bit linear";
+            return "Mirage-inspired: 29.4 kHz / 8-bit linear";
         default:
             return "Process";
     }

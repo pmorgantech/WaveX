@@ -34,12 +34,13 @@ inline uint16_t FrequencyWord(float frames_per_scan) {
     return static_cast<uint16_t>(word + .5f);
 }
 
-// Signed PCM8 amplitude mapped into PCM16. WaveX regions have explicit ends;
-// a native DOC raw-byte 0 terminator is deliberately not interpreted here.
+// Signed PCM8 amplitude mapped into PCM16: -127..+127 levels, because the
+// chip's offset-binary code 0 (-128) is its end marker. WaveX regions have
+// explicit ends; that terminator is deliberately not interpreted here.
 constexpr int16_t Quantize(int16_t value) {
     const int32_t magnitude = value < 0 ? -int32_t(value) : int32_t(value);
     const int32_t rounded = (magnitude + 128) & ~255;
-    const int32_t limit = value < 0 ? 32768 : 32512;
+    constexpr int32_t limit = 32512;
     const int32_t bounded = rounded < limit ? rounded : limit;
     return static_cast<int16_t>(value < 0 ? -bounded : bounded);
 }

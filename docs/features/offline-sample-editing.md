@@ -175,7 +175,7 @@ and zone overrides are remapped before publication.
 | EII prep | 27,700 Hz | Existing 8-bit mu-law encode/decode | Stereo-linked peak normalization after filtering |
 | Emax-inspired | 27,778 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
 | DSS-1-inspired | 32,000 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
-| Mirage-inspired | 30,000 Hz | Uniform signed 8-bit levels in PCM16 | Preserve input level |
+| Mirage-inspired | 29,412 Hz | Uniform signed 8-bit levels in PCM16, −127..+127 | Preserve input level |
 
 Linear conversion rounds to the nearest representable signed level, saturates
 at converter limits, uses no dither and preserves exact silence. Quantization
@@ -199,8 +199,13 @@ companding. Korg's [DSS-1 brochure](http://korgforums.com/support/brochure/DSS-1
 and published [Making It Happen guide](https://audiopro.r-massive.com/Korg/Korg_DSS-1_Making_It_Happen_(REVAMP).pdf)
 ground the 12-bit sampling system; this preset selects its 32 kHz capture mode.
 The [Ensoniq Mirage musician's manual](https://www.deepsonic.ch/deep/docs_manuals/ensoniq_mirage_dsk-1_dsk-8_musicians_manual.pdf)
-gives a default 30,000 samples/second within its variable capture range. Uniform
-8-bit quantization is this recipe's explicit approximation, not an EII compander.
+rounds the default to 30,000 samples/second in its overview, but parameter 73
+(Sample Time Adjust) defines the default as a 34 µs period, 29.4 kHz: the
+DOC32 scan rate, so a default-rate sample plays at its root note one frame per
+scan. The recipe uses 29,412 Hz (2026-12-10; 30,000 Hz before, which skipped a
+frame about 574 times a second at the root note). Uniform 8-bit quantization
+is this recipe's explicit approximation, not an EII compander. Levels stop at
+−127 because the chip's offset-binary code 0 marks the end of a sample.
 
 Host checks cover source rates, chunk identity, silence, quantizer bounds,
 anti-alias attenuation, marker mapping, shared-source ownership, Save and Undo.

@@ -442,14 +442,17 @@ address primitive. Runtime uses the resolution-0, size-0 **Q9 increment**, with
 It extends the integer address across arbitrary WaveX regions instead of
 wrapping the address every 256 bytes or the accumulator every 32768 frames.
 Rounding changes pitch slightly: a 30 kHz root asset requests 522.24 and uses
-522, giving 29,986.2132 source frames/s. Capture remains the existing independent
-30 kHz recipe. Other table/resolution modes remain research.
+522, giving 29,986.2132 source frames/s, and steps over one source frame about
+574 times a second. The Mirage capture recipe records at 29,412 Hz, the scan
+rate, so its root note uses word 512, one frame per scan. Other
+table/resolution modes remain research.
 
 Each scan reads the current address without adjacent-address interpolation.
 After existing channel/downmix and optional seam mapping, it rounds/saturates
-to signed PCM8 levels and holds those amplitudes until the next scan. WaveX's
-explicit region end replaces the native raw-byte-zero stop sentinel, so PCM
-silence remains playable. Stereo uses a shared clock with separate held L/R;
+to signed PCM8 levels (−127..+127; code 0 is the chip's end marker) and
+holds those amplitudes until the next scan. WaveX's explicit region end
+replaces the native raw-byte-zero stop sentinel, so PCM silence remains
+playable. Stereo uses a shared clock with separate held L/R;
 long regions, envelopes, musical filters, source gains and crossfades are WaveX
 extensions, not a full DOC register/DAC-volume or Mirage voice-board emulation.
 Disable seam crossfade for unblended reads. Large increments wrap loops with

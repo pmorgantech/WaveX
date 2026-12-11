@@ -47,6 +47,14 @@ versioning and release process.
 
 ### Changed
 
+- The Mirage-inspired capture recipe records at 29,412 Hz, the
+  musician's manual's default 34 µs sample period and the DOC32 scan
+  rate, instead of 30,000 Hz. A Mirage-recipe sample played in DOC32
+  mode no longer skips a source frame about 574 times a second at its
+  root note (side tones were −29 dB on a 1 kHz tone, −13 dB at 5 kHz).
+  Its 8-bit levels, and DOC32 playback's, stop at −127 like the chip,
+  whose lowest code marks the end of a sample.
+
 - Streaming refill reads land in their 8 KiB slot (and the prebuffer and
   loop-head buffers) at the file offset's position within a cache line, so
   FatFs' whole-sector middle starts on a line boundary and skips the SD

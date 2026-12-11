@@ -23,6 +23,8 @@ TEST(MirageDocReference, SelectedClockAndNativeAccumulatorAddressing) {
 TEST(MirageDocReference, FrequencyWordRoundingAndSaturation) {
     EXPECT_EQ(FrequencyWord(1), 512);
     EXPECT_EQ(FrequencyWord(30000.f / float(ScanHz)), 522);
+    // The Mirage capture recipe's rate plays its root at exactly one frame per scan.
+    EXPECT_EQ(FrequencyWord(29412.f / float(ScanHz)), 512);
     EXPECT_EQ(FrequencyWord(2 * 30000.f / float(ScanHz)), 1044);
     EXPECT_EQ(FrequencyWord(.49f / 512), 0);
     EXPECT_EQ(FrequencyWord(.51f / 512), 1);
@@ -51,7 +53,8 @@ TEST(MirageDocReference, SignedEightBitLevelsPreserveSilenceAndSaturate) {
     EXPECT_EQ(Quantize(128), 256);
     EXPECT_EQ(Quantize(-128), -256);
     EXPECT_EQ(Quantize(32767), 32512);
-    EXPECT_EQ(Quantize(-32768), -32768);
+    EXPECT_EQ(Quantize(-32512), -32512);
+    EXPECT_EQ(Quantize(-32768), -32512);  // code 0 is the chip's end marker
     for (int value = -32768; value <= 32767; ++value)
         EXPECT_EQ(Quantize(static_cast<int16_t>(value)) % 256, 0);
 }

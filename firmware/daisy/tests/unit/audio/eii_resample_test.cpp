@@ -158,7 +158,22 @@ TEST(SamplerCapture, LinearQuantizerIsMonotoneBoundedAndHasUniformLevels) {
         EXPECT_EQ(WaveX::Audio::QuantizeLinear(0, bits), 0);
         EXPECT_EQ(WaveX::Audio::QuantizeLinear(-32768, bits), -32768);
         EXPECT_EQ(WaveX::Audio::QuantizeLinear(32767, bits), 32768 - step);
+        EXPECT_EQ(WaveX::Audio::QuantizeLinear(-32768, bits, true), step - 32768);
+        EXPECT_EQ(WaveX::Audio::QuantizeLinear(32767, bits, true), 32768 - step);
+        EXPECT_EQ(WaveX::Audio::QuantizeLinear(-1000, bits, true),
+                  WaveX::Audio::QuantizeLinear(-1000, bits));
     }
+}
+TEST(SamplerCapture, MirageRecipeUsesTheDocScanRateAndTheChipsLevelRange) {
+    const auto recipe = WaveX::Audio::CaptureRecipe(SAMPLE_PROCESS_MIRAGE);
+    EXPECT_EQ(recipe.rate, 29412u);
+    EXPECT_TRUE(recipe.symmetric);
+    EXPECT_FALSE(WaveX::Audio::CaptureRecipe(SAMPLE_PROCESS_EMAX).symmetric);
+    std::vector<int16_t> source(4800, -32768);
+    Render r;
+    r.Run(source, 48000, 1, 32, SAMPLE_PROCESS_MIRAGE);
+    ASSERT_GT(r.output.size(), 1000u);
+    EXPECT_EQ(r.output[r.output.size() / 2], -32512);
 }
 TEST(SamplerCapture, EveryLinearProfileFiltersBeforeQuantizingAndMapsLoopMarkers) {
     SampleMetadata m;

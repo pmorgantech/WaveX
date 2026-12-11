@@ -42,6 +42,7 @@ class SampleCapture {
         source_frames_ = metadata.total_frames;
         source_rate_ = metadata.sample_rate;
         linear_bits_ = recipe.linear_bits;
+        symmetric_ = recipe.symmetric;
         normalize_ = recipe.normalize;
         meta_ = metadata;
         meta_.Resolve();
@@ -121,7 +122,7 @@ class SampleCapture {
             arm_float_to_q15(block, output, samples);
             if (linear_bits_) {
                 for (uint32_t i = 0; i < samples; ++i)
-                    output[i] = Audio::QuantizeLinear(output[i], linear_bits_);
+                    output[i] = Audio::QuantizeLinear(output[i], linear_bits_, symmetric_);
             } else
                 Audio::MuLaw::Prepare(output, samples);
         }
@@ -157,6 +158,7 @@ class SampleCapture {
     uint32_t source_frames_ = 0, source_rate_ = 0, position_ = 0, phase_index_ = 0;
     float cutoff_ = 0, peak_ = 0, gain_ = 1;
     uint8_t linear_bits_ = 0;
+    bool symmetric_ = false;
     bool normalize_ = true;
 };
 }  // namespace WaveX::AudioEngine

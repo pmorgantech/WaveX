@@ -63,7 +63,7 @@ def open_process(esp, source):
         (6, 27700, "EII"),
         (10, 27778, "Emax"),
         (11, 32000, "DSS1"),
-        (12, 30000, "Mirage"),
+        (12, 29412, "Mirage"),
     ],
 )
 def test_capture_publish_audition_save_and_undo_preserve_shared_source(
