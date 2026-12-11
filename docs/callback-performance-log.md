@@ -10879,6 +10879,48 @@ Captures: `logs/stereo-0-ladder-20261210-{002117,002404}` and
 `logs/stereo-0-svf-20261210-003453` (`.log`/`.json`); `DEADLINE` readings
 in `logs/deadline/{combined-90,gate}.summary`.
 
+## DOC32 band-limited steps — 2026-12-11
+
+Matched before/after pair for roadmap Phase 4 "Vintage sampler accuracy"
+stage 7. Each DOC32 DAC edge now adds a 16-tap band-limited step to a
+per-voice ring, in place of the box aperture. Workload:
+`bench_stereo_channels.py --stereo 0 --playback 2 --prepare-capture 12
+--topology ladder` on `/wavex/recordings/DWT Source 0929 182028.wav`.
+That is eight Mono voices with one DOC32 oscillator each, reading the
+29,412 Hz Mirage capture (looped one-second region), plus the bench's
+usual modulation, locks, sequencer, streamed audition and Pattern file
+cycles.
+
+Both images are profiling builds (QSPI `-O2`, 480 MHz, 48 kHz/48-frame
+blocks, callback detail off).
+
+- **Before** is d3008686 plus 874fe84d. That is the pre-stage-7 tree, plus the
+  lease fix the bench needs to region-edit the processed copy. SHA-256
+  `f60ba764b7212b4e93c703d61a692b8a6062948006f00ed3208b4dc1e120173b`.
+- **After** is 7a0e0d88. SHA-256
+  `441268ed7c6a4f9348203f97e44886f7d251cb2bcc1d5dcace7842d8a6eee928`.
+
+| Run | Duration | Windows / calls | Mean | Peak | Decision |
+|---|---:|---:|---:|---:|---|
+| Before (box aperture) | 610.2 s | 122 / 605,000 | 158,805 (33.1%) | 232,501 (48.44%) | COMFORTABLE |
+| After (band-limited steps) | 605.2 s | 121 / 605,000 | 222,568 (46.4%) | 300,290 (62.56%) | STAY |
+
+- The steps cost +63,763 cycles per block on the mean (+13.3% of the
+  budget) and +67,789 on the peak. That is about 166 cycles per DOC32
+  source-frame, above the 100–150 the disassembly suggested.
+- Neither run had an inner call at or above 70% or any missing windows, and
+  both had zero sampled stream underruns and drops.
+- The peak stays under the 70% gate, so stage 7 stands as built.
+- If DOC32 headroom is needed later, these are the cheaper options:
+  - an exact 125-row step table at 48 kHz (no phase interpolation);
+  - a shorter kernel;
+  - moving ReadDoc and its ring from D2 SRAM into ITCM.
+- The 2026-09-30 DOC32 figures (75.4% peak) used two oscillators per voice
+  and older callback code; they are not a baseline for this pair.
+
+Captures: `logs/stereo-0-ladder-20261211-{073826,075129}` (`.log`/`.json`);
+images `logs/doc-blep-{before,after}-profile.bin`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
