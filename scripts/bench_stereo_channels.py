@@ -589,6 +589,8 @@ def main():
             sample_id = int(loaded["lastid"])
             original = d.cmd("SAMPLE", sample_id)
             if args.prepare_eii or args.prepare_capture is not None:
+                # Load adds to the Pool only; Process edits Track 1's sample.
+                d.bind_track(0, sample_id)
                 sample_id = prepare_capture(
                     e,
                     sample_id,

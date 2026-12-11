@@ -60,10 +60,11 @@ def _open_browser(esp, path, slot=128):
         time.sleep(0.5)
     esp.page("DIR", d)
     # STATE reports text with spaces as underscores (one flat line).
+    # A directory may hold a single file; the listing has no ".." row.
     esp.wait_state(
         timeout=8.0,
         dir=d.replace(" ", "_"),
-        entries=lambda n: int(n) > 1,
+        entries=lambda n: int(n) > 0,
     )
     # A multi-packet listing can have entries before this filename arrives.
     # Retry selection, never the directory request (which would overlap reads).
