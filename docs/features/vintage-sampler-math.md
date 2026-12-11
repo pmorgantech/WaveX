@@ -13,6 +13,7 @@ at [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-taggin
 ## Contents
 
 - [Mirage DOC32 as built](#mirage-doc32-as-built-2026-09-30)
+- [Hardware research — 2026-12-11](#hardware-research--2026-12-11)
 - [Data and ownership](#data-and-ownership)
 - [Capture clock and playback clock](#capture-clock-and-playback-clock)
 - [Companding with an exact zero](#companding-with-an-exact-zero)
@@ -489,3 +490,119 @@ at HV-043i. Factory scan-register traces, paired-oscillator modes, native byte
 termination, DAC gain/settling, analog transfer and long physical acceptance
 remain open. This profile does not resolve EII feedback decoding or establish
 DSS-1/Emax/FZ-1 playback topology.
+
+## Hardware research — 2026-12-11
+
+Roadmap stage 8 (vintage sampler accuracy). Each claim carries its source
+grade: **primary** (manual, schematic, patent or ROM disassembly),
+**secondary** (another project's reading of a primary source) or
+**inferred**. The implementation stages that follow from it are in the
+[roadmap](../roadmap.md#vintage-sampler-accuracy--2026-12-10).
+
+### Ensoniq Mirage
+
+- **Scan rate (primary).** The boot ROM writes `$FF` to the DOC's
+  oscillator-enable register (32 oscillators); OS 3.2 only reads it. DOC32's
+  29,411.76 Hz is the stock rate. Parameter 73 loads the VIA timer with
+  `(p−1)×2` for exactly `p` µs, so the default 34 µs capture is one byte per
+  scan at the root key. MASOS and SoundProcess were not checked.
+- **Voices (primary).** Each voice owns 4 DOC oscillators: the manual's two
+  "oscillators" are each an even/odd pair in swap mode that chains 256-byte
+  pages from a per-wavesample page list. Oscillator 2 shares the frequency
+  word plus a detune offset. Envelope, balance and mix mode all write the
+  DOC's 8-bit volume registers, so there is no other per-voice VCA.
+- **Output (primary).** The DOC's differential output feeds an I/V stage,
+  then a CD4051 demultiplex into 8 per-voice RC networks (430 Ω shunt,
+  620 Ω into 15 nF), then one CEM3328 4-pole low-pass per voice. The network
+  is probably a leaky averager near 10 kHz rather than a true hold
+  (inferred; needs a circuit simulation). One NE570 half serves as the
+  master volume VCA. There is no expander and no fixed anti-imaging filter.
+- **Input (primary).** Parameter 74's filter is voice 8's CEM3328 with zero
+  resonance. In mic mode the other NE570 half compresses 2:1 ahead of the
+  ADC (rectifier time constant about 33 ms); line mode bypasses it, and the
+  manual recommends line mode. Parameter 74's Hz scale is unknown.
+- **DAC (secondary).** The DAC is 8-bit offset binary with 0 as the end
+  marker, and volume is applied by a multiplying DAC, so a low volume costs
+  no resolution. MAME models two quirks measured on the Apple IIgs, a
+  3-slot highest oscillator and a 0x80 sample at each swap; neither is
+  verified on a Mirage.
+
+### E-mu Emulator II, playback side
+
+- **Clock (secondary, MAME confirms 10 MHz).** Each channel has its own
+  8254 counter at 10 MHz/N with integer N. N is 360 at boot, and the
+  firmware rewrote it between about 286 and 428 (35.0–23.4 kHz) during
+  playback. Steps are 1/N, about 4.8 cents at N = 360, so pitch and bend
+  move in audible quanta. The note-to-N table is unknown.
+- **DAC (secondary).** Each channel has an AM6072, whose reference current
+  is the amplitude CV. A switched-capacitor 50/51 leaky integrator decodes
+  the DPCM in analog at the channel's own clock, so its output is a
+  zero-order-hold staircase of the integrator value. A stored decoded PCM16
+  sample therefore plays back exactly.
+- **Filters (secondary).** The chain is SSM2045 4-pole VCF (sections Q 0.716
+  and 1.054, cutoffs a factor 1.472 apart), then an S3528 7th-order
+  elliptic, then the SSM2045's VCA. **The S3528 does not track pitch.** It
+  runs from a fixed 5 MHz clock, `fc = 5 MHz/(40·code)`, set once per voice
+  assignment from the sample's recorded rate (code 59 = 12.5 kHz). A note
+  played below the root keeps images between `fs′ − 12.5 kHz` and 12.5 kHz.
+- **Encode (secondary).** In encode mode, the AM6072's decision levels sit
+  half a step of the current chord above the code levels. The SAR is
+  sign-magnitude.
+
+### E-mu Emax
+
+- **Coding (primary for the structure, secondary for constants).** The
+  service manual says the E-chip is "not companding" and best considered a
+  12-bit system. Rossum's patents US 4,987,600 and US 5,144,676 describe a
+  log-coded difference, antilog, then accumulation with an exponential leak.
+  It is not confirmed that these patents describe the E-chip.
+  ConvertWithMoss's decoder, which is byte-identical to EMXP exports, uses:
+  - the AM6072 code law, `((2s+33)<<c) − 33`;
+  - `y[n] = 0.9805·y[n−1] + 0.4375·code[n]`.
+
+  That leak is 50/51 to four digits. The constants were fitted to spectra,
+  not documented. Samples are stored as these bytes in RAM and on disk.
+- **Converters and rates (primary).** The ADC is a 12-bit SAR. Playback uses
+  one 6012 12-bit linear DAC per channel. The rates are 8 MHz/N, with N
+  = 800, 512, 400, 288, 256 and 192 (10–41.667 kHz). The input passes an
+  RF5609 7-pole elliptic switched-capacitor filter, whose cutoff ratio is
+  undocumented.
+- **Playback (primary).** The E-chip runs 16 channels at a fixed internal
+  rate and pitches by a fractional address increment, with no interpolation
+  described. The DPCM cannot skip samples, so fetch caps near 44 kHz
+  (EMXP's transpose limits; inferred). The SSM2047 per-channel 4-pole
+  VCF/VCA is the only reconstruction filter. Volume is applied in the log
+  domain before integration. Unknown: the E-chip's output rate, its log
+  table, the leak's update rate and the Emax's own encoder.
+- **Emax II (secondary).** Storage is 16-bit linear. The reviewed rate list
+  conflicts with ConvertWithMoss's, and the playback internals are
+  undocumented.
+
+### Korg DSS-1
+
+- **Sampling (primary).** Rates are 48, 32, 24 and 16 kHz, through a 12-bit
+  SAR. The input low-pass is **fixed at 20 kHz** for every rate, so 32, 24
+  and 16 kHz captures alias. Its order is unknown.
+- **Playback (primary).** Each of 16 oscillators runs a variable clock,
+  64 Hz to 64 kHz, from a 32 MHz master through 82C53 timers and a gate-array
+  predivider, whose divider law is unknown. A time-shared 12-bit BA9221 DAC
+  feeds per-channel sample-and-holds, and a second sample-and-hold stage
+  removes multiplexing noise. A per-voice NJM2069 VCF is switchable between
+  12 and 24 dB/oct. There is no reconstruction filter.
+- **DAC resolution (primary).** This is a per-program **playback** parameter.
+  HC08 gates zero up to 6 LSBs live, which truncates rather than rounds. The
+  sample's number format, and so the truncation bias, is unknown.
+
+### Sources
+
+- Mirage: [miragetools](https://github.com/gordonjcp/miragetools) (OS 3.2
+  and boot ROM disassembly, DSK-8 analog schematic), MAME `enmirage.cpp` and
+  `es5503.cpp`, [buchty.net 5503 notes](http://www.buchty.net/ensoniq/5503.html).
+- EII: [eii-emu](https://github.com/Tuth/eii-emu) (GPL-3.0; facts only, no
+  code), MAME `emu2.cpp`.
+- Emax: [service manual](https://archive.org/stream/E-muSystemsEmaxServiceManual/EmaxServiceManual_djvu.txt),
+  [US 5,144,676](https://patents.google.com/patent/US5144676A/en),
+  [ConvertWithMoss](https://github.com/git-moss/ConvertWithMoss)
+  (`EmuCompanding.java`, `EmaxDetector.java`, `EMAX_FORMAT.md`).
+- DSS-1: [service manual](https://www.polynominal.com/Korg-DSS-1/korg-dss1-service-manual.pdf),
+  pp. 32–41.

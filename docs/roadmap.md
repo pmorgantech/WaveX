@@ -429,14 +429,108 @@ be A/B'd against the original quickly. One stage, one verified commit, in this o
    Measured 2026-12-11 on eight DOC32 voices: mean 33.1% → 46.4%, peak
    48.4% → 62.6% of the block budget (STAY, under the 70% gate); see the
    [callback log](callback-performance-log.md#doc32-band-limited-steps--2026-12-11).*
-8. **Research only.** Emax E-chip compression (the service manual says it is
-   not companding), EII/DSS-1 reconstruction filters, Mirage NE570 input
-   compression and the stock OS oscillator count. Also scope the EII's
-   playback side, which a capture recipe cannot reproduce: each channel's
-   variable sample clock and its S3528 reconstruction filter. A playback mode
-   like DOC32 is the likely shape. Separately, the older file-based Save As
-   EII flag (`sample_file_job.cpp`) still writes plain mu-law, not the
-   closed-loop DPCM of stage 4; migrate it to the shared coder or retire it.
+8. **Research.** *Done 2026-12-11*. Findings, source grades and links are in
+   [hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).
+   - **Confirmed:** DOC32's 29,411.76 Hz scan rate. The stock OS enables 32
+     oscillators.
+   - **Corrected:**
+     - The DSS-1 resolution setting is a live playback mask, and its input
+       filter is a fixed 20 kHz.
+     - The EII's S3528 is set from the sample's recorded rate, not the
+       played pitch.
+     - The Mirage NE570 compresses mic-mode input only; it has no expander.
+     - The Emax E-chip is log-DPCM. ConvertWithMoss decodes it with the
+       AM6072 law and a 0.9805 leak, close to the EII's 50/51.
+   - **Legacy Save As EII path:** no current sender. The Save-a-copy softkey
+     is disabled and points to Process, and no script or test sets
+     `SAMPLE_FILE_FLAG_EII_PREPARE`. Retire it rather than migrate it.
+
+Implementation stages from the research, in order. Capture fixes come first
+because they are offline and cost no callback time. Cost estimates scale the
+measured DOC32 step engine: about 166 cycles per voice per host frame, or
+1.7% of the 10,000-cycle budget at 480 MHz / 48 kHz.
+
+9. **Retire the legacy Save As EII flag.** Reject
+   `SAMPLE_FILE_FLAG_EII_PREPARE` in request validation and delete the
+   `eii_prepare_` path in `sample_file_job.cpp`. Keep reading
+   `SAMPLE_META_EII_PREPARED`, since saved files carry it. No inter-MCU shim
+   is needed.
+10. **Emax capture coding.** Code the 12-bit capture in a closed loop with
+    the existing EII coder: AM6072 law, leak 0.9805, code gain 0.4375. Then
+    truncate the decoded output to the 12-bit DAC. Model the RF5609 as a
+    7th-order elliptic low-pass, reusing the S3528 prototype. Its cutoff
+    ratio is undocumented, so use the EII's 0.45 of the rate as a labelled
+    assumption. Offer the six 8 MHz/N rates, defaulting to the current
+    27,778 Hz. The coding constants were fitted, not documented. Name the
+    recipe "Emax-inspired" until a hardware dump confirms them.
+11. **DSS-1 capture corrections.**
+    - Replace the Nyquist brick wall with the fixed 20 kHz input low-pass, so
+      32, 24 and 16 kHz captures alias as the hardware does. The filter's
+      order is unknown; use a 4-pole Butterworth and label it as an
+      assumption.
+    - Add the 48, 24 and 16 kHz rates.
+    - Make the 10/8/7/6-bit recipes truncate (zero the low bits) instead of
+      rounding. They are retired once stage 13 provides the live mask; ask
+      before removing them from Process.
+12. **Variable-clock playback modes, EII first.** Generalise the DOC32 step
+    engine with a per-mode clock law. The EII clock is 10 MHz/N, with N an
+    integer, quantised per note. This reproduces its stepped pitch and bend,
+    about 4.8 cents per step at N = 360.
+    - The note-to-N table is unknown, so derive N as round(10 MHz / wanted
+      rate).
+    - Add a fixed 7th-order elliptic per voice at the recorded rate's cutoff
+      (12.5 kHz at 27,778 Hz). It must not track pitch, because the audible
+      images below the root are the EII's character.
+    - The edge rate stays under 48 kHz, so the one-edge-per-frame engine is
+      enough.
+    - Cost: about 166 cycles plus four biquads (roughly 40 mono, 80 stereo).
+      That is about 2.1–2.5% per voice, or about 20 points for 8 voices.
+      DOC32's measured peak was 62.6%, so measure against the 70% gate
+      before accepting it.
+    - The Ladder filter stands in for the SSM2045.
+13. **DSS-1 playback mode.**
+    - The clock reaches 64 kHz, so the step engine must accept up to two
+      edges in one host frame.
+    - The predivider law is unknown. Use 32 MHz over an integer divisor, and
+      label it as an assumption.
+    - Add a live per-Osc 12/10/8/7/6-bit LSB mask. It is persisted, so it
+      needs a .wxv field.
+    - No reconstruction filter. SVF and Ladder stand in for the NJM2069's
+      12 and 24 dB/oct.
+    - Cost at worst-case pitch: up to two edges per frame, about 250–300
+      cycles per voice. Eight such voices could cross the 70% gate, so plan
+      an 8-tap step table or a voice cap, and measure first.
+14. **Mirage paired oscillators (needs a user decision).** A stock Mirage
+    voice plays two oscillators: the same frequency word plus a detune
+    offset, each with its own 8-bit volume, mixed by balance and mix mode.
+    In mix mode the two play different wavesamples. WaveX Voices have one
+    oscillator, since the 1.x second oscillator was retired. Three options:
+    - Add a detuned second DOC32 accumulator over the same sample. This
+      roughly doubles the step events, about +166 cycles per voice.
+    - Restore a second oscillator.
+    - Leave it to layering Tracks.
+
+    Do not build until chosen. Do not add MAME's two IIgs-measured quirks (a
+    3-slot highest oscillator and a 0x80 sample at each swap); neither is
+    verified on a Mirage.
+15. **Mirage capture options.**
+    - An optional mic-mode NE570 2:1 compressor ahead of the 8-bit
+      quantiser: averaging rectifier, τ ≈ 33 ms, with a cap on low-level
+      gain. Leave it off by default, since the manual recommends line mode.
+    - A cutoff setting for the CEM3328 input filter. Its 0–99 to Hz scale is
+      unknown, so expose Hz.
+
+**Not buildable without measurement.** These are recorded under
+[Outstanding hardware verification](#outstanding-hardware-verification).
+
+- **Emax playback mode.** Unknowns:
+  - the E-chip's output rate;
+  - its log table;
+  - the leak's update rate;
+  - volume being applied before integration.
+- **Mirage per-voice demultiplex RC network** (430 Ω, 620 Ω, 15 nF).
+  Simulate it before adding a pole to DOC32.
+- **DSS-1 sample number format**, which sets the truncation bias.
 
 Listening acceptance stays with HV-043h/HV-043i.
 
@@ -483,6 +577,24 @@ DOC32 band-limited steps cost about 166 cycles per DOC32 source-frame
 48.4%. That is under the 70% gate, but DOC32-heavy combined workloads have
 less headroom than the 2.C gate run. Cheaper variants, if needed, are an
 exact 125-row table at 48 kHz, a shorter kernel, or ReadDoc in ITCM.
+
+The vintage-sampler research (2026-12-11) left some machine facts that no
+published source settles. Each needs a hardware dump, a measurement or a
+circuit simulation:
+
+- **Emax playback** (blocks a playback mode): the E-chip's output rate, log
+  table and leak update rate.
+- **Emax capture constants**: the fitted 0.9805 and 0.4375 are unconfirmed.
+  Check them against a RAM dump of a known input.
+- **Emax input filter**: the RF5609 cutoff ratio.
+- **DSS-1**: the predivider law, the input low-pass order, and the sample
+  number format that sets the truncation bias.
+- **EII**: the note-to-N table.
+- **Mirage**: the per-voice demultiplex RC response, and the parameter 74
+  Hz scale.
+
+Recipes built on assumed values carry the assumption in their names and in
+[hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).
 
 ### Composition and performance workflows
 
