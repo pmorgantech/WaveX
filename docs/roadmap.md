@@ -1,7 +1,7 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-10-08.
+**Last updated:** 2026-12-11.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
@@ -137,6 +137,94 @@ claim release readiness. Keep the backend-upgrade planning evidence available.
   frame limits and control/timebase assumptions are qualified. Resolve integrated
   callback/driver costs before changing DSP
   algorithms or the backend.
+
+### 2.S — Sequencer out of the audio callback
+
+**Decision, 2026-12-11 (user):** move the sequencer's control logic out of the
+audio callback. This supersedes the 2026-12-09 deferral of the main-loop
+Pattern-op option in the
+[2026-12-08 review](#review-of-the-areas-the-first-pass-skipped--2026-12-08).
+Reference: Drumboy Pro (open source, STM32H723) runs its sequencer in a timer
+interrupt below audio priority, and its audio block only copies in hits that
+are already prepared ([comparison](#drumboy-pro-comparison--2026-12-11)).
+
+**Today** `drain_sequencer` (`audio_engine.cpp`) runs inside the callback:
+the command queue (transport, Pattern ops, slot edits, MIDI clock),
+`BuildSlotPage`/`BuildNotes` readback, Pattern exchange and step-boundary
+commits, the scheduler tick, arp event generation and sort, the global LFO
+tick, voice-map `Select`/`Describe`/`Materialize`, parameter locks, the live
+recorder, and playhead and lock-notice publication. Of these, only admission,
+voice setup and rendering need the callback's voice state.
+
+**Target.** A **sequencer context**: one software-pended interrupt below the
+SAI DMA priority and above the UART, pended by the callback as it exits. It
+owns the transport, scheduler, Patterns, arp generation and voice-map
+resolution, and it prepares block N+L as one bounded *prepared block*. That
+block holds frame-offset trigger records with every layer's
+`VoiceTriggerParams` materialized and locked, lane-end and cut operations with
+their offsets, the mute mask, and the tempo/tick-to-frame anchor that sequence
+gates need. The callback pops the prepared block for its own frame, applies
+lane ends, runs admission (stealing needs live voice state) and renders the
+slices. It never reads Pattern or transport state. There is still no RTOS:
+this is a third fixed-priority level, so the two-level rationale in
+architecture §4.2 and the priority list in §7 change with it.
+
+**What this buys, and what it does not.** It removes control-plane bursts
+(edit commits, readback copies, resolution of coincident events) from the
+callback's worst case. Sequencer code also no longer needs ITCM, which frees
+room for render code. It does not reduce total CPU, because the sequencer
+context must still finish inside the period. The
+[callback-headroom gate](performance_monitoring.md#callback-headroom-gate)
+must therefore measure the callback, the sequencer context, their sum per
+period, and the context's deadline misses. A lower callback peak alone does
+not pass. On the RT1170 the same context is the natural candidate for the M4
+core ([migration plan](rt1170-migration.md)).
+
+Stages, one verified commit each:
+
+1. **S0: design, no code.** Settle these in `architecture.md` §4.2/§7 and
+   `features/sequencer.md`:
+   - The lookahead depth L (1 or 2 blocks) and the miss policy: a late
+     prepared block either plays one block late and is counted, or is
+     dropped.
+   - Whether live notes stay in the callback at offset 0, or join the context
+     at +L ms. The arp-input and live-record observers move to the context
+     either way, through a callback-to-context event queue.
+   - The prepared block's size and placement. It holds up to
+     `kMaxEventsPerTick` events, each with four layers of `VoiceTriggerParams`.
+     AXI SRAM is about 96% full and static DTCM is capped.
+   - Transport latency (Play, Stop and seek take effect L blocks later) and
+     MIDI clock phase compensation.
+   - The gate definition above.
+2. **S1: baseline.** On the detail image and the combined 2.C workload,
+   record in the [callback log](callback-performance-log.md) the cycles of
+   every stage that will move: `SeqCommands`, `SeqTick`, `SeqExchange`,
+   `SeqPublish`, `ArpGenerate`, `SeqSort`, `SeqResolve`, `SeqLocks` and
+   `MapRefresh`. Also measure the clear-burst and live-record row copies,
+   which are still unmeasured.
+3. **S2: context skeleton.** Add the pended interrupt, its cycle and miss
+   counters (in normal images, through a console verb and
+   `DiagPushMessage`), and an empty prepared-block ring. There is no
+   behaviour change; measure the overhead.
+4. **S3: transport and Patterns.** Command drain, Pattern ops, exchange,
+   commits, readback, MIDI clock, the scheduler tick and playhead
+   publication move together, because they share ownership of `SeqTransport`.
+   The context emits frame-stamped events, and the callback still resolves
+   them.
+5. **S4: resolution.** Voice-map selection, materialization, parameter locks
+   and gate-frame computation move. The callback receives finished layer
+   parameters.
+6. **S5: arp, live recording and global LFO.** Arp generation and the live
+   recorder and erase move. Live-note observation reaches them through the
+   event queue.
+7. **S6: gate.** First, a host differential test: over recorded workloads,
+   the old and new paths must produce identical trigger frames, layer
+   parameters and gate ends. Then run HV-005 sample-offset timing, the full
+   2.C combined workload under the new gate definition, and the one-hour
+   soak.
+
+S2–S5 must each leave the sample-offset timing of sequenced events unchanged,
+and each re-runs the 2.C workload before its commit.
 
 ### 2.P — Panel controls and MIDI I/O (physical integration)
 
@@ -482,6 +570,53 @@ Resolve the [workflow gaps](architecture-notes.md#workflow-coverage-and-remainin
 within their owning phases: sample-versus-Zone editing, reference-aware actions,
 portable collections/missing-asset repair, bounded undo and record/arrangement
 behavior. New voice features require ownership and callback-budget decisions.
+
+### Drumboy Pro comparison — 2026-12-11
+
+This is a source review of [Drumboy Pro](https://github.com/Randomwaves/Drumboy-Pro)
+firmware V1.10, which runs display and audio on one STM32H723 at 550 MHz. It
+fits on one MCU for four reasons:
+
+- Its expensive DSP is per bus. Two filters, two effects, a reverb, an EQ and
+  a limiter are shared by ten monophonic layers, and no layer has its own
+  filter.
+- The whole application runs from internal flash, with 32 KB + 32 KB of L1
+  cache.
+- 44.1 kHz at 550 MHz gives about 25% more cycles per output frame than
+  48 kHz at 480 MHz.
+- Its sequencer prepares hits in a lower-priority timer interrupt.
+
+Do not copy its monophonic layers, its timer-step sequencing, or its
+unsynchronized `memcpy` hand-off between interrupts. These items come from
+the review:
+
+- **Sequencer out of the callback.** Scheduled as
+  [2.S](#2s--sequencer-out-of-the-audio-callback).
+- **Non-finite output guard.** Drumboy tests the exponent bits of each output
+  block, a check that works with or without `-ffast-math`. On a hit it clears
+  every filter and effect state, plays one silent block and counts the event.
+  WaveX only checks individual parameters with `isfinite`. A NaN latched in a
+  resonant ladder or SVF state would therefore keep that voice broken until it
+  ends or is retriggered. Add the per-block test after the master mix. On a
+  hit, clear the voice filter states and count it in `DiagPushMessage`. This
+  is a small change; A/B it with DWT.
+- **SAI stream recovery.** This extends item 4 of
+  [deadline instrumentation](#deadline-and-reliability-instrumentation--proposed):
+  after counting OVRUDR, restart the SAI stream from the main loop, at most
+  once per 500 ms. Drumboy restarts its I2S stream on an RX overrun, because
+  word alignment can shift.
+- **Per-sample loop candidates.** These extend the block-invariant item in the
+  [callback efficiency audit](#link-and-callback-efficiency-audit--2026-12-05),
+  and each needs its own A/B:
+  - A unity-pitch forward path: when the increment is exactly 1 and the slice
+    crosses no loop or crossfade boundary, skip interpolation and read the
+    block at once.
+  - Envelopes advanced once per block, with an in-block linear ramp outside
+    the attack stage. This changes envelope resolution, so decide before
+    trialling it.
+- **Shared send-bus effects.** This is an unscheduled idea, not an accepted
+  design. Filters and effects on sends cost O(1) in the voice count. It is a
+  product decision, not remediation.
 
 ### Startup Project — proposed
 
@@ -978,6 +1113,8 @@ project/bank/preset APIs (`sfz_loader.cpp` 2312–2882, 3304–4120), and
     recorder, live erase and readback out of the callback. Revisit only if
     the clear-burst or recording measurement exceeds about 10% of a block,
     and try the lazy "cleared" flag and recorder step-dirty bits first.
+    **Superseded 2026-12-11:** the user decided to move the sequencer out of
+    the callback entirely; see [2.S](#2s--sequencer-out-of-the-audio-callback).
   - *Rejected alternative:* making the ESP32 the Pattern authority and
     sending the Daisy changes. The link already carries edits as 14-byte
     ops and the ESP32 grid model is a view cache, so this would add nothing
