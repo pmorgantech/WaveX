@@ -47,6 +47,14 @@ versioning and release process.
 
 ### Changed
 
+- The Mirage-inspired capture recipe samples through a model of the
+  Mirage's CEM3328 input filter (four poles at 15 kHz, the input filter
+  fully open) instead of a brick wall at Nyquist: −6.4 dB at 10 kHz, and
+  content above 14.7 kHz aliases as far as that filter lets it (−12 dB
+  just above Nyquist instead of −64 dB). The filter's continuous-time
+  response is folded into the capture kernel, which equals running it at
+  unlimited oversampling.
+
 - Capture recipes (EII prep, Emax, DSS-1, Mirage) blend between the
   resampler's two nearest filter phases instead of using the nearest one.
   The resampler alone measured 70 dB SINAD at 1 kHz and 50 dB at 10 kHz, so

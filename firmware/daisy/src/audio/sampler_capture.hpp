@@ -4,19 +4,34 @@
 
 #include "audio/mu_law.hpp"
 #include "audio/sampler_capture_recipe.hpp"
+#include "audio/sampler_input_filter.hpp"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 
 namespace WaveX::AudioEngine {
 // Foreground band-limited capture conversion. EII scans float output then
 // repeats the FIR at a stereo-linked gain. Linear recipes preserve input level.
 // Caller lends scratch from the sample arena; no full-size float copy is needed.
+//
+// Each output sample is the source's band-limited reconstruction, passed
+// through the recipe's input filter and sampled at the output instant. Ideal
+// recipes use a windowed sinc at the output Nyquist. Modelled analog filters
+// use the sinc at the source band convolved with the filter's impulse
+// response, obtained by sampling its continuous-time frequency response; for
+// a band-limited source that equals running the analog filter with unlimited
+// oversampling, so no intermediate rate is needed.
 class SampleCapture {
    public:
     static constexpr uint32_t kRate = 27700, kTaps = 64, kPhases = 128;
+    static constexpr uint32_t kMaxResponse = 256, kMaxTaps = kTaps + kMaxResponse - 1;
+    static constexpr uint32_t kSpectrumBins = 512;  // half of a 1024-point inverse DFT
     // kPhases + 1 rows: output instants interpolate between adjacent phases.
-    static constexpr uint32_t kWorkspaceFloats = kTaps * (kPhases + 1) + kTaps + 64;
+    static constexpr uint32_t kTableFloats = kMaxTaps * (kPhases + 1);
+    static constexpr uint32_t kWorkspaceFloats =
+        kTableFloats + kMaxTaps + 64 + kMaxResponse + kMaxTaps + kMaxResponse;
+    static_assert(kTableFloats >= 2 * kSpectrumBins, "spectrum borrows the table");
     static constexpr uint32_t kWorkspaceBytes = kWorkspaceFloats * sizeof(float);
     static uint32_t OutputFrames(uint32_t frames,
                                  uint32_t rate,
@@ -64,37 +79,112 @@ class SampleCapture {
             meta_.gain_db_x10 = 0;
             meta_.flags |= Protocol::SAMPLE_META_EII_PREPARED;
         }
-        cutoff_ = .45f * std::min(1.f, float(recipe.rate) / source_rate_);
+        filter_ = recipe.filter;
+        filter_hz_ = recipe.filter_hz;
+        response_len_ = 1;
+        if (filter_ != Audio::CaptureFilter::Ideal && filter_hz_) {
+            const double span = Audio::InputFilter::ResponseSeconds(filter_, filter_hz_);
+            response_len_ = std::clamp<uint32_t>(
+                static_cast<uint32_t>(std::ceil(span * source_rate_)), 1, kMaxResponse);
+            cutoff_ = .45f;  // the modelled filter, not a brick wall, sets aliasing
+        } else {
+            filter_ = Audio::CaptureFilter::Ideal;
+            cutoff_ = .45f * std::min(1.f, float(recipe.rate) / source_rate_);
+        }
+        taps_ = kTaps + response_len_ - 1;
+        offset_ = 31 + response_len_ - 1;
         position_ = phase_index_ = 0;
         peak_ = 0;
         gain_ = 1;
-        phase_ = Phase::Coefficients;
+        Response()[0] = 1.f;
+        phase_ = filter_ == Audio::CaptureFilter::Ideal ? Phase::Coefficients : Phase::Spectrum;
         return true;
     }
     void Pump(uint32_t budget = 32) {
         if (phase_ == Phase::Done || !budget)
             return;
+        if (phase_ == Phase::Spectrum) {
+            // Analog response at the bins of a 1024-point inverse DFT, faded
+            // to zero between 0.45 and 0.5 of the source rate so the sampled
+            // impulse response stays compact. Borrows the coefficient table.
+            constexpr double pi = 3.14159265358979323846;
+            float* spectrum = work_;
+            for (uint32_t k = 0; k < kSpectrumBins; ++k) {
+                const double fraction = double(k) / (2 * kSpectrumBins);
+                double taper = 1;
+                if (fraction > .45)
+                    taper = .5 + .5 * std::cos(pi * (fraction - .45) / .05);
+                const auto h =
+                    Audio::InputFilter::Response(filter_, fraction * source_rate_, filter_hz_) *
+                    taper;
+                spectrum[2 * k] = float(h.real());
+                spectrum[2 * k + 1] = float(h.imag());
+            }
+            phase_index_ = 0;
+            phase_ = Phase::Response;
+            return;
+        }
+        if (phase_ == Phase::Response) {
+            // Real inverse DFT of the conjugate-symmetric spectrum, 16 taps a yield.
+            constexpr double pi = 3.14159265358979323846;
+            const float* spectrum = work_;
+            float* response = Response();
+            const uint32_t end = std::min(response_len_, phase_index_ + 16);
+            for (; phase_index_ < end; ++phase_index_) {
+                const double angle = 2 * pi * phase_index_ / (2 * kSpectrumBins);
+                const std::complex<double> step{std::cos(angle), std::sin(angle)};
+                std::complex<double> rotation = step;
+                double sum = spectrum[0];
+                for (uint32_t k = 1; k < kSpectrumBins; ++k, rotation *= step)
+                    sum += 2 * (spectrum[2 * k] * rotation.real() -
+                                spectrum[2 * k + 1] * rotation.imag());
+                double value = sum / (2 * kSpectrumBins);
+                // Fade the final quarter so truncation adds no ripple.
+                const uint32_t fade = response_len_ - response_len_ / 4;
+                if (phase_index_ >= fade && response_len_ >= 8)
+                    value *= .5 + .5 * std::cos(pi * (phase_index_ - fade + 1) /
+                                                (response_len_ - fade + 1));
+                response[phase_index_] = float(value);
+            }
+            if (phase_index_ == response_len_) {
+                phase_index_ = 0;
+                phase_ = Phase::Coefficients;
+            }
+            return;
+        }
         if (phase_ == Phase::Coefficients) {
             // One phase per foreground yield; trigonometry never enters playback.
+            // Row: the windowed sinc at this fractional phase over every source
+            // offset the filtered kernel can reach; then correlate with the
+            // input filter's response (a single unit tap for ideal recipes).
             constexpr float pi = 3.14159265358979323846f;
-            float* coefficients = work_ + phase_index_ * kTaps;
-            float sum = 0;
-            for (uint32_t tap = 0; tap < kTaps; ++tap) {
-                const float x = float(tap) - 31.f - float(phase_index_) / kPhases;
+            float* row = Row();
+            const uint32_t row_len = taps_ + response_len_ - 1;
+            for (uint32_t j = 0; j < row_len; ++j) {
+                const float x = float(j) - float(offset_) - float(phase_index_) / kPhases;
+                if (!(std::fabs(x) < 32.f)) {
+                    row[j] = 0;
+                    continue;
+                }
                 const float window =
                     .42f + .5f * std::cos(pi * x / 32.f) + .08f * std::cos(2 * pi * x / 32.f);
                 const float sinc =
                     std::fabs(x) < 1e-6f ? 2 * cutoff_ : std::sin(2 * pi * cutoff_ * x) / (pi * x);
-                coefficients[tap] = sinc * window;
+                row[j] = sinc * window;
+            }
+            float* coefficients = work_ + phase_index_ * taps_;
+            float sum = 0;
+            for (uint32_t tap = 0; tap < taps_; ++tap) {
+                arm_dot_prod_f32(Response(), row + tap, response_len_, &coefficients[tap]);
                 sum += coefficients[tap];
             }
-            arm_scale_f32(coefficients, 1.f / sum, coefficients, kTaps);
+            arm_scale_f32(coefficients, 1.f / sum, coefficients, taps_);
             if (++phase_index_ > kPhases)
                 phase_ = normalize_ ? Phase::Scan : Phase::Output;
             return;
         }
-        float* window = work_ + kTaps * (kPhases + 1);
-        float* block = window + kTaps;
+        float* window = work_ + kTableFloats;
+        float* block = window + kMaxTaps;
         const auto count =
             std::min<uint32_t>(std::min<uint32_t>(budget, 32), meta_.total_frames - position_);
         for (uint32_t i = 0; i < count; ++i) {
@@ -106,15 +196,15 @@ class SampleCapture {
             const uint32_t phase = static_cast<uint32_t>(scaled / meta_.sample_rate);
             const float blend = float(scaled % meta_.sample_rate) / float(meta_.sample_rate);
             for (uint8_t channel = 0; channel < meta_.channels; ++channel) {
-                for (uint32_t tap = 0; tap < kTaps; ++tap) {
-                    const int64_t at = int64_t(frame) + tap - 31;
+                for (uint32_t tap = 0; tap < taps_; ++tap) {
+                    const int64_t at = int64_t(frame) + tap - offset_;
                     const auto index =
                         static_cast<uint32_t>(std::clamp<int64_t>(at, 0, source_frames_ - 1));
                     window[tap] = source_[index * meta_.channels + channel] * (1.f / 32768.f);
                 }
                 float lower, upper;
-                arm_dot_prod_f32(window, work_ + phase * kTaps, kTaps, &lower);
-                arm_dot_prod_f32(window, work_ + (phase + 1) * kTaps, kTaps, &upper);
+                arm_dot_prod_f32(window, work_ + phase * taps_, taps_, &lower);
+                arm_dot_prod_f32(window, work_ + (phase + 1) * taps_, taps_, &upper);
                 block[i * meta_.channels + channel] = lower + (upper - lower) * blend;
             }
         }
@@ -148,6 +238,8 @@ class SampleCapture {
     uint8_t Progress() const {
         if (phase_ == Phase::Done)
             return 100;
+        if (phase_ == Phase::Spectrum || phase_ == Phase::Response)
+            return 0;
         if (phase_ == Phase::Coefficients)
             return phase_index_ * 10 / kPhases;
         const uint8_t base = phase_ == Phase::Scan || !normalize_ ? 10 : 55;
@@ -156,7 +248,9 @@ class SampleCapture {
     }
 
    private:
-    enum class Phase { Coefficients, Scan, Output, Done };
+    enum class Phase { Spectrum, Response, Coefficients, Scan, Output, Done };
+    float* Response() { return work_ + kTableFloats + kMaxTaps + 64; }
+    float* Row() { return Response() + kMaxResponse; }
     Phase phase_ = Phase::Done;
     const int16_t* source_ = nullptr;
     int16_t* output_ = nullptr;
@@ -164,6 +258,9 @@ class SampleCapture {
     Protocol::SampleMetadata meta_;
     uint32_t source_frames_ = 0, source_rate_ = 0, position_ = 0, phase_index_ = 0;
     float cutoff_ = 0, peak_ = 0, gain_ = 1;
+    uint32_t taps_ = kTaps, offset_ = 31, response_len_ = 1;
+    Audio::CaptureFilter filter_ = Audio::CaptureFilter::Ideal;
+    uint16_t filter_hz_ = 0;
     uint8_t linear_bits_ = 0;
     bool symmetric_ = false;
     bool normalize_ = true;

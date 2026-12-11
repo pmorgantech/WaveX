@@ -351,12 +351,17 @@ be A/B'd against the original quickly. One stage, one verified commit, in this o
    1 kHz and 50 dB at 10 kHz, below the 12-bit recipes' own floor. Interpolate
    between phases; record before/after harness results in
    [offline editing](features/offline-sample-editing.md).
-3. **Mirage input filter.** The hardware samples through a 24 dB/octave
-   CEM3328 low-pass (at most 15 kHz) rather than a brick wall. Fold that
-   response into the capture kernel as its continuous-time equivalent, so
-   aliasing matches the hardware path.
-4. **EII coding.** Use the 27,778 Hz rate most sources give, and adopt
-   pre-emphasis/de-emphasis if the emulator research confirms its constants.
+3. **Modelled input filters, starting with the Mirage.** The hardware samples
+   through a 24 dB/octave CEM3328 low-pass (at most 15 kHz) rather than a brick
+   wall. Fold that response into the capture kernel as its continuous-time
+   equivalent, so aliasing matches the hardware path.
+4. **EII coding.** The open-source eii-emu (GPL-3.0, built from the
+   service schematics), emu2utils' e2codec and ConvertWithMoss agree: 10 MHz/360
+   = 27,777.8 Hz, and the AM6072 codes the prediction error of a leaky
+   integrator (pole 50/51) in a closed loop, not the signal. The input passes
+   an S3528 7th-order elliptic low-pass at 12.5 kHz while sampling. Adopt all
+   three, with the level set from the largest per-sample step, as the
+   hardware's slope limit requires.
 5. **DSS-1 DAC resolution.** Add the 10/8/7/6-bit settings as recipes.
 6. **Process into a copy with A/B.** Processing already produces a new Pool
    sample; keep both versions resident and swap between them with one key,

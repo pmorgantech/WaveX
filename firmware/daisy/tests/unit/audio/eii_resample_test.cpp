@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "audio/sampler_input_filter.hpp"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -212,14 +213,24 @@ TEST(SamplerCapture, EveryLinearProfileFiltersBeforeQuantizingAndMapsLoopMarkers
             pass += double(output[i]) * output[i];
             stop += double(output[i + 1]) * output[i + 1];
         }
-        EXPECT_LT(std::sqrt(stop / pass), .01);
+        if (op == SAMPLE_PROCESS_MIRAGE) {
+            // The modelled CEM3328 lets 20 kHz alias at its own attenuation.
+            const double expected = std::abs(WaveX::Audio::InputFilter::Cem3328(20000, 15000)) /
+                                    std::abs(WaveX::Audio::InputFilter::Cem3328(1000, 15000));
+            EXPECT_NEAR(std::sqrt(stop / pass), expected, .01);
+        } else
+            EXPECT_LT(std::sqrt(stop / pass), .01);
         EXPECT_EQ(job.Progress(), 100);
         EXPECT_FALSE(job.Begin(source.data(), source.data(), m, work.data(), op));
     }
 }
 }  // namespace
-// Least-squares sine fit at a known frequency; returns SINAD in dB.
-static double SineSinad(const std::vector<int16_t>& y, double f, double fs) {
+// Least-squares sine fit at a known frequency; returns SINAD in dB and the
+// fitted amplitude.
+static double SineSinad(const std::vector<int16_t>& y,
+                        double f,
+                        double fs,
+                        double* amplitude = nullptr) {
     const double w = 2 * 3.141592653589793 * f / fs;
     double s[3][3] = {}, r[3] = {};
     const size_t a = 200, b = y.size() - 200;
@@ -251,6 +262,8 @@ static double SineSinad(const std::vector<int16_t>& y, double f, double fs) {
         signal += m * m;
         error += (y[n] - m - x[2]) * (y[n] - m - x[2]);
     }
+    if (amplitude)
+        *amplitude = std::hypot(x[0], x[1]);
     return 10 * std::log10(signal / error);
 }
 TEST(SamplerCapture, TwelveBitProfilesReachTheirQuantizerFloorAtHighFrequencies) {
@@ -262,5 +275,20 @@ TEST(SamplerCapture, TwelveBitProfilesReachTheirQuantizerFloorAtHighFrequencies)
         Render r;
         r.Run(source, 44100, 1, 32, op);
         EXPECT_GT(SineSinad(r.output, 10000, r.job.Metadata().sample_rate), 71.) << int(op);
+    }
+}
+TEST(SamplerCapture, MirageCaptureFollowsTheCem3328Response) {
+    // Gain of tones through the recipe matches the analog model, not a brick wall.
+    for (double f: {1000., 5000., 10000., 12000.}) {
+        std::vector<int16_t> source(44100);
+        for (size_t i = 0; i < source.size(); ++i)
+            source[i] = std::lround(29204 * std::sin(2 * 3.141592653589793 * f * i / 44100));
+        Render r;
+        r.Run(source, 44100, 1, 32, SAMPLE_PROCESS_MIRAGE);
+        double amplitude = 0;
+        SineSinad(r.output, f, r.job.Metadata().sample_rate, &amplitude);
+        const double expected =
+            20 * std::log10(std::abs(WaveX::Audio::InputFilter::Cem3328(f, 15000)));
+        EXPECT_NEAR(20 * std::log10(amplitude / 29204), expected, .15) << f;
     }
 }

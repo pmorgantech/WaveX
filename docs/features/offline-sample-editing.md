@@ -190,6 +190,26 @@ selection alone limited the resampler to 70 dB SINAD at 1 kHz and 50 dB at
 10 kHz. With blending, a host harness measures ~94 dB, the PCM16 floor, from
 100 Hz to 12 kHz, and the 12-bit recipes reach their 73 dB ideal at −1 dBFS.
 
+**Modelled input filters (2026-12-10).** Where a machine's input filter is
+documented, the recipe samples through it instead of a brick wall, so content
+above the recipe's Nyquist aliases as far as that filter allows. The capture
+kernel is the source band's windowed sinc convolved with the filter's impulse
+response. That response comes from sampling the filter's continuous-time
+frequency response at 1,024 points (`sampler_input_filter.hpp`). For a
+band-limited source this is equivalent to running the analog filter at an
+unlimited oversampling rate; a bilinear IIR at the source rate would put a
+4-pole filter's 20 kHz attenuation at −47 dB instead of −17.7 dB.
+
+| Recipe | Input filter | Basis |
+|---|---|---|
+| Mirage-inspired | CEM3328, four identical poles at 15 kHz, no resonance: −1.8 dB at 5 kHz, −6.4 dB at 10 kHz, −12 dB at 15 kHz | Musician's manual parameter 74 fully open (50 Hz–15 kHz, 24 dB/octave); MAME `enmirage.cpp` routes the sampled input through a voice CEM3328 |
+| EII prep, Emax, DSS-1 | Brick wall at 0.45 × the recipe rate | See below |
+
+The capture adds the filter's group delay (42 µs for the CEM3328) without
+moving markers. The capture workspace borrowed from the sample arena is
+169 KB for every recipe (33 KB before), sized for a 256-tap response. Host tests hold the Mirage recipe's tone gains within
+0.15 dB of the analog model.
+
 These are creative approximations, not measured circuit emulations. The common
 filter does not reproduce each machine's analog input/output
 filters, converter nonlinearity, noise, internal coding or clock timing. Stereo

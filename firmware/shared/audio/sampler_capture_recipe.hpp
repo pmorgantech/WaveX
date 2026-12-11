@@ -5,7 +5,12 @@
 #include "audio/mirage_doc.hpp"
 
 namespace WaveX::Audio {
-// Creative capture recipes, not measured converter/filter transfer functions.
+// Analog input filter ahead of the converter. Ideal is a brick wall at the
+// recipe's Nyquist; the others model a documented hardware filter, so content
+// above Nyquist aliases as far as that filter lets it.
+enum class CaptureFilter : uint8_t { Ideal, Cem3328, S3528 };
+
+// Capture recipes: published rates, converters and input filters where known.
 // Stored PCM16 and actual rate are authoritative; playback mode is independent.
 struct SamplerCaptureRecipe {
     uint32_t rate = 0;
@@ -14,6 +19,8 @@ struct SamplerCaptureRecipe {
     // Mirage converters are offset binary with code 0 reserved as the sample
     // end marker, so the negative limit mirrors the positive one.
     bool symmetric = false;
+    CaptureFilter filter = CaptureFilter::Ideal;
+    uint16_t filter_hz = 0;
 };
 
 constexpr SamplerCaptureRecipe CaptureRecipe(uint8_t op) {
@@ -27,7 +34,13 @@ constexpr SamplerCaptureRecipe CaptureRecipe(uint8_t op) {
             return {32000, 12, false};
         case SAMPLE_PROCESS_MIRAGE:
             // Musician's manual parameter 73 default: 34 us, the DOC32 scan rate.
-            return {static_cast<uint32_t>(MirageDoc::ScanHz + .5), 8, false, true};
+            // Input filter (parameter 74) fully open: the CEM3328 at 15 kHz.
+            return {static_cast<uint32_t>(MirageDoc::ScanHz + .5),
+                    8,
+                    false,
+                    true,
+                    CaptureFilter::Cem3328,
+                    15000};
         default:
             return {};
     }
