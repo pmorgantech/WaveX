@@ -333,6 +333,44 @@ is a host-grid hold. Fractional-edge reconstruction, streamed audition parity,
 pre/post filters, optional saturation and complete offline prints remain
 separate work in the [playback model](features/vintage-sampler-math.md).
 
+### Vintage sampler accuracy — 2026-12-10
+
+A host harness built against the real capture code and a replica of the DOC32 read path
+compared the recipes with published specifications (Mirage musician's manual,
+Emax service manual, MAME's ES5503 and Mirage drivers, ConvertWithMoss).
+The user asked (2026-12-10) for all fixes, with accurate simulation as the
+goal wherever the math allows, and for processing to land in a copy that can
+be A/B'd against the original quickly. One stage, one verified commit, in this order:
+
+1. **Mirage capture rate.** The manual's parameter 73 default is 34 µs
+   (29,412 Hz), the DOC32 scan rate; the 30,000 Hz recipe made every root note
+   skip a source frame about 574 times a second. Also exclude the code the
+   hardware reserves as its end marker, so levels run −127..+127.
+2. **Capture resampler precision.** The 128-phase table is used without
+   interpolation; the resulting timing error limits the resampler to 70 dB SINAD at
+   1 kHz and 50 dB at 10 kHz, below the 12-bit recipes' own floor. Interpolate
+   between phases; record before/after harness results in
+   [offline editing](features/offline-sample-editing.md).
+3. **Mirage input filter.** The hardware samples through a 24 dB/octave
+   CEM3328 low-pass (at most 15 kHz) rather than a brick wall. Fold that
+   response into the capture kernel as its continuous-time equivalent, so
+   aliasing matches the hardware path.
+4. **EII coding.** Use the 27,778 Hz rate most sources give, and adopt
+   pre-emphasis/de-emphasis if the emulator research confirms its constants.
+5. **DSS-1 DAC resolution.** Add the 10/8/7/6-bit settings as recipes.
+6. **Process into a copy with A/B.** Processing already produces a new Pool
+   sample; keep both versions resident and swap between them with one key,
+   instead of Undo discarding the result. Name results after source and recipe.
+7. **DOC32 band-limited reconstruction.** The host-frame box aperture folds
+   the DAC's ultrasonic images back into the audible band (−26 dB at 13.6 kHz
+   for a 5 kHz tone). Replace it with band-limited steps; measure callback cost
+   before and after.
+8. **Research only.** Emax E-chip compression (the service manual says it is
+   not companding), EII/DSS-1 reconstruction filters, Mirage NE570 input
+   compression and the stock OS oscillator count.
+
+Listening acceptance stays with HV-043h/HV-043i.
+
 **Gate:** record, edit, slice, assign and sequence entirely on-device while
 playback remains uninterrupted.
 
