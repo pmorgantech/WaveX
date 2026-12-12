@@ -2,9 +2,12 @@
 
 **Status:** design settled in roadmap stage
 [2.S S0](../roadmap.md#2s--sequencer-out-of-the-audio-callback) on 2026-12-11.
-Nothing described here is implemented. The as-built ownership is in
+The skeleton is built (S2, 2026-12-12): PendSV at priority 7, the
+prepared-block ring, the feedback queue and the §8 counters, in
+`firmware/daisy/src/sequencer/sequencer_context.hpp`. The context publishes
+empty blocks; no sequencer work has moved yet. The as-built ownership is in
 [sequencer.md](sequencer.md#1-ownership-and-execution). This document is the
-target for stages S1–S5.
+target for stages S3–S5.
 
 ## Contents
 
@@ -105,12 +108,16 @@ flag, mute mask (disabled rows and drum rows, whose lane notes end, as
 The callback renders up to each distinct offset, applies the operations at
 that offset, and continues, as `drain_sequencer` does today with event frames.
 
-**Capacity.** At most `kMaxEventsPerTick` scheduler triggers plus one arp
-trigger per Track (80), and at most one release per handle (§4). A compact
-trigger is about 28 bytes (today's `TriggerEvent` is about 48; the callback
-needs neither the tick nor the absolute frame). Two slots, one being written
-and one being read, need about 5–8 KB. Bounds are compile-time constants with
-`static_assert`s; nothing can overflow at run time.
+**Capacity.** Each slot holds two arrays, both in ascending offset. Triggers:
+at most `kMaxEventsPerTick` (64) scheduler triggers plus one arp trigger per
+Track, 80 records of 26 bytes (today's `TriggerEvent` is about 48; the
+callback needs neither the tick nor the absolute frame). Controls (Release,
+End lane, Cut, Mixer recall): one Release per handle (80), one End lane per
+lane (64) and four more, 148 records of 8 bytes. At the same offset the
+callback applies controls before triggers, as `drain_sequencer` ends lanes
+before admitting a frame's triggers today. A slot is about 3.3 KB. Bounds are
+compile-time constants with `static_assert`s; nothing can overflow at run
+time.
 
 **Placement.** The CPU-only part of D2 SRAM, not the first 32 KiB DMA region.
 On the S1 profiling image (2026-12-11) `RAM_D2` holds 193,472 of 262,144
@@ -164,8 +171,11 @@ the callback (the map's sole consumer) to the context whenever the callback
 acquires a new map.
 
 **Capacity.** Sized for two blocks of the worst case: the live-note drain
-bound plus 80 admission results per block. Overflow is counted and must stay
-zero. A dropped entry can only cost a recorded note, never audio.
+bound (64), as many overflow releases, and one admission result per arp note
+(only arp notes need one; a refused melodic trigger just leaves its handle
+unmapped). That is 290 entries of 16 bytes. Each entry carries the low 32 bits
+of its absolute frame. Overflow is counted and must stay zero. A dropped entry
+can only cost a recorded note, never audio.
 
 ## 6. Timing rules
 
@@ -231,6 +241,17 @@ The [callback headroom gate](../performance_monitoring.md#callback-headroom-gate
 takes its decision band from the **maximum callback + context cycles in one
 period**. It also reports the callback alone. It fails on any late or skipped
 block, or any feedback overflow, regardless of band.
+
+As built (S2): the `SEQCTX [RESET]` console verb on every image, and in
+profiling images one `seq_context:` line per 5000-callback window, printed
+after `callback_budget:`, whose maxima restart each window. `late` counts
+blocks the callback rendered without their prepared block; `skipped` counts
+blocks the context jumped over and slots the callback discarded as more than
+one block old. A period runs from one `BlockStart` to the next. Its figure
+adds the callback's inner DWT interval to the context cycles recorded in it;
+context cycles exclude callback preemption but not other interrupts above
+priority 7. Each counter has one writer, so a reset is applied by that writer
+at its next run. The `DiagPushMessage` fields follow in a separate change.
 
 ## 9. Failure handling
 

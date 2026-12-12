@@ -32,8 +32,9 @@ by the scheduler.
 
 Roadmap stage 2.S moves this ownership to a separate
 [sequencer context](sequencer-context.md) that prepares each block ahead.
-Resolution, admission and rendering stay in the callback. This section
-describes the as-built path until that stage lands.
+Resolution, admission and rendering stay in the callback. The context's
+skeleton runs since S2 but carries no operations yet, so this section still
+describes the as-built path until S3/S4.
 
 The main loop prepares each Track's zones into immutable sample/parameter
 snapshots, excluding loading Tracks. A fixed engine-lifetime allocation from

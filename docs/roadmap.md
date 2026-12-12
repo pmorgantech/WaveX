@@ -173,17 +173,19 @@ Stages, one verified commit each:
    admission). Also measure the clear-burst and live-record row copies, which
    are still unmeasured. Record current D2 SRAM usage.
    *Done 2026-12-11* ([callback log](callback-performance-log.md#sequencer-context-baseline-2s-s1--2026-12-11)).
-   S3 must budget for the 16-Track clear burst: about 100k cycles in the drain
-   and 118k in the commit.
 2. **S2: context skeleton.** Add the PendSV handler, its counters (normal
    images, console verb, `DiagPushMessage`), the empty prepared-block ring and
    the feedback queue. There is no behaviour change; measure the overhead.
+   *Built 2026-12-12 on `feat/2s-sequencer-context`; the on-target overhead
+   (10-minute 2.C ladder run against S1's 62.26%) is not yet measured.*
 3. **S3: transport, Patterns and gates.** Command drain, Pattern ops,
    exchange, commits, Song changes, readback, capture, playhead, the scheduler
    tick, tempo follower and clock out move together, because they share
    `SeqTransport`. Gate ends, lane ends, cleanup and mixer-recall timing become
    operations, because the callback can no longer reach the scheduler. Add the
-   MIDI clock in/out compensation.
+   MIDI clock in/out compensation. Budget the context for the 16-Track clear
+   burst measured in S1: about 100k cycles in the drain plus 118k in the
+   commit, in separate blocks.
 4. **S4: arp and live recording.** Arp generation and lifetimes (handles),
    the recorder and live erase move. Live input, overflow releases, admission
    results and Track stops reach them through the feedback queue.

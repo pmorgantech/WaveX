@@ -8,7 +8,11 @@ import unittest
 sys.path.insert(
     0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts")
 )  # noqa: E501
-from callback_performance import Decision, parse_capture  # noqa: E402
+import callback_performance  # noqa: E402
+
+Decision = callback_performance.Decision
+Measurement = callback_performance.Measurement
+parse_capture = callback_performance.parse_capture
 
 
 class DecisionTest(unittest.TestCase):
@@ -173,6 +177,69 @@ class BudgetCaptureTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(SystemExit, "malformed"):
                 self.parse(broken)
+
+
+class ContextCaptureTest(unittest.TestCase):
+    """Roadmap 2.S S2: the gate counts callback + sequencer context."""
+
+    config = BudgetCaptureTest.config
+    outer = "audio_callback: calls=5000 avg_cycles=200000 max_cycles=300000\n"
+
+    def row(self, window=1, **changes):
+        values = dict(
+            window=window,
+            runs=5000,
+            run_max=4000,
+            period_max=290000,
+            period_runs_max=1,
+            published=5000,
+            consumed=5000,
+            late=0,
+            skipped=0,
+            fb_hw=0,
+            fb_ovf=0,
+        )
+        values.update(changes)
+        return (
+            "seq_context: "
+            + " ".join(f"{key}={value}" for key, value in values.items())
+            + "\n"
+        )
+
+    def measure(self, *rows):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "capture.log"
+            path.write_text(self.config + self.outer + "".join(rows))
+            return Measurement(parse_capture(path), "s", 8, True, 0)
+
+    def test_older_images_keep_the_callback_band(self):
+        m = self.measure()
+        self.assertIsNone(m.capture.context)
+        self.assertEqual(m.band_cycles, 300000)
+
+    def test_band_is_the_worse_of_callback_and_period(self):
+        m = self.measure(self.row(), self.row(2, period_max=340000))
+        self.assertEqual(m.capture.context.windows, 2)
+        self.assertEqual(m.capture.context.runs, 10000)
+        self.assertEqual(m.band_cycles, 340000)
+        self.assertEqual(m.decision.name, "REVIEW")
+        self.assertEqual(self.measure(self.row()).band_cycles, 300000)
+
+    def test_late_skipped_or_overflow_blocks_the_gate(self):
+        self.assertIsNone(self.measure(self.row()).blocked_reason)
+        for changes in (dict(late=1), dict(skipped=2), dict(fb_ovf=1)):
+            with self.subTest(changes=changes):
+                m = self.measure(self.row(), self.row(2, **changes))
+                self.assertIsNotNone(m.blocked_reason)
+
+    def test_malformed_record_is_rejected(self):
+        for broken in (
+            "seq_context: window=1 runs=3\n",
+            self.row().rstrip() + " extra=1\n",
+        ):
+            with self.subTest(broken=broken):
+                with self.assertRaisesRegex(SystemExit, "malformed"):
+                    self.measure(broken)
 
 
 if __name__ == "__main__":

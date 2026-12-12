@@ -11,6 +11,8 @@
 #include "daisy_seed.h"
 #include "spi_protocol/protocol.h"
 
+#include "sequencer/sequencer_context.hpp"
+
 namespace WaveX {
 namespace AudioEngine {
 
@@ -170,6 +172,10 @@ void GetIOStats(uint32_t& count, uint32_t& max_duration, uint32_t& last_duration
 // Audio callbacks executed since boot. Advances at sample_rate/block_size
 // (1 kHz here) whenever the SAI DMA is running, independent of the main loop.
 uint32_t GetCallbackBlocks();
+// Sequencer-context counters (roadmap 2.S; sequencer-context §8). Reset is
+// applied by each counter's writer at its next run, not immediately.
+WaveX::Sequencer::ContextCounters GetSequencerContextCounters();
+void ResetSequencerContextCounters();
 void TakeMidiDiagnostics(WaveX::Protocol::DiagPushMessage& out);
 
 // Lowest ring-buffer occupancy (frames) seen since the previous call, sampled

@@ -371,6 +371,27 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         AppendKvInt(reply, sizeof(reply), len, "fs", d.sai_sync);
         if (c.args && std::strncmp(c.args, "RESET", 5) == 0)
             WaveX::AudioDeadline::Reset();
+    } else if (std::strcmp(c.verb, "SEQCTX") == 0) {
+        // Sequencer context (roadmap 2.S): runs, cycles net of callback
+        // preemption, callback + context per period, late/skipped blocks and
+        // the feedback queue. "SEQCTX RESET" reports, then clears them (each
+        // writer clears at its next run). Profiling images clear them every
+        // 5 s window after printing seq_context.
+        const auto k = WaveX::AudioEngine::GetSequencerContextCounters();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "runs", k.runs);
+        len = AppendKvInt(reply, sizeof(reply), len, "run", k.run_cycles_last);
+        len = AppendKvInt(reply, sizeof(reply), len, "run_max", k.run_cycles_max);
+        len = AppendKvInt(reply, sizeof(reply), len, "period_max", k.period_cycles_max);
+        len = AppendKvInt(reply, sizeof(reply), len, "period_runs_max", k.period_runs_max);
+        len = AppendKvInt(reply, sizeof(reply), len, "published", k.published);
+        len = AppendKvInt(reply, sizeof(reply), len, "consumed", k.consumed);
+        len = AppendKvInt(reply, sizeof(reply), len, "late", k.late);
+        len = AppendKvInt(reply, sizeof(reply), len, "skipped", k.skipped);
+        len = AppendKvInt(reply, sizeof(reply), len, "fb_hw", k.feedback_high_water);
+        AppendKvInt(reply, sizeof(reply), len, "fb_ovf", k.feedback_overflows);
+        if (c.args && std::strncmp(c.args, "RESET", 5) == 0)
+            WaveX::AudioEngine::ResetSequencerContextCounters();
     } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
         // Bench-only, foreground: exercise newlib's failure propagation, then
         // prove a small allocation still works. No live allocations are freed.
@@ -944,6 +965,24 @@ static void PrintCallbackReports() {
             (unsigned)budget.ge90,
             (unsigned)budget.over,
             (unsigned)budget.longest);
+        // Same cadence, so the gate can pair each window with the sequencer
+        // context's (roadmap 2.S). Maxima restart every window.
+        const auto k = WaveX::AudioEngine::GetSequencerContextCounters();
+        WaveX::AudioEngine::ResetSequencerContextCounters();
+        WaveX::Log::PrintLine(
+            "seq_context: window=%u runs=%u run_max=%u period_max=%u period_runs_max=%u "
+            "published=%u consumed=%u late=%u skipped=%u fb_hw=%u fb_ovf=%u",
+            (unsigned)budget.window,
+            (unsigned)k.runs,
+            (unsigned)k.run_cycles_max,
+            (unsigned)k.period_cycles_max,
+            (unsigned)k.period_runs_max,
+            (unsigned)k.published,
+            (unsigned)k.consumed,
+            (unsigned)k.late,
+            (unsigned)k.skipped,
+            (unsigned)k.feedback_high_water,
+            (unsigned)k.feedback_overflows);
     }
 #if WAVEX_PROFILE_CALLBACK_DETAIL
     WaveX::Profiling::CallbackPeak peak;
@@ -1200,6 +1239,10 @@ int main(void) {
     HAL_NVIC_SetPriority(SAI2_IRQn, 6, 0);
     HAL_NVIC_SetPriority(DMA1_Stream3_IRQn, 6, 0);  // SAI2 DMA A
     HAL_NVIC_SetPriority(DMA1_Stream4_IRQn, 6, 0);  // SAI2 DMA B
+    // Sequencer context (roadmap 2.S): pended by the audio callback, runs
+    // below both SAIs and level with the UART link, so neither preempts the
+    // other. Set before StartAudio, the first pend.
+    HAL_NVIC_SetPriority(PendSV_IRQn, 7, 0);
 
     // libDaisy's SdmmcHandler installs SDMMC1_IRQn at priority 0
     // (per/sdmmc.cpp:84) - ABOVE audio - and SD init runs earlier in this
@@ -1216,8 +1259,9 @@ int main(void) {
     HAL_NVIC_SetPriority(DMA2_Stream3_IRQn, 10, 0);  // SPI1 DMA TX
     HAL_NVIC_EnableIRQ(DMA2_Stream2_IRQn);
     HAL_NVIC_EnableIRQ(DMA2_Stream3_IRQn);
-    WAVEX_LOG_DAISY(INTER_MCU_LINK,
-                    "Interrupt priorities configured: Audio DMA=5/6, SDMMC=8, SPI DMA=10");
+    WAVEX_LOG_DAISY(
+        INTER_MCU_LINK,
+        "Interrupt priorities configured: Audio DMA=5/6, sequencer PendSV=7, SDMMC=8, SPI DMA=10");
 #endif
 
     // Initialize communication with ESP32

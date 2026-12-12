@@ -13,6 +13,16 @@ versioning and release process.
 
 ### Added
 
+- Daisy runs a sequencer context: a PendSV handler at priority 7, below the
+  audio interrupt, which the callback pends after each block (roadmap 2.S
+  S2). It prepares the next block one block ahead into a two-slot ring in D2
+  SRAM. It carries no sequencer work yet, so playback is unchanged. The
+  `SEQCTX [RESET]` console verb reports its runs, cycles, callback + context
+  cycles per period, late and skipped blocks and its feedback queue.
+  Profiling images print the same as a `seq_context:` line every 5 s, and
+  `callback_performance.py` now bands the gate on callback + context and
+  blocks it on any late or skipped block.
+
 - EII playback (Voice → Osc → Shift → Use EII, `PLAYBACK 3`). Each note runs
   on its own 10 MHz / N DAC clock, so pitch and bend step by integer divisors
   (about 5 cents near the root). Every DAC edge is a band-limited step. The

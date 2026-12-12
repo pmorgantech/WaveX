@@ -9,6 +9,12 @@ underruns - is read from the capture, not typed in: the firmware's
 of truth, and the script refuses a capture that lacks them or that spans
 more than one serial session / boot (one capture file per scenario).
 
+From roadmap stage 2.S S2 the image also prints one ``seq_context:`` line
+per window. When present, the decision band comes from the worse of the
+callback maximum and the sequencer context's maximum callback + context
+cycles in one period, and any late or skipped block or feedback overflow
+blocks the gate (docs/features/sequencer-context.md §8).
+
 Examples:
     scripts/callback_performance.py logs/daisy.log \
         --scenario "8 voices, 24 dB SVF + drive" --voices 8 \
@@ -142,6 +148,66 @@ def aggregate_budget(rows, target, path):
     )
 
 
+class ContextCapture(NamedTuple):
+    """The sequencer context's windows (roadmap 2.S), aggregated."""
+
+    windows: int
+    runs: int
+    run_max: int
+    period_max: int
+    period_runs_max: int
+    late: int
+    skipped: int
+    feedback_high_water: int
+    feedback_overflows: int
+
+
+CONTEXT_KEYS = {
+    "window",
+    "runs",
+    "run_max",
+    "period_max",
+    "period_runs_max",
+    "published",
+    "consumed",
+    "late",
+    "skipped",
+    "fb_hw",
+    "fb_ovf",
+}
+
+
+def aggregate_context(rows):
+    if not rows:
+        return None
+    return ContextCapture(
+        len(rows),
+        sum(row["runs"] for row in rows),
+        max(row["run_max"] for row in rows),
+        max(row["period_max"] for row in rows),
+        max(row["period_runs_max"] for row in rows),
+        sum(row["late"] for row in rows),
+        sum(row["skipped"] for row in rows),
+        max(row["fb_hw"] for row in rows),
+        sum(row["fb_ovf"] for row in rows),
+    )
+
+
+def context_summary(context, budget_cycles):
+    if context is None:
+        return "Sequencer context: not in this image (pre-2.S S2)."
+    return (
+        f"Sequencer context: {context.windows} windows, "
+        f"{context.runs} runs; run max={context.run_max}; "
+        f"callback + context per period max={context.period_max} "
+        f"({100 * context.period_max / budget_cycles:.2f}%), "
+        f"runs per period max={context.period_runs_max}; "
+        f"late={context.late}, skipped={context.skipped}, "
+        f"feedback high-water={context.feedback_high_water}, "
+        f"overflows={context.feedback_overflows}."
+    )
+
+
 def budget_summary(budget):
     if budget is None:
         return "Inner callback counts: unavailable in this image/capture."
@@ -169,6 +235,8 @@ class Capture(NamedTuple):
     budget: Optional[BudgetCapture] = None
     # None means a legacy image: its mutable reporting windows are unqualified.
     missing_windows: Optional[int] = None
+    # None before roadmap 2.S S2.
+    context: Optional[ContextCapture] = None
 
 
 @enum.unique
@@ -232,8 +300,16 @@ class Measurement:
         return 100.0 * self.capture.avg_cycles / self.target.budget_cycles
 
     @property
+    def band_cycles(self) -> int:
+        """The callback maximum, or callback + context per period if worse."""
+        context = self.capture.context
+        if context is None:
+            return self.capture.max_cycles
+        return max(self.capture.max_cycles, context.period_max)
+
+    @property
     def max_pct(self) -> float:
-        return 100.0 * self.capture.max_cycles / self.target.budget_cycles
+        return 100.0 * self.band_cycles / self.target.budget_cycles
 
     @property
     def headroom_pct(self) -> float:
@@ -248,6 +324,12 @@ class Measurement:
         """Why the gate is blocked, or None when it passes."""
         if self.underruns:
             return "the run reported stream underruns"
+        context = self.capture.context
+        if context is not None:
+            if context.late or context.skipped:
+                return "the sequencer context delivered a block late"
+            if context.feedback_overflows:
+                return "the sequencer feedback queue overflowed"
         return self.decision.blocked_reason
 
 
@@ -271,6 +353,7 @@ def parse_capture(path) -> Capture:
     max_cycles = 0
     underruns = 0
     budget_rows = []
+    context_rows = []
     previous_sequence = None
     sequenced_windows = 0
     missing_windows = 0
@@ -332,6 +415,14 @@ def parse_capture(path) -> Capture:
                     sys.exit(f"{path}: malformed callback_budget record")
                 budget_rows.append(row)
                 continue
+            if "seq_context:" in line:
+                body = line.split("seq_context:", 1)[1]
+                pairs = re.findall(r"(\w+)=(\d+)", body)
+                row = {key: int(value) for key, value in pairs}
+                if set(row) != CONTEXT_KEYS or len(pairs) != len(CONTEXT_KEYS):
+                    sys.exit(f"{path}: malformed seq_context record")
+                context_rows.append(row)
+                continue
             underrun = UNDERRUN_RE.search(line)
             if underrun:
                 underruns += int(underrun.group("episodes"))
@@ -386,6 +477,7 @@ def parse_capture(path) -> Capture:
         underruns,
         aggregate_budget(budget_rows, target, path),
         missing_windows if sequenced_windows else None,
+        aggregate_context(context_rows),
     )
 
 
@@ -406,7 +498,7 @@ def format_row(m: Measurement, date, commit, note):
         f"{m.duration_s:.1f}s ({m.capture.windows} windows)",
         f"{target.budget_cycles:.0f}",
         f"{m.capture.avg_cycles} ({m.avg_pct:.1f}%)",
-        f"{m.capture.max_cycles} ({m.max_pct:.4f}%)",
+        f"{m.band_cycles} ({m.max_pct:.4f}%)",
         f"{m.headroom_pct:.4f}%",
         str(m.underruns),
         "yes" if m.features_remaining else "no",
@@ -498,6 +590,7 @@ def main():
         capture.underruns if args.underruns is None else args.underruns,
     )
     print(budget_summary(capture.budget))
+    print(context_summary(capture.context, capture.target.budget_cycles))
     print(
         "Outer window continuity: "
         + (
@@ -507,9 +600,12 @@ def main():
         )
     )
     if args.summary_only:
+        budget = capture.target.budget_cycles
+        callback_pct = 100.0 * capture.max_cycles / budget
         print(
             f"Outer callback: calls={capture.calls} mean={capture.avg_cycles} "
-            f"max={capture.max_cycles} cycles ({m.max_pct:.4f}% of budget)."
+            f"max={capture.max_cycles} cycles "
+            f"({callback_pct:.4f}% of budget)."
         )
         print("Diagnostic summary only; no capacity/soak acceptance.")
         return 0

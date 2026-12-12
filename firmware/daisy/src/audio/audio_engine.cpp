@@ -62,6 +62,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "sample_load_info.hpp"
 #include "sequencer/pattern_exchange.hpp"
 #include "sequencer/sequencer_command_queue.hpp"
+#include "sequencer/sequencer_context.hpp"
 #include "sequencer_voice_map.hpp"
 #include "sfz_loader.hpp"
 #include "snapshot_mailbox.hpp"
@@ -312,6 +313,12 @@ static WaveX::BssStatic<WaveX::Sequencer::SequencerTransport, !WAVEX_SRAM_DEBUG>
 static WaveX::Sequencer::SequencerTransport& SeqTransport() {
     return s_seq_transport_storage.Get();
 }
+// Sequencer context (roadmap 2.S; docs/features/sequencer-context.md): the
+// prepared-block ring, feedback queue and counters, in CPU-only D2 SRAM. The
+// callback brackets each block with BlockStart/BlockEnd; PendSV runs the
+// context below the audio interrupt.
+static WaveX::BssStatic<WaveX::Sequencer::SequencerContext, !WAVEX_SRAM_DEBUG> s_seq_context
+    WAVEX_ENGINE_BACKGROUND_DATA;
 // Callback publishes the Pattern identity for foreground motion-capture commands.
 static std::atomic<uint32_t> s_seq_capture_epoch{0};
 static constexpr uint32_t kSequencerCommandQueueSize = 32;
@@ -2448,7 +2455,10 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
 #if WAVEX_SRAM_DEBUG
     s_seq_transport_storage.Construct();
     s_pattern_exchange_storage.Construct();
+    s_seq_context.Construct();
 #endif
+    // Before audio starts: the callback and PendSV both use it.
+    s_seq_context.Get().Init(Timebase::kBlockSize);
     s_hw = &hw;
     s_sample_rate = sample_rate;
 
@@ -2708,6 +2718,8 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
 #endif
     uint32_t callback_cycles_start = WaveX::Profiling::GetCycles();
     ++s_callback_blocks;
+    // S2: no operations yet; the block is only bookkept (roadmap 2.S).
+    (void)s_seq_context.Get().BlockStart(s_callback_blocks);
     {
         const uint32_t occupancy = rb_count_frames();
         if (occupancy < s_rb_low_water) {
@@ -2905,6 +2917,25 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
         WaveX::Profiling::callback_detail_mailbox.Publish(
             WaveX::Profiling::callback_detail_window.Peak());
 #endif
+    // Last action: hand the block to the sequencer context, which runs at
+    // PendSV once this interrupt (and any other above priority 7) returns.
+    s_seq_context.Get().BlockEnd(s_callback_blocks, s_dwt_callback_cycles);
+    SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+}
+
+// Sequencer context (sequencer-context §2): PendSV at NVIC priority 7, set in
+// main.cpp before audio starts. It prepares blocks until it has caught up with
+// the callback. Deliberately not in ITCM: cache-miss variance lands here, not
+// in the callback's deadline. Its cycles exclude callback preemption (other
+// interrupts above priority 7 are not excluded).
+extern "C" void PendSV_Handler() {
+    auto& context = s_seq_context.Get();
+    const uint32_t start = WaveX::Profiling::GetCycles();
+    const uint32_t callback_before = context.CallbackCyclesTotal();
+    context.Run();
+    const uint32_t elapsed = WaveX::Profiling::GetCycles() - start;
+    const uint32_t preempted = context.CallbackCyclesTotal() - callback_before;
+    context.RecordRun(elapsed > preempted ? elapsed - preempted : 0);
 }
 
 // MSG_CONTROL_CHANGE -> Stage A paraphonic path (item 5 stage 3). Main-loop
@@ -4968,6 +4999,14 @@ void FlushCv() {
 
 uint32_t GetCallbackBlocks() {
     return ReadCallbackTelemetry().blocks;
+}
+
+WaveX::Sequencer::ContextCounters GetSequencerContextCounters() {
+    return s_seq_context.Get().Snapshot();
+}
+
+void ResetSequencerContextCounters() {
+    s_seq_context.Get().RequestReset();
 }
 
 bool TakePlaybackAborted() {
