@@ -6,7 +6,7 @@
 #include <cstring>
 
 namespace WaveX::SampleFile {
-// Standalone edits and preparation provenance. Runtime IDs, pointers, ownership flags and
+// Standalone edits. Runtime IDs, pointers, ownership flags and
 // names never enter this file. The sidecar follows the complete WAV filename.
 constexpr uint16_t kFileType = 8, kVersion = 0x0102;
 constexpr uint32_t kPayloadBytes = 44, kFileBytes = 12 + 8 + kPayloadBytes;
@@ -26,8 +26,7 @@ inline bool Valid(const Document& d) {
            m.loop_start >= m.start_frame && m.loop_start < loop_end && loop_end <= end &&
            m.loop_enabled <= 1 && m.gain_db_x10 >= -240 && m.gain_db_x10 <= 120 &&
            m.channel_mode <= Protocol::SAMPLE_CH_MONO_SUM &&
-           m.loop_crossfade_ms <= Protocol::kMaxLoopCrossfadeMs &&
-           (!(m.flags & Protocol::SAMPLE_META_EII_PREPARED) || m.bits_per_sample == 16);
+           m.loop_crossfade_ms <= Protocol::kMaxLoopCrossfadeMs;
 }
 inline bool Matches(const Document& d, const Document& source) {
     return Valid(d) && d.file_bytes == source.file_bytes && d.data_offset == source.data_offset &&
@@ -51,8 +50,6 @@ inline void Apply(const Document& d, Protocol::SampleMetadata& m) {
         ++m.generation;
     }
     m.loop_crossfade_ms = s.loop_crossfade_ms;
-    m.flags = (m.flags & ~Protocol::SAMPLE_META_PERSISTENT_MASK) |
-              (s.flags & Protocol::SAMPLE_META_PERSISTENT_MASK);
     m.Resolve();
 }
 inline bool Write(Wxcf::IoContext io, const Document& d) {
@@ -77,7 +74,7 @@ inline bool Write(Wxcf::IoContext io, const Document& d) {
     b[40] = m.loop_enabled;
     b[41] = m.channel_mode;
     b[42] = m.loop_crossfade_ms;
-    b[43] = m.flags & Protocol::SAMPLE_META_PERSISTENT_MASK;
+    b[43] = 0;  // reserved
     Wxcf::Writer writer(io);
     return writer.WriteHeader(kFileType, kVersion, kFileBytes) == Wxcf::Result::Ok &&
            writer.WriteChunk(1, kVersion, b, sizeof(b)) == Wxcf::Result::Ok;
@@ -109,9 +106,7 @@ inline bool Read(Wxcf::IoContext io, uint32_t bytes, Document& out) {
                 return false;
             uint8_t b[kPayloadBytes];
             if (reader.ReadPayload(b, sizeof(b)) != Wxcf::Result::Ok ||
-                (chunk.chunk_version == 0x0100 && b[42]) ||
-                (chunk.chunk_version < 0x0102 && b[43]) ||
-                (b[43] & ~Protocol::SAMPLE_META_PERSISTENT_MASK))
+                (chunk.chunk_version == 0x0100 && b[42]) || b[43])
                 return false;
             using namespace Wxcf::detail;
             candidate.file_bytes = ReadU32LE(b);
@@ -132,7 +127,6 @@ inline bool Read(Wxcf::IoContext io, uint32_t bytes, Document& out) {
             m.loop_enabled = b[40];
             m.channel_mode = b[41];
             m.loop_crossfade_ms = b[42];
-            m.flags = b[43];
             found = true;
             skip -= kPayloadBytes;
         }

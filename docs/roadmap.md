@@ -453,11 +453,11 @@ because they are offline and cost no callback time. Cost estimates scale the
 measured DOC32 step engine: about 166 cycles per voice per host frame, or
 1.7% of the 10,000-cycle budget at 480 MHz / 48 kHz.
 
-9. **Retire the legacy Save As EII flag.** Reject
-   `SAMPLE_FILE_FLAG_EII_PREPARE` in request validation and delete the
-   `eii_prepare_` path in `sample_file_job.cpp`. Keep reading
-   `SAMPLE_META_EII_PREPARED`, since saved files carry it. No inter-MCU shim
-   is needed.
+9. **Remove the legacy Save As EII path.** *Done 2026-12-12.* The user
+   asked for removal with no legacy load. The file-copy EII bit, the
+   `SAMPLE_META_EII_PREPARED` tag, its sidecar and Project bytes (now
+   reserved zero; tagged files fail to load), `MuLaw::Prepare`, the
+   `EiiResample` alias and the disabled Save-a-copy softkey are gone.
 10. **Emax capture coding.** Code the 12-bit capture in a closed loop with
     the existing EII coder: AM6072 law, leak 0.9805, code gain 0.4375. Then
     truncate the decoded output to the 12-bit DAC. Model the RF5609 as a
@@ -503,25 +503,9 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     - Cost at worst-case pitch: up to two edges per frame, about 250–300
       cycles per voice. Eight such voices could cross the 70% gate, so plan
       an 8-tap step table or a voice cap, and measure first.
-14. **Mirage paired oscillators (needs a user decision).** A stock Mirage
-    voice plays two oscillators: the same frequency word plus a detune
-    offset, each with its own 8-bit volume, mixed by balance and mix mode.
-    In mix mode the two play different wavesamples. WaveX Voices have one
-    oscillator, since the 1.x second oscillator was retired. Three options:
-    - Add a detuned second DOC32 accumulator over the same sample. This
-      roughly doubles the step events, about +166 cycles per voice.
-    - Restore a second oscillator.
-    - Leave it to layering Tracks.
-
-    Do not build until chosen. Do not add MAME's two IIgs-measured quirks (a
-    3-slot highest oscillator and a 0x80 sample at each swap); neither is
-    verified on a Mirage.
-15. **Mirage capture options.**
-    - An optional mic-mode NE570 2:1 compressor ahead of the 8-bit
-      quantiser: averaging rectifier, τ ≈ 33 ms, with a cap on low-level
-      gain. Leave it off by default, since the manual recommends line mode.
-    - A cutoff setting for the CEM3328 input filter. Its 0–99 to Hz scale is
-      unknown, so expose Hz.
+Stages 14 (Mirage paired oscillators) and 15 (Mirage mic-mode compressor
+and input cutoff) were declined on 2026-12-12; the research for them stays in
+[hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).
 
 **Not buildable without measurement.** These are recorded under
 [Outstanding hardware verification](#outstanding-hardware-verification).

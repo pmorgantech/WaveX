@@ -544,21 +544,19 @@ TEST(ProjectFile, NonCanonicalPadDataIsRejected) {
     EXPECT_EQ(AdvanceAll(encoder, out), Result::Invalid);
 }
 
-TEST(ProjectFile, EiiPreparationRoundTripAndUnknownFlagsAreRejected) {
+TEST(ProjectFile, SampleEditsReservedByteIsZeroAndFailsClosed) {
     auto p = Example();
     AddSample(*p);
-    p->samples[0].preparation_flags = Protocol::SAMPLE_META_EII_PREPARED;
     auto file = Encode(*p);
     auto out = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(file, *out), Result::Done);
-    EXPECT_EQ(out->samples[0].preparation_flags, Protocol::SAMPLE_META_EII_PREPARED);
-    const auto chunk = ChunkOffset(file, 0x1000);
-    file.bytes[chunk + 8 + Protocol::BROWSE_PATH_MAX + 35] = Protocol::SAMPLE_META_PINNED;
-    EXPECT_EQ(Decode(file, *out), Result::Invalid);
-    p->samples[0].preparation_flags = 0x80;
-    Memory invalid;
-    ProjectFile::Encoder encoder(invalid.Io(), *p);
-    EXPECT_EQ(AdvanceAll(encoder, invalid), Result::Invalid);
+    const auto offset = ChunkOffset(file, 0x1000) + 8 + Protocol::BROWSE_PATH_MAX + 35;
+    EXPECT_EQ(file.bytes[offset], 0);
+    // The retired EII preparation tag (4) no longer loads.
+    for (uint8_t flag: {uint8_t(2), uint8_t(4), uint8_t(0x80)}) {
+        file.bytes[offset] = flag;
+        EXPECT_EQ(Decode(file, *out), Result::Invalid);
+    }
 }
 
 TEST(ProjectFile, MusicalSettingsRoundTripAndValidation) {

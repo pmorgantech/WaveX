@@ -61,7 +61,6 @@ class SampleFileJob {
     AudioEngine::RegionFade fade_;
     bool copy_ = false, render_ = false, render_trim_ = false, render_gain_ = false;
     bool normalize_ = false, render_fades_ = false, reverse_ = false, render_loop_ = false;
-    bool eii_prepare_ = false;
     bool input_open_ = false, output_open_ = false, rom_ = false;
     bool temp_owned_ = false, wave_owned_ = false, wave_published_ = false;
     bool card_io_failed_ = false;

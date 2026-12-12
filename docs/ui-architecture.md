@@ -409,11 +409,7 @@ of copy length, stale status disables writes, and reconnects never replay a
 mutation. See [the save model](features/offline-sample-editing.md#standalone-edits-as-built)
 and HV-025 for recovery and remaining hardware checks.
 
-Save As → Shift → EII prep toggles offline preparation for Range All/Trim.
-Its mandatory stereo-linked peak normalization appears as **Level: EII peak**;
-Range Loop clears preparation. The hint explains that source rate and current
-playback behaviour stay unchanged. The flag is draft state on this page until
-Save copy succeeds; it never modifies the source. See
+EII preparation lives only in Process (below); Save As has no EII option. See
 [EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
 and HV-043.
 
@@ -1319,8 +1315,8 @@ forwarded to a page. REC is global as well since Stage 7b (above).
 ### Oscillator playback selection
 
 Voice → Osc → Shift offers **Use Held / Use Interp**; the status displays
-current reconstruction and “next note”. Selection is independent of EII prep
-and sample ownership. It follows authoritative oscillator readback, revision,
+current reconstruction and “next note”. Selection is independent of
+sample ownership. It follows authoritative oscillator readback, revision,
 pending/reconnect handling and sound Revert. Console `PLAYBACK 0|1` and
 `oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample
 Edit audition retains interpolation; mode comparison uses Voice notes.

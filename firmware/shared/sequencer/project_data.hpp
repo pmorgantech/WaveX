@@ -31,7 +31,6 @@ struct ProjectSample {
     bool loop_enabled = false;
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint8_t loop_crossfade_ms = 0;
-    uint8_t preparation_flags = 0;  // SampleMetaFlags persistent subset only
 };
 // Project 4.0 (Stage 7c) holds the sequence only. Its sounds are an ordinary Bank in
 // the Project's own folder, named relative to that folder; a Track names a Preset

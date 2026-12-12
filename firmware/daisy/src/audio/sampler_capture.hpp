@@ -76,10 +76,8 @@ class SampleCapture {
             return false;
         meta_.total_frames = frames;
         meta_.sample_rate = recipe.rate;
-        if (normalize_) {
+        if (normalize_)
             meta_.gain_db_x10 = 0;
-            meta_.flags |= Protocol::SAMPLE_META_EII_PREPARED;
-        }
         filter_ = recipe.filter;
         filter_hz_ = recipe.filter_hz;
         response_len_ = 1;

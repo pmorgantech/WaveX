@@ -4819,7 +4819,6 @@ TEST_F(SfzLoaderTest, ProjectSaveMaterializesUnsavedResidentDependencyBeforeSamp
     auto* source = pool_.Find(id);
     ASSERT_NE(source, nullptr);
     source->payload.path[0] = 0;
-    source->payload.meta.flags |= SAMPLE_META_EII_PREPARED;
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
@@ -4843,10 +4842,8 @@ TEST_F(SfzLoaderTest, ProjectSaveMaterializesUnsavedResidentDependencyBeforeSamp
     bool captured = false;
     for (uint16_t i = 0; i < session.Current()->sample_count; ++i) {
         const auto& sample = session.Current()->samples[i];
-        if (!std::strcmp(sample.path, source->payload.path)) {
+        if (!std::strcmp(sample.path, source->payload.path))
             captured = true;
-            EXPECT_EQ(sample.preparation_flags, SAMPLE_META_EII_PREPARED);
-        }
     }
     EXPECT_TRUE(captured);
 }

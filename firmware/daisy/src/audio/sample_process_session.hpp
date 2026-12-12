@@ -248,8 +248,7 @@ class SampleProcessSession {
         FillLoadedSample(candidate->payload, candidate_, "", resident, handle);
         candidate->payload.meta = meta;
         candidate->payload.meta.sample_id = candidate_;
-        candidate->payload.meta.flags =
-            (meta.flags & SAMPLE_META_PERSISTENT_MASK) | SAMPLE_META_RESIDENT;
+        candidate->payload.meta.flags = SAMPLE_META_RESIDENT;
         NameCopy(candidate->payload.meta.name,
                  sizeof(candidate->payload.meta.name),
                  pool_->Find(before_.zone.sample_id),

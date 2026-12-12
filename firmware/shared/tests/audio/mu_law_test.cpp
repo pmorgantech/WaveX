@@ -2,7 +2,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <set>
 
 using namespace WaveX::Audio;
@@ -46,16 +45,4 @@ TEST(MuLaw, EntirePcm16DomainIsMonotoneSymmetricAndPreservesSilence) {
     EXPECT_EQ(MuLaw::Decode(MuLaw::Encode(0)), 0);
     // Quiet material retains resolution which a linear 8-bit truncation loses.
     EXPECT_NE(MuLaw::Decode(MuLaw::Encode(16)), 0);
-}
-
-TEST(MuLaw, ChunkingAndStereoInterleaveDoNotChangePreparedSamples) {
-    std::array<int16_t, 13> whole{
-        0, 16, -16, 1000, -1000, 32767, -32768, 200, -200, 15, -15, 12345, -12345};
-    auto chunks = whole;
-    MuLaw::Prepare(whole.data(), whole.size());
-    MuLaw::Prepare(chunks.data(), 3);
-    MuLaw::Prepare(chunks.data() + 3, 0);
-    MuLaw::Prepare(chunks.data() + 3, 7);
-    MuLaw::Prepare(chunks.data() + 10, 3);
-    EXPECT_EQ(chunks, whole);
 }

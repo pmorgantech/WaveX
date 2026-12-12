@@ -248,10 +248,6 @@ class SampleFilePage : public UIPage {
                        },
                        ready() && review_path_[0],
                        "Save a copy successfully first"};
-            keys[2] = {"EII: Process",
-                       [] {},
-                       false,
-                       "Use Key Map / Pad Map > Shift > Process for EII conversion and Undo"};
         }
         return keys;
     }

@@ -18,7 +18,6 @@ inline bool CaptureProjectSample(const LoadedSampleInfo& info, Sequencer::Projec
     out.fade_in_ms = m.fade_in_ms;
     out.fade_out_ms = m.fade_out_ms;
     out.loop_crossfade_ms = m.loop_crossfade_ms;
-    out.preparation_flags = m.flags & Protocol::SAMPLE_META_PERSISTENT_MASK;
     out.channels = m.channels;
     out.bits_per_sample = m.bits_per_sample;
     out.loop_enabled = m.loop_enabled != 0;
@@ -40,7 +39,6 @@ inline bool ApplyProjectSample(const Sequencer::ProjectSample& saved, LoadedSamp
     m.fade_in_ms = saved.fade_in_ms;
     m.fade_out_ms = saved.fade_out_ms;
     m.loop_crossfade_ms = saved.loop_crossfade_ms;
-    m.flags = (m.flags & ~Protocol::SAMPLE_META_PERSISTENT_MASK) | saved.preparation_flags;
     m.loop_enabled = saved.loop_enabled;
     if (m.channel_mode != saved.channel_mode) {
         m.channel_mode = saved.channel_mode;

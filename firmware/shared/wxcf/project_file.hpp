@@ -104,8 +104,7 @@ inline bool Sample(const ProjectSample& s) {
            end <= s.total_frames && s.loop_start >= s.start_frame && s.loop_start < loop_end &&
            loop_end <= end && s.gain_db_x10 >= -240 && s.gain_db_x10 <= 120 &&
            s.channel_mode <= Protocol::SAMPLE_CH_MONO_SUM &&
-           s.loop_crossfade_ms <= Protocol::kMaxLoopCrossfadeMs &&
-           !(s.preparation_flags & ~Protocol::SAMPLE_META_PERSISTENT_MASK);
+           s.loop_crossfade_ms <= Protocol::kMaxLoopCrossfadeMs;
 }
 inline bool UniqueSample(const Project& p, uint16_t index) {
     for (uint16_t i = 0; i < index; ++i)
@@ -128,7 +127,7 @@ inline void EncodeSampleEdits(uint8_t* b, const ProjectSample& s) {
     b[32] = s.loop_enabled;
     b[33] = s.channel_mode;
     b[34] = s.loop_crossfade_ms;
-    b[35] = s.preparation_flags;
+    b[35] = 0;  // reserved
 }
 inline bool DecodeSampleEdits(const uint8_t* b, ProjectSample& s) {
     s.sample_rate = Wxcf::detail::ReadU32LE(b);
@@ -146,8 +145,7 @@ inline bool DecodeSampleEdits(const uint8_t* b, ProjectSample& s) {
     s.loop_enabled = b[32] != 0;
     s.channel_mode = b[33];
     s.loop_crossfade_ms = b[34];
-    s.preparation_flags = b[35];
-    return b[32] <= 1 && Sample(s);
+    return b[32] <= 1 && !b[35] && Sample(s);
 }
 // A relative file name in the Project's folder: a plain "<name>.wxb", no directories.
 inline bool SoundsName(const char (&name)[kSoundsNameBytes]) {

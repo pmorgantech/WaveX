@@ -5356,10 +5356,10 @@ source. Include 27,778 and 48,000 Hz sources. Record both image hashes and date.
   stereo-linked gain; silence stays zero (DPCM coding since 2026-12-10). Compare source/result at matched
   listening levels and verify root pitch and duration. Check high-frequency
   capture filtering and filter overshoot before normalization.
-- [ ] **043c — Persistence:** reload the copy and inspect its preparation flag
-  in single/paged Pool metadata. Save/load a Voice referencing it, then
-  save/reboot/load a Project. Keep sample geometry and tag; old untagged files
-  default untagged. Copy/save must not persist resident/pinned ownership flags.
+- [ ] **043c — Persistence:** reload the saved result and inspect its rate and
+  geometry in single/paged Pool metadata. Save/load a Voice referencing it, then
+  save/reboot/load a Project. Keep sample geometry; copy/save must not persist
+  resident/pinned ownership flags. (The preparation tag was removed 2026-12-12.)
 - [ ] **043d — Failure and recovery:** cancel during scan and output, fill/remove
   the card, disconnect the frontend and interrupt publication on expendable
   media. Require no source overwrite, false success or automatic mutation replay.
@@ -5406,7 +5406,7 @@ images compile. No connected bench device was available; listening, DWT and the
   while foreground EII rendering and UI traffic run. Task pass requires peak
   **≤85% (408,000 cycles at 480 MHz / 48-frame 48 kHz blocks)**, no underruns
   or independent output discontinuity, responsive note-off and no regression
-  on ordinary untagged interpolation. Inspect all channel
+  on ordinary interpolation. Inspect all channel
   modes, fractional ±1/2-octave pitches, short/high-rate loops and release tails.
   Switch mode, retrigger from keyboard, save/reload Voice/Project and use
   sound Revert. EII process/Undo must not silently change reconstruction mode.

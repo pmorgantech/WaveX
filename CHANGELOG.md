@@ -180,6 +180,14 @@ versioning and release process.
   stream costs one map prepare per pass instead of one per message. The
   republish waits out a Voice load and a USB storage lease.
 
+### Removed
+
+- The Save-a-copy EII preparation path and the EII preparation tag. Process
+  is the only EII conversion. The file-copy request rejects the old EII bit;
+  sample sidecars and Project files reserve the tag's byte as zero, and files
+  that still carry the tag no longer load (no legacy load, by decision
+  2026-12-12). The `EiiResample` alias and `MuLaw::Prepare` are gone.
+
 ### Added
 
 - Low sample memory warning. The heartbeat now carries the sample pool's

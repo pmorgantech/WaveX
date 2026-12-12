@@ -50,7 +50,8 @@ load the new copy through Browse. It does not crop, normalize or bake gain into 
 The sidecar is a WXCF 1.2 type-8 document (1.0/1.1 remain readable), defined and tested in
 [`sample_file.hpp`](../../firmware/shared/wxcf/sample_file.hpp). It stores file
 geometry and edit parameters, excluding runtime IDs, paths, names and Pool
-ownership. It also retains the EII preparation tag. Bounds and geometry must validate before any edit is applied.
+ownership. Byte 43 is reserved and must be zero; it held the EII preparation
+tag until 2026-12-12, and sidecars carrying that tag no longer load. Bounds and geometry must validate before any edit is applied.
 Geometry matching detects length/format changes, not replacement PCM with
 identical geometry; this version has no content hash. Missing sidecars mean
 unedited defaults. Invalid or unreadable sidecars fail loading instead of
@@ -89,8 +90,8 @@ work; host tests do not establish card durability.
 
 Use **Key Map / Pad Map → Shift → Process → EII prep**. The foreground job
 renders a new **27,778 Hz** buffer and publishes it to the selected zone with
-one-step Undo. Save is separate. The old native-rate Save As wire operation
-remains compatible, but the page now directs EII preparation to Process.
+one-step Undo. Save is separate. The old native-rate Save As mu-law operation
+was removed on 2026-12-12.
 
 Since 2026-12-10 the recipe follows the hardware path documented by the
 service manual and the open-source eii-emu (GPL-3.0, built from the service
@@ -127,15 +128,10 @@ and collapsed regions/loops are rejected. Root tuning is unchanged. No emulator
 has been verified against a real unit; DAC nonlinearity, noise and the
 playback reconstruction filter are not modelled.
 
-`SAMPLE_META_EII_PREPARED` marks the new asset's preparation provenance.
-It is separate from Pool resident/pinned
-ownership, survives Save/Save As, loading and Project capture/restore, and
-does **not** activate a playback mode. Subsequent sample renders retain that
-provenance even if gain/fade processing changes the exact decoded levels.
-Sidecar 1.2 and Project 1.8 persist only the defined preparation bits; older
-files default to no tag. Older sidecar readers reject the new chunk version;
-older Project readers reject the nonzero preparation field rather than silently
-losing it. The wire layouts remain unchanged.
+The result carries no preparation tag; its name and rate identify it. The
+`SAMPLE_META_EII_PREPARED` provenance flag was removed on 2026-12-12, with no
+legacy load: the sidecar and Project bytes that stored it are reserved zero,
+and files that still carry the tag fail to load.
 
 All filtering, normalization and companding are foreground work; playback reads
 already decoded PCM. Listening, panel flow, recovery and concurrent-render timing
@@ -203,7 +199,7 @@ at converter limits, uses no dither and preserves exact silence. Quantization
 can remove sufficiently quiet content; Normalize remains an explicit separate
 process. Metadata gain is retained for these three recipes. Rate and PCM are
 authoritative on Save/reload; no new recipe identity tag or on-disk version is
-introduced. Existing EII preparation provenance survives later processing.
+introduced.
 
 The common 64-tap capture filter is tabulated at 128 fractional phases; each
 output sample blends the two nearest phases (2026-12-10). Nearest-phase
@@ -365,8 +361,7 @@ quiet material uses its full range. Silence remains zero. Keep the real output
 rate in the asset; do not convert it back to 48 kHz before playback.
 
 **Interpolated / Held** is a separate oscillator playback setting, carried into
-each source's prepared state and persisted with the Voice. The asset's
-preparation provenance does not secretly select playback. EII conversion
+each source's prepared state and persisted with the Voice. EII conversion
 preserves the current playback choice; selecting a mode does not re-render PCM.
 An oscillator's mode applies to all its zones. Held initially means the explicit
 host-grid sample-and-hold approximation described in

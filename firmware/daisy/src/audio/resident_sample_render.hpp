@@ -2,7 +2,6 @@
 #include "arm_math.h"
 #include "spi_protocol/protocol.h"
 
-#include "audio/mu_law.hpp"
 #include "audio/sample_gain.hpp"
 #include "fade.hpp"
 #include "sampler_capture.hpp"

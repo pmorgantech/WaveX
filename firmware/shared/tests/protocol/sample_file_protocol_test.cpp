@@ -90,9 +90,9 @@ TEST(SampleFileProtocol, RejectsMalformedRequestsAndStatus) {
     EXPECT_FALSE(IsValidSampleFileStatus(s));
 }
 
-TEST(SampleFileProtocol, EiiPreparationFlagRoundTripsAndRejectsNonRenderOperations) {
-    SampleFileOpMessage request(19, 2048, SAMPLE_FILE_COPY, "EII copy");
-    request.reserved = SAMPLE_FILE_FLAG_EII_PREPARE;
+TEST(SampleFileProtocol, RenderFlagsRoundTripAndRejectNonRenderOperations) {
+    SampleFileOpMessage request(19, 2048, SAMPLE_FILE_COPY, "Faded copy");
+    request.reserved = SAMPLE_FILE_FLAG_PRINT_FADES;
     std::array<uint8_t, 512> packet{};
     ASSERT_TRUE(IsValidSampleFileOp(request));
     ASSERT_GT(ProtocolHandler::CreatePacket(
@@ -101,7 +101,7 @@ TEST(SampleFileProtocol, EiiPreparationFlagRoundTripsAndRejectsNonRenderOperatio
     SampleFileOpMessage decoded;
     ASSERT_TRUE(ProtocolHandler::ParseMessage(
         packet.data(), MSG_SAMPLE_FILE_OP, &decoded, sizeof(decoded)));
-    EXPECT_EQ(decoded.reserved, SAMPLE_FILE_FLAG_EII_PREPARE);
+    EXPECT_EQ(decoded.reserved, SAMPLE_FILE_FLAG_PRINT_FADES);
     for (uint8_t op:
          {SAMPLE_FILE_GET, SAMPLE_FILE_SAVE, SAMPLE_FILE_CANCEL, SAMPLE_FILE_RENDER_LOOP}) {
         request.op = op;
@@ -109,8 +109,9 @@ TEST(SampleFileProtocol, EiiPreparationFlagRoundTripsAndRejectsNonRenderOperatio
     }
     for (uint8_t op = SAMPLE_FILE_COPY; op < SAMPLE_FILE_CANCEL; ++op) {
         request.op = op;
-        request.reserved =
-            SAMPLE_FILE_FLAG_EII_PREPARE | SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE;
+        request.reserved = SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE;
         EXPECT_TRUE(IsValidSampleFileOp(request));
+        request.reserved = 1u << 2;  // the retired EII preparation bit
+        EXPECT_FALSE(IsValidSampleFileOp(request));
     }
 }

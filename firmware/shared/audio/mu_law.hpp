@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 namespace WaveX::Audio::MuLaw {
@@ -25,12 +24,5 @@ constexpr uint8_t Encode(int16_t pcm) {
         ++segment;
     const uint8_t mantissa = static_cast<uint8_t>((magnitude >> (segment + 3)) & 15);
     return static_cast<uint8_t>(~(sign | (segment << 4) | mantissa));
-}
-
-// Foreground render only. Preserve PCM16 storage and rate/geometry; no packed
-// codes or format conversion are introduced into the audio callback.
-inline void Prepare(int16_t* pcm, size_t samples) {
-    for (size_t i = 0; i < samples; ++i)
-        pcm[i] = Decode(Encode(pcm[i]));
 }
 }  // namespace WaveX::Audio::MuLaw

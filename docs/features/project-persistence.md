@@ -246,7 +246,7 @@ state that can differ from the saved copy:
 
 - **Sounds:** every Voice and Preset slot's identity and revision (so Voice, Preset, Pool
   and Track-binding edits move it) and the saved edit fields of every sample some Voice
-  uses (markers, gain, fades, channel mode, preparation flags).
+  uses (markers, gain, fades, channel mode, loop).
 - **Sequence:** the Tracks' records (Preset slot, MIDI in, polyphony, priority, Program
   Change, allocation override, Arp), the mixer revision (levels, pans, mutes, master;
   Scene recall; Solo changes also move it), the global LFO, the transport's session

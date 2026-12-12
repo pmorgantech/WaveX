@@ -57,8 +57,7 @@ TEST(SampleFile, RoundTripEditsWithoutRuntimeIdentity) {
     d.sample.generation = 9;
     d.sample.backend_session = UINT64_C(0xfedcba9876543210);
     d.sample.used_by = 5;
-    d.sample.flags = WaveX::Protocol::SAMPLE_META_RESIDENT | WaveX::Protocol::SAMPLE_META_PINNED |
-                     WaveX::Protocol::SAMPLE_META_EII_PREPARED;
+    d.sample.flags = WaveX::Protocol::SAMPLE_META_RESIDENT | WaveX::Protocol::SAMPLE_META_PINNED;
     Memory file;
     ASSERT_TRUE(WaveX::SampleFile::Write(file.Io(), d));
     ASSERT_EQ(file.bytes.size(), WaveX::SampleFile::kFileBytes);
@@ -67,7 +66,6 @@ TEST(SampleFile, RoundTripEditsWithoutRuntimeIdentity) {
     EXPECT_TRUE(WaveX::SampleFile::Matches(out, d));
     EXPECT_EQ(out.sample.backend_session, 0u);
     auto live = d.sample;
-    live.flags = WaveX::Protocol::SAMPLE_META_RESIDENT | WaveX::Protocol::SAMPLE_META_PINNED;
     live.start_frame = 0;
     WaveX::SampleFile::Apply(out, live);
     EXPECT_EQ(live.sample_id, 1234);
@@ -85,13 +83,13 @@ TEST(SampleFile, RoundTripEditsWithoutRuntimeIdentity) {
     EXPECT_EQ(live.channel_mode, WaveX::Protocol::SAMPLE_CH_RIGHT);
     EXPECT_EQ(out.sample.sample_id, 0);
     EXPECT_EQ(out.sample.used_by, 0);
-    EXPECT_EQ(out.sample.flags, WaveX::Protocol::SAMPLE_META_EII_PREPARED);
+    EXPECT_EQ(out.sample.flags, 0);
     EXPECT_EQ(live.flags, d.sample.flags);
     ++d.sample.total_frames;
     EXPECT_FALSE(WaveX::SampleFile::Matches(out, d));
 }
 
-TEST(SampleFileCompatibility, LegacyPreparationDefaultsAndUnknownFlagsFailClosed) {
+TEST(SampleFileCompatibility, OlderVersionsLoadAndTheReservedByteFailsClosed) {
     using namespace WaveX;
     for (const uint16_t version: {uint16_t(0x0100), uint16_t(0x0101)}) {
         auto doc = Example();
@@ -101,14 +99,11 @@ TEST(SampleFileCompatibility, LegacyPreparationDefaultsAndUnknownFlagsFailClosed
         Wxcf::detail::WriteU16LE(file.bytes.data() + 6, version);
         Wxcf::detail::WriteU16LE(file.bytes.data() + 14, version);
         SampleFile::Document out;
-        out.sample.flags = Protocol::SAMPLE_META_EII_PREPARED;
         ASSERT_TRUE(SampleFile::Read(file.Io(), uint32_t(file.bytes.size()), out));
         EXPECT_EQ(out.sample.flags, 0);
-        file.pos = 0;
-        file.bytes[63] = Protocol::SAMPLE_META_EII_PREPARED;
-        EXPECT_FALSE(SampleFile::Read(file.Io(), uint32_t(file.bytes.size()), out));
     }
-    for (uint8_t flag: {uint8_t(1), uint8_t(2), uint8_t(8), uint8_t(255)}) {
+    // Byte 43 is reserved; the retired EII preparation tag (4) no longer loads.
+    for (uint8_t flag: {uint8_t(1), uint8_t(2), uint8_t(4), uint8_t(8), uint8_t(255)}) {
         Memory file;
         ASSERT_TRUE(SampleFile::Write(file.Io(), Example()));
         file.bytes[63] = flag;

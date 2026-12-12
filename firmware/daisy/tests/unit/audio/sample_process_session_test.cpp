@@ -231,7 +231,6 @@ TEST_F(SampleProcessSessionTest, EiiPublishesRateAndSavesSamePcmThenUndoRestores
     const auto& meta = pool.Find(edited)->payload.meta;
     EXPECT_EQ(meta.sample_rate, 27778u);
     EXPECT_EQ(meta.total_frames, 593u);
-    EXPECT_NE(meta.flags & SAMPLE_META_EII_PREPARED, 0);
     EXPECT_LE(Pcm(edited)[1], -32700);  // normalized DPCM output
     EXPECT_EQ(source[1], -1000);
     Request(SAMPLE_PROCESS_SAVE);

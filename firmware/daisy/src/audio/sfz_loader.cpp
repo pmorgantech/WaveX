@@ -3742,7 +3742,7 @@ uint32_t SoundsEditToken(SamplePool& pool) {
             (static_cast<uint32_t>(m.fade_in_ms) << 16));
         mix(m.fade_out_ms | (static_cast<uint32_t>(m.loop_crossfade_ms) << 16) |
             (static_cast<uint32_t>(m.channel_mode) << 24));
-        mix((m.flags & Protocol::SAMPLE_META_PERSISTENT_MASK) | (m.loop_enabled ? 0x100u : 0u));
+        mix(m.loop_enabled ? 0x100u : 0u);
     });
     return hash ? hash : 1;
 }

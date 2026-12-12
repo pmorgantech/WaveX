@@ -1,4 +1,4 @@
-#include "audio/eii_resample.hpp"
+#include "audio/sampler_capture.hpp"
 
 #include <gtest/gtest.h>
 
@@ -11,8 +11,8 @@ using namespace WaveX::Protocol;
 namespace {
 struct Render {
     SampleMetadata meta;
-    EiiResample job;
-    std::vector<float> scratch = std::vector<float>(EiiResample::kWorkspaceFloats);
+    SampleCapture job;
+    std::vector<float> scratch = std::vector<float>(SampleCapture::kWorkspaceFloats);
     std::vector<int16_t> output;
     void Run(const std::vector<int16_t>& source,
              uint32_t rate,
@@ -25,14 +25,14 @@ struct Render {
         meta.end_frame = meta.loop_end = meta.total_frames;
         meta.channels = channels;
         meta.bits_per_sample = 16;
-        output.resize(EiiResample::OutputFrames(meta.total_frames, rate, op) * channels);
+        output.resize(SampleCapture::OutputFrames(meta.total_frames, rate, op) * channels);
         ASSERT_TRUE(job.Begin(source.data(), output.data(), meta, scratch.data(), op));
         for (unsigned i = 0; i < 100000 && job.Busy(); ++i)
             job.Pump(chunk);
         ASSERT_FALSE(job.Busy());
     }
 };
-TEST(EiiResample, RateDurationStereoLevelAndSilence) {
+TEST(SampleCapture, RateDurationStereoLevelAndSilence) {
     for (uint32_t rate: {22050u, 44100u, 48000u, 96000u}) {
         std::vector<int16_t> source(rate / 10 * 2);
         for (size_t i = 0; i < source.size(); i += 2) {
@@ -54,7 +54,7 @@ TEST(EiiResample, RateDurationStereoLevelAndSilence) {
     EXPECT_TRUE(
         std::all_of(silent.output.begin(), silent.output.end(), [](int16_t v) { return v == 0; }));
 }
-TEST(EiiResample, CaptureFilterRejectsAboveNyquistAndChunksHaveNoSeams) {
+TEST(SampleCapture, CaptureFilterRejectsAboveNyquistAndChunksHaveNoSeams) {
     constexpr uint32_t frames = 4800;
     std::vector<int16_t> source(frames * 2);
     for (uint32_t i = 0; i < frames; ++i) {
@@ -78,7 +78,7 @@ TEST(EiiResample, CaptureFilterRejectsAboveNyquistAndChunksHaveNoSeams) {
             ++crossings;
     EXPECT_NEAR(crossings, 95, 2);  // duration/root pitch preserved, apart from discarded edges
 }
-TEST(EiiResample, RemapsMarkersAndRejectsCollapsedLoop) {
+TEST(SampleCapture, RemapsMarkersAndRejectsCollapsedLoop) {
     SampleMetadata m;
     m.sample_rate = 48000;
     m.total_frames = 4800;
@@ -90,8 +90,8 @@ TEST(EiiResample, RemapsMarkersAndRejectsCollapsedLoop) {
     m.loop_end = 3840;
     m.loop_enabled = 1;
     std::vector<int16_t> source(4800, 1), out(2778);
-    std::vector<float> scratch(EiiResample::kWorkspaceFloats);
-    EiiResample job;
+    std::vector<float> scratch(SampleCapture::kWorkspaceFloats);
+    SampleCapture job;
     ASSERT_TRUE(job.Begin(source.data(), out.data(), m, scratch.data()));
     EXPECT_EQ(job.Metadata().start_frame, 278u);
     EXPECT_EQ(job.Metadata().end_frame, 2500u);
@@ -102,7 +102,7 @@ TEST(EiiResample, RemapsMarkersAndRejectsCollapsedLoop) {
     m.loop_end = 483;
     EXPECT_FALSE(job.Begin(source.data(), out.data(), m, scratch.data()));
 }
-TEST(EiiResample, NormalizesAfterFilterOvershootInsteadOfClippingBeforePeakScan) {
+TEST(SampleCapture, NormalizesAfterFilterOvershootInsteadOfClippingBeforePeakScan) {
     std::vector<int16_t> source(2048 * 2);
     for (unsigned i = 0; i < 2048; ++i) {
         source[i * 2] = i < 1024 ? -32000 : 32000;
@@ -135,7 +135,6 @@ TEST(SamplerCapture, LinearProfilesPreserveLevelStereoAndSilenceAtTheirOwnRate) 
             EXPECT_EQ(a.output, b.output);
             EXPECT_EQ(a.job.Metadata().sample_rate, recipe.rate);
             EXPECT_EQ(a.job.Metadata().total_frames, (recipe.rate + 5) / 10);
-            EXPECT_EQ(a.job.Metadata().flags & SAMPLE_META_EII_PREPARED, 0);
             for (size_t i = 0; i < a.output.size(); i += 2) {
                 EXPECT_EQ(a.output[i], 1024);
                 EXPECT_EQ(a.output[i + 1], -512);
@@ -318,7 +317,7 @@ TEST(SamplerCapture, MirageCaptureFollowsTheCem3328Response) {
         EXPECT_NEAR(20 * std::log10(amplitude / 29204), expected, .15) << f;
     }
 }
-TEST(EiiResample, DpcmNoiseFollowsSlopeAndTheS3528PassbandIsFlat) {
+TEST(SampleCapture, DpcmNoiseFollowsSlopeAndTheS3528PassbandIsFlat) {
     // Closed-loop DPCM: a slow tone codes fine steps, a bright one coarse ones.
     // Plain mu-law PCM measured a flat 38.7 dB at every frequency.
     const auto sinad = [](double f) {

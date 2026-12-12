@@ -1372,11 +1372,7 @@ struct SampleMetadata {
 enum SampleMetaFlags : uint8_t {
     SAMPLE_META_RESIDENT = 0x01,  // clear = the record is gone (an unload)
     SAMPLE_META_PINNED = 0x02,    // the user loaded it; only an unload frees it
-    // Offline mu-law encode/decode has been printed into PCM16. Preparation
-    // provenance / future held-DAC playback intent, NOT an active playback mode.
-    SAMPLE_META_EII_PREPARED = 0x04,
 };
-constexpr uint8_t SAMPLE_META_PERSISTENT_MASK = SAMPLE_META_EII_PREPARED;
 
 // Recording operates on one owned take. ARM's request ID becomes the take ID;
 // later mutations must name that take. GET never replays a mutation.
@@ -1534,7 +1530,6 @@ enum SampleFileOp : uint8_t {
 };
 constexpr uint8_t SAMPLE_FILE_FLAG_PRINT_FADES = 1u << 0;
 constexpr uint8_t SAMPLE_FILE_FLAG_REVERSE = 1u << 1;
-constexpr uint8_t SAMPLE_FILE_FLAG_EII_PREPARE = 1u << 2;
 enum SampleFileError : uint8_t {
     SAMPLE_FILE_OK,
     SAMPLE_FILE_BUSY,
@@ -1588,8 +1583,7 @@ struct SampleFileStatusMessage {
 } __attribute__((packed));
 inline bool IsValidSampleFileOp(const SampleFileOpMessage& m) {
     return m.request_id && m.op <= SAMPLE_FILE_RENDER_LOOP &&
-           !(m.reserved & ~(SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE |
-                            SAMPLE_FILE_FLAG_EII_PREPARE)) &&
+           !(m.reserved & ~(SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE)) &&
            (!m.reserved || (m.op >= SAMPLE_FILE_COPY && m.op < SAMPLE_FILE_CANCEL)) &&
            (m.op == SAMPLE_FILE_GET || m.sample_id) && std::memchr(m.name, 0, sizeof(m.name));
 }
