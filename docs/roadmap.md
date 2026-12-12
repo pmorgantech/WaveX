@@ -178,22 +178,34 @@ Stages, one verified commit each:
    the feedback queue. There is no behaviour change; measure the overhead.
    *Built 2026-12-12 on `feat/2s-sequencer-context`; the on-target overhead
    (10-minute 2.C ladder run against S1's 62.26%) is not yet measured.*
-3. **S3: transport, Patterns and gates.** Command drain, Pattern ops,
-   exchange, commits, Song changes, readback, capture, playhead, the scheduler
-   tick, tempo follower and clock out move together, because they share
-   `SeqTransport`. Gate ends, lane ends, cleanup and mixer-recall timing become
-   operations, because the callback can no longer reach the scheduler. Add the
-   MIDI clock in/out compensation. Budget the context for the 16-Track clear
-   burst measured in S1: about 100k cycles in the drain plus 118k in the
-   commit, in separate blocks.
+**Staging decision, 2026-12-12 (user): refactor first, flip last.** Arp
+generation reads the scheduler and the live recorder writes the pending
+Pattern, both from the callback. Moving the transport to PendSV before them
+(the original S3) would race with both until S4. So S3 and S4 restructure the
+code into the context's prepared-block form while the callback still runs the
+context synchronously, and S5 alone moves it to PendSV.
+
+3. **S3: transport, Patterns and gates as operations.** Command drain,
+   Pattern ops, exchange, commits, Song changes, readback, capture, playhead,
+   the scheduler tick, tempo follower and clock out become context state,
+   because they share `SeqTransport`. Gate ends, lane ends, cleanup and
+   mixer-recall timing become operations. The callback calls the context's
+   `Run()` itself after `BlockEnd`, instead of pending PendSV, so L = 1 and
+   the one-block-later edits are in effect but still single-threaded. Add the
+   MIDI clock in/out compensation and start the host differential test (the
+   old and new paths must produce identical trigger frames, layer parameters
+   and gate ends). Budget the context for the 16-Track clear burst measured in
+   S1: about 100k cycles in the drain plus 118k in the commit, in separate
+   blocks.
 4. **S4: arp and live recording.** Arp generation and lifetimes (handles),
-   the recorder and live erase move. Live input, overflow releases, admission
-   results and Track stops reach them through the feedback queue.
-5. **S5: gate.** First, a host differential test: over recorded workloads,
-   the old and new paths must produce identical trigger frames, layer
-   parameters and gate ends. Then run HV-005 sample-offset timing, MIDI clock
+   the recorder and live erase become context state. Live input, overflow
+   releases, admission results and Track stops reach them through the
+   feedback queue. After S4 the callback touches the context only through
+   the ring, the feedback queue and the map-info mailbox.
+5. **S5: flip and gate.** Run the context from PendSV. Then the differential
+   test over recorded workloads, HV-005 sample-offset timing, MIDI clock
    alignment against the current image, the full 2.C combined workload under
-   the new gate definition, and the one-hour soak.
+   the callback + context gate, and the one-hour soak.
 
 S2–S4 must each leave the sample-offset timing of sequenced events unchanged,
 and each re-runs the 2.C workload before its commit.

@@ -7,7 +7,8 @@ prepared-block ring, the feedback queue and the §8 counters, in
 `firmware/daisy/src/sequencer/sequencer_context.hpp`. The context publishes
 empty blocks; no sequencer work has moved yet. The as-built ownership is in
 [sequencer.md](sequencer.md#1-ownership-and-execution). This document is the
-target for stages S3–S5.
+target for stages S3–S5. Until S5 the S3/S4 work runs synchronously in the
+callback ([§10](#10-decisions-and-open-points)).
 
 ## Contents
 
@@ -283,6 +284,11 @@ Decided in S0 (2026-12-11):
    compensated, so external sync keeps its present alignment.
 7. The gate measures callback + context per period, and fails on any late
    block.
+
+Decided 2026-12-12: refactor first, flip last. S3 and S4 restructure the
+sequencer into prepared-block operations and feedback while the callback
+still runs `Run()` synchronously; S5 moves it to PendSV. The callback never
+shares transport, arp or recorder state with a concurrent context.
 
 Measure before relying on them:
 
