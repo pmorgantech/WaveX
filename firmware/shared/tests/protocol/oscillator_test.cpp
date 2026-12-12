@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <string>
 using namespace WaveX::Protocol;
 TEST(OscillatorProtocol, SettingsAndReadbackRoundTrip) {
     std::array<uint8_t, 128> wire{};
@@ -104,6 +105,33 @@ TEST(OscillatorProtocol, MonoDefaultsOffAndRejectsNonBooleanValues) {
     EXPECT_TRUE(IsValidVoiceOscOp(m));
     m.value.mono = 2;
     EXPECT_FALSE(IsValidVoiceOscOp(m));
+}
+
+TEST(OscillatorProtocol, Dss1ResolutionsShareThePlaybackByte) {
+    namespace P = WaveX::Audio::Playback;
+    namespace D = WaveX::Audio::Dss1Playback;
+    EXPECT_EQ(P::Last, 8);
+    const uint8_t bits[] = {12, 10, 8, 7, 6};
+    for (uint8_t i = 0; i < D::ResolutionCount; ++i) {
+        const uint8_t mode = P::Dss1 + i;
+        EXPECT_TRUE(P::IsDss1(mode));
+        EXPECT_TRUE(P::Clocked(mode));
+        EXPECT_EQ(P::Dss1Bits(mode), bits[i]);
+        EXPECT_EQ(P::Next(mode), P::Interpolated);  // the family cycle leaves DSS-1
+        EXPECT_EQ(P::NextResolution(mode), i + 1 < D::ResolutionCount ? mode + 1 : P::Dss1);
+        EXPECT_EQ(std::string(P::Name(mode)), "DSS-1 " + std::to_string(bits[i]) + "-bit");
+    }
+    EXPECT_EQ(P::Next(P::Eii), P::Dss1);
+    EXPECT_EQ(P::NextResolution(P::Held), P::Dss1);
+    EXPECT_FALSE(P::IsDss1(P::Eii));
+    EXPECT_FALSE(P::IsDss1(P::Last + 1));
+    EXPECT_EQ(P::Dss1Bits(P::Eii), 16);
+    // Truncation floors two's complement: low (16 - bits) bits cleared.
+    EXPECT_EQ(D::Mask(16), -1);
+    EXPECT_EQ(int16_t(1500 & D::Mask(12)), 1488);
+    EXPECT_EQ(int16_t(1500 & D::Mask(6)), 1024);
+    EXPECT_EQ(int16_t(-1500 & D::Mask(6)), -2048);
+    EXPECT_EQ(int16_t(32767 & D::Mask(6)), 31744);
 }
 
 TEST(OscillatorProtocol, PlaybackModeIsIndependentAndRejectsUnknownModes) {

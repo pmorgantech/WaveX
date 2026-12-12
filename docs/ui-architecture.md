@@ -1314,10 +1314,12 @@ forwarded to a page. REC is global as well since Stage 7b (above).
 
 ### Oscillator playback selection
 
-Voice → Osc → Shift cycles **Use Held → Use Mirage → Use EII → Use Interp**; the status displays
-current reconstruction and “next note”. Selection is independent of
+Voice → Osc → Shift cycles **Use Held → Use Mirage → Use EII → Use DSS-1 → Use Interp**;
+the status displays current reconstruction and “next note”. In DSS-1, Shift's
+first softkey steps the DAC resolution (**Use 10-bit → … → Use 12-bit**); outside
+DSS-1 it is disabled with "DSS-1 playback only". Selection is independent of
 sample ownership. It follows authoritative oscillator readback, revision,
-pending/reconnect handling and sound Revert. Console `PLAYBACK 0..3` and
+pending/reconnect handling and sound Revert. Console `PLAYBACK 0..8` and
 `oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample
 Edit audition retains interpolation; mode comparison uses Voice notes.
 

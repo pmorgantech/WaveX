@@ -375,6 +375,12 @@ Implement the requested [immediate offline edits with Undo](features/offline-sam
    Ensoniq model before its recipe; do not generalize the EII compander to every
    machine. Bulk oscillator
    processing needs an explicit all-or-nothing assignment scope and RAM budget.
+5. Validate EII and DSS-1 playback at HV-043j/HV-043k: next-note selection,
+   Revert and .wxv/Project recall, listening (divisor-stepped pitch, EII
+   images below the root, DSS-1 truncation at each resolution), and eight
+   voices at the worst-case clock against the 70% gate. The EII note-to-N
+   table, its S3528 code, the DSS-1 predivider law and its sample number
+   format are assumed; record any hardware evidence that settles them.
 
 **Task-specific capacity acceptance, user 2026-09-29:** the resident/EII/held
 comparison may use **85% peak** (408,000 cycles at 480 MHz / 48 frames / 48 kHz).
@@ -475,18 +481,16 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     of the recorded rate, not tracking pitch. See
     [EII playback](features/vintage-sampler-math.md#eii-playback-as-built-2026-12-12).
     Measure eight EII voices against the 70% gate at HV-043j.
-13. **DSS-1 playback mode.**
-    - The clock reaches 64 kHz, so the step engine must accept up to two
-      edges in one host frame.
-    - The predivider law is unknown. Use 32 MHz over an integer divisor, and
-      label it as an assumption.
-    - Add a live per-Osc 12/10/8/7/6-bit LSB mask. It is persisted, so it
-      needs a .wxv field.
-    - No reconstruction filter. SVF and Ladder stand in for the NJM2069's
-      12 and 24 dB/oct.
-    - Cost at worst-case pitch: up to two edges per frame, about 250–300
-      cycles per voice. Eight such voices could cross the 70% gate, so plan
-      an 8-tap step table or a voice cap, and measure first.
+13. **DSS-1 playback mode.** *Done in code 2026-12-12; cost unmeasured.*
+    Use DSS-1: 32 MHz over the nearest integer divisor, 64 Hz to 64 kHz (the
+    predivider law is unknown, so this is an assumption), on the EII's step
+    engine, with no reconstruction filter. The 12/10/8/7/6-bit truncation
+    is part of the persisted playback value (4–8), so it needed no new .wxv
+    field. It applies at the next note, not live: playback choices are baked
+    into the prepared trigger and have no live path. See
+    [DSS-1 playback](features/vintage-sampler-math.md#dss-1-playback-as-built-2026-12-12).
+    Measure eight DSS-1 voices at the 64 kHz worst case against the 70% gate
+    at HV-043k; if they cross it, plan an 8-tap step table or a voice cap.
 Stages 14 (Mirage paired oscillators) and 15 (Mirage mic-mode compressor
 and input cutoff) were declined on 2026-12-12; the research for them stays in
 [hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).

@@ -5510,6 +5510,17 @@ open, including the separate standalone Save As browse/reload failure.
   underruns or dropped triggers, peak under the 70% gate. **Blockers:** the
   firmware's note-to-N table and S3528 code are unknown (nearest divisor and
   0.45 of the recorded rate are assumptions).
+- [ ] **043k — DSS-1 playback (2026-12-12):** select Voice → Osc → Shift →
+  Use DSS-1, then step Shift's resolution key through 12/10/8/7/6 bits.
+  Confirm next-note application, Revert and .wxv/Project recall of each
+  resolution. Audition a quiet decaying note at 6 bits: the tail must step
+  into coarse truncation noise and settle half a step negative (floor), not
+  round to silence. Play far above the root: pitch must stop rising at the
+  64 kHz clock. Run eight DSS-1 voices at that worst case (two edges in some
+  frames) in a DWT trial against the 70% gate. **Pass:** no underruns or
+  dropped triggers, peak under the gate. **Blockers:** the predivider law
+  (32 MHz / N is assumed) and the sample's number format (two's complement is
+  assumed, which sets the truncation bias) are unknown.
 
 
 **2026-09-30 DOC32 timing/reference validation — partial:** three matched

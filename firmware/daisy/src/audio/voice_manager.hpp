@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/dss1_playback.hpp"
 #include "audio/eii_playback.hpp"
 #include "audio/mirage_doc.hpp"
 #include "audio/sample_loop.hpp"
@@ -112,13 +113,14 @@ struct VoiceSampleState {
     const int16_t* sample = nullptr;  // RAM-resident, interleaved; not owned by VoiceInstance
     uint32_t sample_frames = 0;
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
-    uint8_t src_channels = 1;         // native PCM interleave stride
-    bool stereo = false;              // preserve both source channels for this note
-    uint8_t playback = 0;             // next-note source reconstruction, no live mutation
-    Audio::MirageDoc::HoldClock doc;  // the DAC clock of every Clocked() mode
-    Audio::EiiPlayback::Reconstruction eii;
-    PlaybackPhase phase;     // exact frame + fractional playback position
-    float increment = 1.0f;  // playback rate (pitch), from note/root_note
+    uint8_t src_channels = 1;                // native PCM interleave stride
+    bool stereo = false;                     // preserve both source channels for this note
+    uint8_t playback = 0;                    // next-note source reconstruction, no live mutation
+    Audio::MirageDoc::HoldClock doc;         // the DAC clock of every Clocked() mode
+    Audio::EiiPlayback::Reconstruction eii;  // active for EII notes only
+    int16_t dac_mask = -1;                   // DSS-1 resolution: low bits gated to zero
+    PlaybackPhase phase;                     // exact frame + fractional playback position
+    float increment = 1.0f;                  // playback rate (pitch), from note/root_note
     uint32_t increment_frames = 1;
     uint32_t increment_fraction = 0;
     // The increment this voice's own note implies, before any live transpose.
@@ -144,7 +146,7 @@ struct VoiceSampleState {
         increment = rate;
         if (playback == Audio::Playback::MirageDoc32) {
             SetDocIncrement(rate);
-        } else if (playback == Audio::Playback::Eii) {
+        } else if (Audio::Playback::Clocked(playback)) {
             SetClockIncrement(rate);
         } else {
             PlaybackPhase::SplitRate(rate, increment_frames, increment_fraction);
@@ -160,13 +162,21 @@ struct VoiceSampleState {
                              << (24 - Audio::MirageDoc::FractionBits);
     }
     // Variable-clock modes fetch one frame per edge; pitch sets the clock's
-    // integer divisor (source frames per host frame = clock / divisor / host).
+    // integer divisor (source frames per host frame = clock / divisor / host),
+    // within the hardware's range. HoldClock also keeps it at or above the
+    // two-edges-per-frame bound.
     [[gnu::noinline]] void SetClockIncrement(float rate) {
+        const bool dss1 = Audio::Playback::IsDss1(playback);
+        const uint32_t least = dss1 ? Audio::Dss1Playback::MinDivisor : 1;
+        const uint32_t most =
+            dss1 ? Audio::Dss1Playback::MaxDivisor : Audio::EiiPlayback::MaxDivisor;
         const float divisor =
             static_cast<float>(doc.increment) / (rate * static_cast<float>(doc.host_units));
-        uint32_t n = Audio::EiiPlayback::MaxDivisor;
-        if (divisor < static_cast<float>(n))
+        uint32_t n = most;
+        if (divisor < static_cast<float>(most)) {
             n = static_cast<uint32_t>(divisor + .5f);
+            n = n < least ? least : n;  // no std::max: templates leave callback SRAM
+        }
         doc.SetDivisor(n);
         increment_frames = 1;
         increment_fraction = 0;
@@ -1640,8 +1650,14 @@ class VoiceManager {
             v.eii.Design(Audio::EiiPlayback::CutoffRatio * static_cast<float>(recorded),
                          static_cast<float>(sample_rate_));
         } else {
-            v.doc.Init(sample_rate_);
+            if (Audio::Playback::IsDss1(v.playback))
+                v.doc.Init(
+                    sample_rate_, Audio::Dss1Playback::ClockHz, Audio::Dss1Playback::BootDivisor);
+            else
+                v.doc.Init(sample_rate_);
+            v.eii.active = false;  // DSS-1 has no reconstruction filter
         }
+        v.dac_mask = Audio::Dss1Playback::Mask(Audio::Playback::Dss1Bits(v.playback));
         v.channel_mode =
             params.channels == 2 ? params.channel_mode : Protocol::SAMPLE_CH_AS_RECORDED;
         v.source_level = params.source_level;
@@ -1726,7 +1742,8 @@ class VoiceManager {
 
     // Clocked modes read on their own DAC clock and hold each level for a
     // whole period: the DOC's fixed scan (pitch from its fractional address)
-    // or the EII's per-voice divisor (one frame per edge). Every DAC edge is
+    // or the EII's and DSS-1's per-voice divisor (one frame per edge). The
+    // DOC quantizes to 8 bits; DSS-1 truncates to its resolution. Every DAC edge is
     // rendered as a band-limited step at its exact time within the host frame
     // (MirageDoc::BuildSteps), up to two per frame, so the staircase's
     // ultrasonic images are removed instead of folding into the audio band.
@@ -1742,7 +1759,8 @@ class VoiceManager {
             const auto level = [&](float x) {
                 const float scaled = std::clamp(x * 32768.f, -32768.f, 32767.f);
                 const auto pcm = static_cast<int16_t>(scaled);
-                return doc ? Audio::MirageDoc::Quantize(pcm) : pcm;
+                return doc ? Audio::MirageDoc::Quantize(pcm)
+                           : static_cast<int16_t>(pcm & v.dac_mask);
             };
             v.doc.left = level(value.left);
             v.doc.right = level(value.right);
@@ -1775,7 +1793,7 @@ class VoiceManager {
         }
         StereoFrame out;
         v.doc.Take(out.left, out.right, v.stereo);
-        if (v.eii.active && !doc) {
+        if (v.eii.active) {
             out.left = v.eii.Process(out.left, 0);
             out.right = v.stereo ? v.eii.Process(out.right, 1) : out.left;
         }

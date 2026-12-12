@@ -450,11 +450,13 @@ concerns, not an additional saved owner of oscillator Mono.
 
 ### Oscillator reconstruction (2026-09-29, bench acceptance open)
 
-Voice → Osc → Shift cycles Interpolated → Held → Mirage DOC32 → EII → Interpolated for
-new notes in that oscillator. Preparation tags do not change this setting.
+Voice → Osc → Shift cycles Interpolated → Held → Mirage DOC32 → EII → DSS-1 →
+Interpolated for new notes in that oscillator. In DSS-1, Shift's first softkey
+steps the DAC resolution 12 → 10 → 8 → 7 → 6 bits. Preparation tags do not change this setting.
 It travels through immutable prepared triggers, sound Revert, WXV and embedded
 Voice snapshots. Existing voice instances keep their captured mode. The OSC header
-has 19 bytes: byte 18 is `playback` (0 Interpolated, 1 Held, 2 Mirage DOC32, 3 EII),
+has 19 bytes: byte 18 is `playback` (0 Interpolated, 1 Held, 2 Mirage DOC32, 3 EII,
+4–8 DSS-1 at 12, 10, 8, 7 and 6 bits),
 with absent bytes defaulting to 0 in 17/18-byte files. Invalid choices are
 rejected on read/write. Firmware supporting only 0/1 rejects a DOC32 file;
 earlier 17/18-byte readers skip the extension. Use matching firmware for DOC32.
@@ -480,8 +482,14 @@ Mirage DOC32 is opt-in and captures its mode on each new note. It uses the
 not the Held mode's host-grid cursor. EII (2026-12-12) runs each note on its
 own 10 MHz / N clock with the S3528 reconstruction filter; see
 [EII playback](vintage-sampler-math.md#eii-playback-as-built-2026-12-12).
+DSS-1 (2026-12-12) runs each note on a 32 MHz / N clock, 64 Hz to 64 kHz,
+truncates every level to the chosen resolution and has no reconstruction
+filter; see
+[DSS-1 playback](vintage-sampler-math.md#dss-1-playback-as-built-2026-12-12).
+The resolution is part of the playback value, so like every mode it applies
+at the next note.
 WXV, embedded Project/Bank sounds and Revert retain every value; firmware
-without EII rejects a sound that selects it. Streamed Sample Edit audition
+without EII or DSS-1 rejects a sound that selects it. Streamed Sample Edit audition
 stays interpolated.
 
 ## ROM waveforms and the Init sounds (Stage 8b, 2026-10-10)

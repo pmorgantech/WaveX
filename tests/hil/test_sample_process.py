@@ -137,7 +137,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
 
 @pytest.mark.both
 @pytest.mark.sdcard
-@pytest.mark.parametrize("mode", [1, 2, 3])
+@pytest.mark.parametrize("mode", [1, 2, 3, 8])
 def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp, _ = process_source
     esp.track(0)
@@ -150,9 +150,34 @@ def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp.wait_state(oscready=1, oscplayback=0, editdirty=0, editpending=0)
 
 
+def _shifted(esp):
+    if str(esp.state().get("shift")) != "1":
+        esp.key("SHIFT")
+    return esp.wait_state(shift=1)
+
+
 @pytest.mark.both
 @pytest.mark.sdcard
-@pytest.mark.parametrize("mode,label", [(1, "Held"), (2, "DOC32"), (3, "EII")])
+def test_dss1_resolution_softkey_steps_playback(process_source, daisy):
+    # DSS-1's DAC resolution shares the playback byte: 4..8 = 12..6 bits.
+    esp, _ = process_source
+    esp.track(0)
+    esp.open_mode("Voice", "Osc")
+    esp.wait_state(oscready=1, oscplayback=0)
+    esp.page("PLAYBACK", 4)
+    esp.wait_state(oscready=1, oscplayback=4, editpending=0)
+    for mode, label in [(5, "10"), (6, "8"), (7, "7"), (8, "6"), (4, "12")]:
+        esp.softkey(f"Use {label}-bit", _shifted(esp))
+        esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
+    esp.softkey("Revert", _shifted(esp))
+    esp.wait_state(oscready=1, oscplayback=0, editdirty=0, editpending=0)
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+@pytest.mark.parametrize(
+    "mode,label", [(1, "Held"), (2, "DOC32"), (3, "EII"), (8, "DSS1_6")]
+)
 def test_playback_mode_survives_instrument_save_load(
     process_source, daisy, mode, label
 ):

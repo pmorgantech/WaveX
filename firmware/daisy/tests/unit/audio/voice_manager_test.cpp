@@ -3258,3 +3258,82 @@ TEST(VoiceEii, FilterDoesNotTrackPitchSoImagesBelowTheRootRemain) {
     const auto sinc = [](double x) { return std::sin(M_PI * x) / (M_PI * x); };
     EXPECT_NEAR(image(.5f), 20 * std::log10(sinc(1 - ratio) / sinc(ratio)), .5);
 }
+
+TEST(VoiceDss1, MatchesIndependentVariableClockReferenceAtSeveralPitches) {
+    // Independent oracle: the clock is 32 MHz over the nearest integer
+    // divisor, at least 500 (64 kHz), so up to two edges land in one 48 kHz
+    // frame. Edge k fetches frame k, truncated to 12 bits, at host time
+    // k * N * 48000 / 32e6. No reconstruction filter follows the DAC.
+    std::vector<int16_t> pcm(20000);
+    for (size_t i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t((i * 7919u) % 60000u - 30000);
+    std::vector<int16_t> click(64, 20000);
+    for (double pitch: {.5, 1., 1.5}) {
+        VoiceManager player;
+        player.Init(48000);
+        // An earlier EII note designs its S3528 on the voice; DSS-1 must not
+        // inherit it.
+        auto before = FlatParams(click.data(), click.size(), 60, 127, .5f);
+        before.sample_rate_hz = 27778;
+        before.playback = WaveX::Audio::Playback::Eii;
+        player.Trigger(before);
+        ASSERT_TRUE(player.GetVoiceInstance(0).eii.active);
+        std::vector<float> spill(4096), spill_right(spill.size());
+        player.Render(spill.data(), spill_right.data(), spill.size());
+        auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+        p.sample_rate_hz = 48000;
+        p.pitch_ratio_mul = static_cast<float>(pitch);
+        p.playback = WaveX::Audio::Playback::Dss1;
+        player.Trigger(p);
+        const double divisor = std::max(500., std::round(32e6 / (48000 * pitch)));
+        const double spacing = divisor * 48000 / 32e6;
+        const auto level = [&](int64_t k) { return k < 0 ? 0. : (pcm[k] & ~15) / 32768.; };
+        for (int64_t n = 0; n < 240; ++n) {
+            double expected = 0;
+            for (int64_t k = 0; k * spacing <= n + 9; ++k)
+                expected += (level(k) - level(k - 1)) * ReferenceStep(n + 1 - k * spacing - 8);
+            expected *= .5;
+            float left, right;
+            player.Render(&left, &right, 1);
+            EXPECT_NEAR(left, expected, 2e-4) << "pitch=" << pitch << " frame=" << n;
+            EXPECT_NEAR(right, expected, 2e-4);
+        }
+    }
+}
+
+TEST(VoiceDss1, ClockRunsFrom64HzTo64kHzInIntegerDivisorSteps) {
+    WaveX::AudioEngine::VoiceSampleState source;
+    source.playback = WaveX::Audio::Playback::Dss1 + 2;
+    source.doc.Init(48000, WaveX::Audio::Dss1Playback::ClockHz, 667);
+    source.SetIncrement(1);  // 32 MHz / 48 kHz = 666.7
+    EXPECT_EQ(source.doc.period, 667u * 3);
+    EXPECT_EQ(source.increment_frames, 1u);
+    EXPECT_EQ(source.increment_fraction, 0u);
+    source.SetIncrement(32e6f / 501 / 48000);
+    EXPECT_EQ(source.doc.period, 501u * 3);
+    source.SetIncrement(std::numeric_limits<float>::infinity());
+    EXPECT_EQ(source.doc.period, 500u * 3);  // 64 kHz, not the 334 two-edge bound
+    source.SetIncrement(0);
+    EXPECT_EQ(source.doc.period, 500000u * 3);  // 64 Hz
+}
+
+TEST(VoiceDss1, ResolutionTruncatesTheHeldDacLevel) {
+    // A constant sample settles to its truncated level: floor, not round.
+    for (int16_t value: {int16_t(1500), int16_t(-1500)}) {
+        std::vector<int16_t> pcm(4000, value);
+        for (uint8_t i = 0; i < WaveX::Audio::Dss1Playback::ResolutionCount; ++i) {
+            VoiceManager player;
+            player.Init(48000);
+            auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+            p.sample_rate_hz = 48000;
+            p.playback = WaveX::Audio::Playback::Dss1 + i;
+            player.Trigger(p);
+            std::vector<float> left(256), right(left.size());
+            player.Render(left.data(), right.data(), left.size());
+            const int bits = WaveX::Audio::Dss1Playback::Bits(i);
+            const int step = 1 << (16 - bits);
+            const int truncated = int(std::floor(double(value) / step)) * step;
+            EXPECT_NEAR(left.back(), .5 * truncated / 32768., 1e-5) << bits << " " << value;
+        }
+    }
+}

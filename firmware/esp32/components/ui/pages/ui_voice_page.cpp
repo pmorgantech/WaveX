@@ -1171,13 +1171,25 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
         const bool navigating = !oscillator_.Dirty() && !oscillator_.Pending();
         keys[3].enabled = navigating && hasVoice();
         keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
-        keys[4] = {oscillator_.Snapshot().playback == 0   ? "Use Held"
-                   : oscillator_.Snapshot().playback == 1 ? "Use Mirage"
-                   : oscillator_.Snapshot().playback == 2 ? "Use EII"
-                                                          : "Use Interp",
+        namespace Playback = WaveX::Audio::Playback;
+        const uint8_t playback = oscillator_.Snapshot().playback;
+        static constexpr const char* kUse[] = {
+            "Use Interp", "Use Held", "Use Mirage", "Use EII", "Use DSS-1"};
+        keys[4] = {kUse[Playback::Next(playback)],
                    [this] { applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK); },
                    ready && navigating,
                    "Updating sound..."};
+        // DSS-1's DAC resolution shares the playback byte: 12/10/8/7/6 bits.
+        static constexpr const char* kBits[] = {
+            "Use 12-bit", "Use 10-bit", "Use 8-bit", "Use 7-bit", "Use 6-bit"};
+        const bool dss1 = Playback::IsDss1(playback);
+        keys[0] = {kBits[Playback::NextResolution(playback) - Playback::Dss1],
+                   [this, playback] {
+                       applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK,
+                                       Playback::NextResolution(playback));
+                   },
+                   ready && navigating && dss1,
+                   dss1 ? "Updating sound..." : "DSS-1 playback only"};
     }
     keys[1] = {"Apply",
                [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },

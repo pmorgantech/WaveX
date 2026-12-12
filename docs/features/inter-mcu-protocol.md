@@ -605,7 +605,7 @@ snapshot 26 B (`protocol.h` holds the exact layouts). Operations are GET, SET an
 `VOICE_OSC_SET_PLAYBACK`; the playback choice rides in the request's `playback`
 byte, which must be zero for the other operations.
 `VOICE_OSC_SET_PLAYBACK` selects an `Audio::Playback` choice, including Mirage DOC32
-and EII (3, 2026-12-12),
+EII (3, 2026-12-12) and DSS-1 at 12, 10, 8, 7 or 6 bits (4–8, 2026-12-12),
 independently of sample preparation. It is a next-note setting.
 Requests use the same revision, duplicate detection and sound Revert lifecycle.
 SET updates level, coarse/fine tuning, key tracking and Mono (validated 0/1,

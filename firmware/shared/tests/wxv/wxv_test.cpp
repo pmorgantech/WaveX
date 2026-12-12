@@ -986,7 +986,7 @@ TEST(WxvTagScan, SkipsLargeUnknownChunksAndAllowsHeadAfterThem) {
 }
 
 TEST(WxvCodec, OscillatorPlaybackChoiceIsReadAndUnknownValuesAreRejected) {
-    for (uint8_t mode: {0, 1, 2, 3}) {
+    for (uint8_t mode = 0; mode <= WaveX::Audio::Playback::Last + 1; ++mode) {
         std::vector<uint8_t> osc(Wxv::kOscHeaderWireSize, 0);
         Wxv::detail::WriteU16LE(osc.data(), Wxv::kOscHeaderWireSize);
         Wxv::detail::WriteU16LE(osc.data() + 2, Wxv::kZoneWireSize);
@@ -998,7 +998,7 @@ TEST(WxvCodec, OscillatorPlaybackChoiceIsReadAndUnknownValuesAreRejected) {
         PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
         PutChunk(bytes, Wxv::kChunkOsc1, osc);
         VoiceFile out;
-        if (mode == 3)
+        if (mode > WaveX::Audio::Playback::Last)
             EXPECT_EQ(ReadBytes(bytes, out), Result::BadChunk);
         else {
             ASSERT_EQ(ReadBytes(bytes, out), Result::Ok);
@@ -1011,7 +1011,7 @@ TEST(WxvCodec, OscillatorPlaybackChoiceIsReadAndUnknownValuesAreRejected) {
 TEST(WxvCodec, InvalidPlaybackCannotEmitPartialFile) {
     MemoryIo io;
     VoiceFile doc;
-    doc.osc.playback = 3;
+    doc.osc.playback = WaveX::Audio::Playback::Last + 1;
     EXPECT_EQ(Wxv::Write(io.AsWriter(), doc), Result::BadChunk);
     EXPECT_TRUE(io.buf.empty());
 }

@@ -14,6 +14,7 @@ at [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-taggin
 
 - [Mirage DOC32 as built](#mirage-doc32-as-built-2026-09-30)
 - [EII playback as built (2026-12-12)](#eii-playback-as-built-2026-12-12)
+- [DSS-1 playback as built (2026-12-12)](#dss-1-playback-as-built-2026-12-12)
 - [Hardware research — 2026-12-11](#hardware-research--2026-12-11)
 - [Data and ownership](#data-and-ownership)
 - [Capture clock and playback clock](#capture-clock-and-playback-clock)
@@ -533,6 +534,50 @@ Host tests check the edge times and levels against an independent oracle,
 including two-edge frames and the clamp; the filter against the analog
 prototype within 0.05 dB; the divisor steps; and the kept images below the
 root. Hardware cost and listening are HV-043j.
+
+## DSS-1 playback as built (2026-12-12)
+
+Voice → Osc → Shift → **Use DSS-1** plays each note on its own sample clock,
+as each DSS-1 oscillator does: one sample is fetched per period and held,
+and every edge is a band-limited step in the same engine as the EII.
+
+- **Clock.** The hardware derives 64 Hz to 64 kHz from a 32 MHz master
+  through 82C53 timers and a predivider whose law is unknown. WaveX assumes
+  32 MHz over one integer divisor N, the nearest to the wanted rate, with N
+  from 500 (64 kHz) to 500,000 (64 Hz). At 48 kHz that is 2000 / 3N, so the
+  top rate puts two edges in some host frames, which the step engine allows.
+  Pitch steps are 1/N, about 2.6 cents near a 48 kHz root.
+- **Resolution.** The DAC resolution is part of the playback value: 4 to 8
+  select 12, 10, 8, 7 and 6 bits. Each fetched level has its low bits gated
+  to zero, so it truncates rather than rounds, as the HC08 does. The
+  sample's number format is unknown; two's complement is assumed, so
+  truncation floors and biases a level half a dropped step negative. The
+  mask comes from arithmetic rather than a table, so note start reads no
+  QSPI-resident constants.
+- **No reconstruction filter.** The hardware has none: the staircase's images
+  reach the voice filter, the NJM2069 (12 or 24 dB/oct), for which the
+  Voice's SVF and Ladder stand in. Images below the 24 kHz host Nyquist
+  stay; the band-limited steps remove those above it instead of folding
+  them back.
+
+The roadmap asked for the resolution to change live. Playback choices are
+captured into the prepared trigger at note start and have no live path, so
+the resolution applies at the next note, like every playback mode.
+
+Not modelled:
+
+- the time-shared DAC's multiplexing and the second sample-and-hold stage;
+- the 12-bit DAC's own nonlinearity;
+- the NJM2069's exact response.
+
+Host tests check:
+
+- edge times and levels against an independent oracle at three pitches,
+  including two-edge frames at 64 kHz, after an EII note on the same engine;
+- the divisor range;
+- the truncated level at each resolution for positive and negative input.
+
+Hardware cost and listening are HV-043k.
 
 ## Hardware research — 2026-12-11
 

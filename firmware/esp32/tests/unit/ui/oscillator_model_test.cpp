@@ -160,12 +160,18 @@ TEST(OscillatorModel, PlaybackHasIndependentNextNoteRequestAndValidatedReadback)
     s.request_id = 12;
     s.playback = 2;
     ASSERT_TRUE(m.Accept(s));
-    EXPECT_EQ(m.Request(13, VOICE_OSC_SET_PLAYBACK).playback, 3);  // EII
+    EXPECT_EQ(m.Request(13, VOICE_OSC_SET_PLAYBACK).playback, 3);     // EII
+    EXPECT_EQ(m.Request(13, VOICE_OSC_SET_PLAYBACK, 6).playback, 6);  // DSS-1 8-bit
     m.Expect(13);
     s.request_id = 13;
-    s.playback = WaveX::Audio::Playback::Last;
+    s.playback = WaveX::Audio::Playback::Eii;
     ASSERT_TRUE(m.Accept(s));
-    EXPECT_EQ(m.Request(14, VOICE_OSC_SET_PLAYBACK).playback, 0);  // wraps
+    EXPECT_EQ(m.Request(14, VOICE_OSC_SET_PLAYBACK).playback, 4);  // DSS-1 12-bit
+    m.Expect(14);
+    s.request_id = 14;
+    s.playback = WaveX::Audio::Playback::Last;  // DSS-1 6-bit
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_EQ(m.Request(15, VOICE_OSC_SET_PLAYBACK).playback, 0);  // leaves DSS-1, wraps
     s.playback = WaveX::Audio::Playback::Last + 1;
     EXPECT_FALSE(m.Accept(s));
     EXPECT_EQ(m.Snapshot().playback, WaveX::Audio::Playback::Last);
