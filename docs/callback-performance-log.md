@@ -11078,6 +11078,44 @@ Captures: `logs/stereo-0-ladder-20261211-092007` (`.log`/`.json`); clear
 burst in `logs/daisy.log` windows 142–199 of that boot; image
 `logs/s1-seq-baseline-profile.bin`.
 
+## Sequencer-context skeleton (2.S S2) — 2026-12-12
+
+Overhead of the [sequencer context](features/sequencer-context.md) skeleton
+from [roadmap 2.S](roadmap.md#2s--sequencer-out-of-the-audio-callback) S2.
+PendSV runs at priority 7 after every callback and publishes empty prepared
+blocks. The callback brackets each block with `BlockStart`/`BlockEnd`. No
+sequencer work has moved yet, so this is pure bookkeeping, plus whatever cache
+and code-layout cost comes with it. Same 2.C ladder workload as the
+[S1 baseline](#sequencer-context-baseline-2s-s1--2026-12-11): eight Mono
+voices, ladder, MIDI expression and bursts, extended modulation, live lock
+recording, arpeggiator, record source 3, 610 s. Profiling image (QSPI `-O2`,
+480 MHz, 48 kHz/48-frame blocks, callback detail off), source 389ac185, SHA-256
+`3f106e487659882db6d09839fc9331e6d07e940020ba2c4d3eda14714962aa66`.
+
+| Run | Windows / calls | Mean per block | Outer peak | Next window | Decision |
+|---|---:|---:|---:|---:|---|
+| S1 baseline | 122 / 610,000 | 197,725 (41.2%) | 298,832 (62.26%) | — | STAY |
+| S2 skeleton | 122 / 610,000 | 200,454 (41.8%) | 318,490 (66.35%) | 301,713 (62.86%) | STAY |
+
+- The skeleton adds 2,729 cycles per block on the mean (+0.57% of the
+  budget). The bookkeeping itself is a few hundred cycles. The rest is most
+  likely cache and code-layout cost from PendSV running between callbacks:
+  its code is in QSPI and its data in D2 SRAM.
+- The outer peak comes from one window (window 17). No zone in that window
+  stands out: `seq_drain` 248k, `voice_events` 58k, `voice_render` 170k,
+  `seq_admit` 60k. Every other window peaks at 301.7k (62.86%) or below.
+  S1's clear burst reached 309k (64.4%) on the same load. Treat it as the
+  workload's tail, not an S2 regression; S3 re-measures.
+- Context: 610,000 runs, at most 4,209 cycles per run (empty blocks), one
+  run per period. The gate band (callback + context in one period) is
+  320,631 (66.80%). Nothing was late or skipped, and the feedback queue
+  stayed empty.
+- Inner callback counts: no call at or above 70%; no missing windows; zero
+  underruns and drops.
+
+Captures: `logs/stereo-0-ladder-20261212-113758` (`.log`/`.json`); image
+`logs/s2-seq-context-profile.bin`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

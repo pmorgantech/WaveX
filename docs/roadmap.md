@@ -176,8 +176,12 @@ Stages, one verified commit each:
 2. **S2: context skeleton.** Add the PendSV handler, its counters (normal
    images, console verb, `DiagPushMessage`), the empty prepared-block ring and
    the feedback queue. There is no behaviour change; measure the overhead.
-   *Built 2026-12-12 on `feat/2s-sequencer-context`; the on-target overhead
-   (10-minute 2.C ladder run against S1's 62.26%) is not yet measured.*
+   *Done 2026-12-12* ([callback log](callback-performance-log.md#sequencer-context-skeleton-2s-s2--2026-12-12)).
+   On the 2.C ladder workload the skeleton adds 2.7k cycles per block on the
+   mean (+0.57%). One window peaked at 66.35% with no zone standing out; the
+   others stay at or below 62.86% (S1: 62.26%). The context runs at most 4.2k
+   cycles, nothing is late or skipped, and the gate band (callback + context)
+   is 66.80%, STAY.
 **Staging decision, 2026-12-12 (user): refactor first, flip last.** Arp
 generation reads the scheduler and the live recorder writes the pending
 Pattern, both from the callback. Moving the transport to PendSV before them

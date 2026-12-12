@@ -86,7 +86,8 @@ context must still finish inside the period, so the gate counts it
   in either context.
 - **Code placement.** Context code may run from QSPI. Cache-miss variance then
   lands in the context, not in the callback deadline. ITCM stays reserved for
-  callback code. S2 measures whether QSPI placement makes the context late.
+  callback code. In S2 (2026-12-12) the QSPI context was never late: at most
+  4.2k cycles per run on the 2.C workload, with empty blocks.
 
 ## 3. The prepared block
 
