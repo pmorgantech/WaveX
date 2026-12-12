@@ -20,19 +20,19 @@ inline std::complex<double> Cem3328(double hz, double cutoff_hz) {
 // elliptic, clocked for 12.5 kHz while sampling (EII service manual; the
 // Tuth/eii-emu analysis). Prototype: 0.1 dB ripple, 51 dB stopband, passband
 // edge 1 rad/s (scipy.signal.ellip(7, 0.1, 51, 1, analog=True)).
+constexpr double kS3528Zeros[3] = {2.2298580441627256, 1.3939071030200285, 1.216907021874574};
+constexpr double kS3528RealPole = -0.5195233782208057;
+constexpr double kS3528Poles[3][2] = {{-0.37117828945302367, 0.6269829596425377},
+                                      {-0.16153587816934348, 0.9284647159876485},
+                                      {-0.04111904949148292, 1.0245159562477963}};
+constexpr double kS3528Gain = 0.018000456670479587;
 inline std::complex<double> S3528(double hz, double cutoff_hz) {
-    constexpr double kZeros[3] = {2.2298580441627256, 1.3939071030200285, 1.216907021874574};
-    constexpr double kRealPole = -0.5195233782208057;
-    constexpr double kPoles[3][2] = {{-0.37117828945302367, 0.6269829596425377},
-                                     {-0.16153587816934348, 0.9284647159876485},
-                                     {-0.04111904949148292, 1.0245159562477963}};
-    constexpr double kGain = 0.018000456670479587;
     const std::complex<double> s{0., hz / cutoff_hz};
-    std::complex<double> h = kGain / (s - kRealPole);
+    std::complex<double> h = kS3528Gain / (s - kS3528RealPole);
     for (int i = 0; i < 3; ++i) {
         // Conjugate pairs: (s - jz)(s + jz) and (s - p)(s - conj(p)).
-        h *= (s * s + kZeros[i] * kZeros[i]);
-        const std::complex<double> p{kPoles[i][0], kPoles[i][1]};
+        h *= (s * s + kS3528Zeros[i] * kS3528Zeros[i]);
+        const std::complex<double> p{kS3528Poles[i][0], kS3528Poles[i][1]};
         h /= (s - p) * (s - std::conj(p));
     }
     return h;

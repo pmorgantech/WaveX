@@ -468,22 +468,13 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     so 32, 24 and 16 kHz captures alias. The 48, 24 and 16 kHz rates are new
     Process choices. The resolution recipes already truncated. The modelled
     filter kernels now keep 16 taps of pre-ringing.
-12. **Variable-clock playback modes, EII first.** Generalise the DOC32 step
-    engine with a per-mode clock law. The EII clock is 10 MHz/N, with N an
-    integer, quantised per note. This reproduces its stepped pitch and bend,
-    about 4.8 cents per step at N = 360.
-    - The note-to-N table is unknown, so derive N as round(10 MHz / wanted
-      rate).
-    - Add a fixed 7th-order elliptic per voice at the recorded rate's cutoff
-      (12.5 kHz at 27,778 Hz). It must not track pitch, because the audible
-      images below the root are the EII's character.
-    - The edge rate stays under 48 kHz, so the one-edge-per-frame engine is
-      enough.
-    - Cost: about 166 cycles plus four biquads (roughly 40 mono, 80 stereo).
-      That is about 2.1–2.5% per voice, or about 20 points for 8 voices.
-      DOC32's measured peak was 62.6%, so measure against the 70% gate
-      before accepting it.
-    - The Ladder filter stands in for the SSM2045.
+12. **Variable-clock playback modes, EII first.** *Done in code 2026-12-12;
+    cost unmeasured.* Use EII: 10 MHz over the nearest integer divisor
+    (stepped pitch), DOC32's step engine generalised to any clock with up to
+    two edges per host frame, and a fixed S3528 elliptic per source at 0.45
+    of the recorded rate, not tracking pitch. See
+    [EII playback](features/vintage-sampler-math.md#eii-playback-as-built-2026-12-12).
+    Measure eight EII voices against the 70% gate at HV-043j.
 13. **DSS-1 playback mode.**
     - The clock reaches 64 kHz, so the step engine must accept up to two
       edges in one host frame.

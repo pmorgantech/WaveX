@@ -82,8 +82,9 @@
         /* DOC addition: source setup and optional playback math live in
            cacheable CPU SRAM to retain profiling ITCM headroom. */
         *(.text.*VoiceManager10InitSource*)
-        *(.text.*VoiceManager7ReadDoc*)
+        *(.text.*VoiceManager11ReadClocked*)
         *(.text.*VoiceSampleState15SetDocIncrement*)
+        *(.text.*VoiceSampleState17SetClockIncrement*)
         *(.text.*VoiceManager15TriggerChannels*)
         *(.text.*VoiceManager15VoicePitchScale*)
         *(.text.*Allocation5Ownereq*)

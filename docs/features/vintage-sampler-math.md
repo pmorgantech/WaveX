@@ -13,6 +13,7 @@ at [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-taggin
 ## Contents
 
 - [Mirage DOC32 as built](#mirage-doc32-as-built-2026-09-30)
+- [EII playback as built (2026-12-12)](#eii-playback-as-built-2026-12-12)
 - [Hardware research — 2026-12-11](#hardware-research--2026-12-11)
 - [Data and ownership](#data-and-ownership)
 - [Capture clock and playback clock](#capture-clock-and-playback-clock)
@@ -490,6 +491,48 @@ at HV-043i. Factory scan-register traces, paired-oscillator modes, native byte
 termination, DAC gain/settling, analog transfer and long physical acceptance
 remain open. This profile does not resolve EII feedback decoding or establish
 DSS-1/Emax/FZ-1 playback topology.
+
+## EII playback as built (2026-12-12)
+
+Voice → Osc → Shift → **Use EII** plays each note on its own DAC clock, as the
+EII's per-channel 8254 counter does: 10 MHz divided by an integer N, one
+sample fetched per period. N is the nearest divisor to the wanted rate
+(source rate × pitch), so pitch and bend move in 1/N steps, about 4.8 cents
+near N = 360. The firmware's note-to-N table is unknown. N is clamped to
+65,535 at the bottom and to two edges per host frame (95.2 kHz) at the top.
+
+The engine is DOC32's band-limited step engine, generalised:
+
+- `HoldClock` times any `clock / divisor` exactly against the host rate in
+  units reduced by their common factor. The DOC is 1 MHz over 34 (125/204
+  at 48 kHz, unchanged); the EII is 10 MHz over N (625 / 3N).
+- `Steps()` returns up to two edges per host frame, earliest first.
+- `ReadClocked` renders each one as a band-limited step.
+
+DOC32 still advances its fractional address; the EII advances one frame per
+edge. Stored PCM is played at full resolution: an EII-prepared sample already
+holds the integrator's decoded levels, and the integrator holds each for a
+whole period.
+
+After the steps, each source runs the S3528 7th-order elliptic as one
+first-order and three second-order sections, by the bilinear transform
+prewarped at the cutoff. The cutoff is 0.45 of the sample's **recorded**
+rate (12.5 kHz at 27,778 Hz). It is set at note start and does not follow
+pitch, as on the hardware, so notes below the root keep the images between
+the clock minus the cutoff and the cutoff. The filter is bypassed when the
+cutoff reaches 0.45 of the host rate (recordings at 48 kHz). The design uses
+a series tangent, so note start calls no QSPI-resident library code.
+
+Not modelled:
+
+- the double amplitude path (the CV scales the DAC reference and the VCA);
+- the SSM2045's unequal sections (WaveX's Ladder filter stands in);
+- the firmware's S3528 code choice.
+
+Host tests check the edge times and levels against an independent oracle,
+including two-edge frames and the clamp; the filter against the analog
+prototype within 0.05 dB; the divisor steps; and the kept images below the
+root. Hardware cost and listening are HV-043j.
 
 ## Hardware research — 2026-12-11
 

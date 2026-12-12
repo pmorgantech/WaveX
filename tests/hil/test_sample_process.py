@@ -137,7 +137,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
 
 @pytest.mark.both
 @pytest.mark.sdcard
-@pytest.mark.parametrize("mode", [1, 2])
+@pytest.mark.parametrize("mode", [1, 2, 3])
 def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp, _ = process_source
     esp.track(0)
@@ -152,7 +152,7 @@ def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
 
 @pytest.mark.both
 @pytest.mark.sdcard
-@pytest.mark.parametrize("mode,label", [(1, "Held"), (2, "DOC32")])
+@pytest.mark.parametrize("mode,label", [(1, "Held"), (2, "DOC32"), (3, "EII")])
 def test_playback_mode_survives_instrument_save_load(
     process_source, daisy, mode, label
 ):

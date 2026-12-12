@@ -5500,6 +5500,16 @@ open, including the separate standalone Save As browse/reload failure.
   dropped triggers or physical interruption; timing remains within the applicable
   capacity limit. **Blockers:** factory scan configuration, analog matching,
   physical listening, complete load breadth and Project/reboot recovery are open.
+- [ ] **043j — EII variable-clock playback (2026-12-12):** select Voice → Osc →
+  Shift → Use EII on an EII-prepared (27,778 Hz) sample and on a 48 kHz one.
+  Confirm next-note application, Revert and .wxv/Project recall. Audition root
+  ±octaves and a slow pitch bend: pitch must move in divisor steps (about
+  5 cents near the root), and notes below the root keep audible images under
+  12.5 kHz. Run matched DOC32 and EII DWT trials on eight voices and record the
+  cost per voice (estimate: 2.1–2.5% of the block each). **Pass:** no
+  underruns or dropped triggers, peak under the 70% gate. **Blockers:** the
+  firmware's note-to-N table and S3528 code are unknown (nearest divisor and
+  0.45 of the recorded rate are assumptions).
 
 
 **2026-09-30 DOC32 timing/reference validation — partial:** three matched

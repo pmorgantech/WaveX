@@ -111,7 +111,7 @@ TEST(OscillatorProtocol, PlaybackModeIsIndependentAndRejectsUnknownModes) {
     m.request_id = m.revision = 1;
     m.voice_id = 1;
     m.op = VOICE_OSC_SET_PLAYBACK;
-    for (uint8_t mode: {0, 1, 2}) {
+    for (uint8_t mode = 0; mode <= WaveX::Audio::Playback::Last; ++mode) {
         m.playback = mode;
         ASSERT_TRUE(IsValidVoiceOscOp(m));
         std::array<uint8_t, 128> wire{};
@@ -123,7 +123,7 @@ TEST(OscillatorProtocol, PlaybackModeIsIndependentAndRejectsUnknownModes) {
             wire.data(), MSG_VOICE_OSC_OP, &decoded, sizeof(decoded)));
         EXPECT_EQ(std::memcmp(&m, &decoded, sizeof(m)), 0);
     }
-    m.playback = 3;
+    m.playback = WaveX::Audio::Playback::Last + 1;
     EXPECT_FALSE(IsValidVoiceOscOp(m));
     m.playback = 1;
     m.revision = 0;

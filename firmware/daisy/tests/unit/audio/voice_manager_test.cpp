@@ -5,6 +5,7 @@
 #include "audio/mix_meter_window.hpp"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstring>
 #include <vector>
 
@@ -3133,7 +3134,8 @@ TEST(VoiceMirageDoc, PitchUpdatePreservesScanClockAndFractionalCursor) {
     WaveX::AudioEngine::VoiceSampleState source;
     source.playback = WaveX::Audio::Playback::MirageDoc32;
     source.doc.Init(48000);
-    source.doc.Step();
+    float after[2];
+    source.doc.Steps(after);
     source.phase.SetFrame(40000);
     source.phase.Advance(0, 17u << 15);
     source.SetIncrement(.625f);
@@ -3144,8 +3146,115 @@ TEST(VoiceMirageDoc, PitchUpdatePreservesScanClockAndFractionalCursor) {
     EXPECT_EQ(source.increment_fraction, 20u << 15);
     EXPECT_EQ(source.phase.Frame(), 40000u);
     EXPECT_FLOAT_EQ(source.phase.Fraction(), 17.f / 512.f);
-    EXPECT_EQ(source.doc.phase, 1000000u);
+    EXPECT_EQ(source.doc.phase, 125u);
     source.SetIncrement(std::numeric_limits<float>::infinity());
     EXPECT_EQ(source.increment_frames, 127u);
     EXPECT_EQ(source.increment_fraction, 511u << 15);
+}
+
+TEST(VoiceEii, MatchesIndependentVariableClockReferenceAtSeveralPitches) {
+    // Independent oracle: the clock is 10 MHz over the nearest integer
+    // divisor (at least 105: two edges per 48 kHz frame), edge k fetches frame
+    // k and lands at host time k * N * 48000 / 1e7. A 48 kHz recording puts
+    // the S3528 above the host band, so only the clock and steps are tested.
+    std::vector<int16_t> pcm(20000);
+    for (size_t i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t((i * 7919u) % 60000u - 30000);
+    for (double pitch: {.5, 1.5, 3.}) {
+        VoiceManager player;
+        player.Init(48000);
+        auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+        p.sample_rate_hz = 48000;
+        p.pitch_ratio_mul = static_cast<float>(pitch);
+        p.playback = WaveX::Audio::Playback::Eii;
+        player.Trigger(p);
+        const double divisor = std::max(105., std::round(1e7 / (48000 * pitch)));
+        const double spacing = divisor * 48000 / 1e7;
+        const auto level = [&](int64_t k) { return k < 0 ? 0. : pcm[k] / 32768.; };
+        for (int64_t n = 0; n < 240; ++n) {
+            double expected = 0;
+            for (int64_t k = 0; k * spacing <= n + 9; ++k)
+                expected += (level(k) - level(k - 1)) * ReferenceStep(n + 1 - k * spacing - 8);
+            expected *= .5;
+            float left, right;
+            player.Render(&left, &right, 1);
+            EXPECT_NEAR(left, expected, 2e-4) << "pitch=" << pitch << " frame=" << n;
+            EXPECT_NEAR(right, expected, 2e-4);
+        }
+    }
+}
+
+TEST(VoiceEii, PitchMovesInIntegerDivisorSteps) {
+    WaveX::AudioEngine::VoiceSampleState source;
+    source.playback = WaveX::Audio::Playback::Eii;
+    source.doc.Init(48000, WaveX::Audio::EiiPlayback::ClockHz, 360);
+    source.SetIncrement(27777.78f / 48000);  // the boot rate: N = 360
+    EXPECT_EQ(source.doc.period, 360u * 3);
+    EXPECT_EQ(source.increment_frames, 1u);
+    EXPECT_EQ(source.increment_fraction, 0u);
+    // A 1-cent bend rounds back to N = 360; 5 cents reaches 359.
+    source.SetIncrement(27777.78f / 48000 * std::pow(2.f, 1 / 1200.f));
+    EXPECT_EQ(source.doc.period, 360u * 3);
+    source.SetIncrement(27777.78f / 48000 * std::pow(2.f, 5 / 1200.f));
+    EXPECT_EQ(source.doc.period, 359u * 3);
+    source.SetIncrement(0);
+    EXPECT_EQ(source.doc.period, 65535u * 3);
+    source.SetIncrement(std::numeric_limits<float>::infinity());
+    EXPECT_EQ(source.doc.period, 105u * 3);
+}
+
+TEST(VoiceEii, ReconstructionIsTheBilinearS3528AtTheRecordedRate) {
+    EXPECT_NEAR(WaveX::Audio::EiiPlayback::Tan(1.4137), std::tan(1.4137), 1e-6 * std::tan(1.4137));
+    WaveX::Audio::EiiPlayback::Reconstruction filter;
+    filter.Design(.45f * 27778, 48000);
+    ASSERT_TRUE(filter.active);
+    const auto response = [&](double hz) {
+        const std::complex<double> z = std::polar(1., -2 * M_PI * hz / 48000);
+        std::complex<double> h = (double(filter.first[0]) + double(filter.first[1]) * z) /
+                                 (1. + double(filter.first[2]) * z);
+        for (const auto& c: filter.second)
+            h *= (double(c[0]) + double(c[1]) * z + double(c[2]) * z * z) /
+                 (1. + double(c[3]) * z + double(c[4]) * z * z);
+        return std::abs(h);
+    };
+    const double fc = .45 * 27778, k = std::tan(M_PI * fc / 48000);
+    for (double hz: {100., 1000., 5000., 10000., 12000., 13000., 15000., 20000.}) {
+        const double warped = fc * std::tan(M_PI * hz / 48000) / k;
+        const double analog = std::abs(WaveX::Audio::InputFilter::S3528(warped, fc));
+        EXPECT_NEAR(20 * std::log10(response(hz)), 20 * std::log10(analog), .05) << hz;
+    }
+    EXPECT_LT(20 * std::log10(response(16000)), -45);
+    filter.Design(.45f * 48000, 48000);  // at or above the host band: bypassed
+    EXPECT_FALSE(filter.active);
+}
+
+TEST(VoiceEii, FilterDoesNotTrackPitchSoImagesBelowTheRootRemain) {
+    // A 27,778 Hz recording of a 5 kHz tone. At the root the first DAC image
+    // (22.8 kHz) is far above the 12.5 kHz filter; an octave down the clock is
+    // 13.9 kHz and the image of the 2.5 kHz tone (11.4 kHz) passes the filter.
+    std::vector<int16_t> pcm(27778 * 2);
+    for (size_t i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t(std::lround(20000 * std::sin(2 * M_PI * 5000 * i / 27778.)));
+    const auto image = [&](float pitch) {
+        VoiceManager player;
+        player.Init(48000);
+        auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+        p.sample_rate_hz = 27778;
+        p.pitch_ratio_mul = pitch;
+        p.playback = WaveX::Audio::Playback::Eii;
+        player.Trigger(p);
+        std::vector<float> left(48 * 427), right(left.size());
+        for (size_t at = 0; at < left.size(); at += 48)
+            player.Render(left.data() + at, right.data() + at, 48);
+        left.erase(left.begin(), left.begin() + 4096);
+        const double divisor = std::round(1e7 / (27778. * pitch));
+        const double clock = 1e7 / divisor, tone = 5000. / 27778 * clock;
+        return 20 * std::log10(ToneLevel(left, clock - tone) / ToneLevel(left, tone));
+    };
+    EXPECT_LT(image(1), -45);
+    // Below the root the image keeps the held DAC's sinc level (within the
+    // elliptic passband ripple): sinc(1 - f/clock) / sinc(f/clock).
+    const double clock = 1e7 / 720, ratio = 2500.03 / clock;
+    const auto sinc = [](double x) { return std::sin(M_PI * x) / (M_PI * x); };
+    EXPECT_NEAR(image(.5f), 20 * std::log10(sinc(1 - ratio) / sinc(ratio)), .5);
 }

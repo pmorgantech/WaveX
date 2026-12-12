@@ -13,6 +13,14 @@ versioning and release process.
 
 ### Added
 
+- EII playback (Voice → Osc → Shift → Use EII, `PLAYBACK 3`). Each note runs
+  on its own 10 MHz / N DAC clock, so pitch and bend step by integer divisors
+  (about 5 cents near the root). Every DAC edge is a band-limited step. The
+  S3528 reconstruction filter sits at 0.45 of the sample's recorded rate and
+  does not follow pitch, so notes below the root keep their images. The
+  DOC32 step engine now serves any clock with up to two edges per host frame;
+  DOC32 output is unchanged. Callback cost is not yet measured (HV-043j).
+
 - Daisy profiling builds time the sequencer's stages as separate profiler
   zones: `seq_drain`, `seq_commands`, `seq_tick`, `seq_arp`, `seq_gates`,
   `seq_admit` and `live_observe`. They are the baseline for moving the

@@ -92,36 +92,57 @@ inline void BuildSteps(float* table) {
     }
 }
 
-// Exact rational scan timing: one host frame adds 1,000,000 phase units.
-// At 48 kHz: period=1,632,000, step=1,000,000 => 125/204 scans per frame.
-// A host rate >= ScanHz guarantees at most one edge per output interval.
+constexpr uint32_t Gcd(uint32_t a, uint32_t b) {
+    while (b) {
+        const uint32_t r = a % b;
+        a = b;
+        b = r;
+    }
+    return a;
+}
+
+// A DAC clock of clock_hz / divisor, timed exactly against the host rate in
+// units reduced by their common factor: each host frame adds `increment`, an
+// edge falls every `period`. The DOC is a 1 MHz scan unit over 34 slots: at
+// 48 kHz, 125/204 scans per frame. Other modes set their own clock and
+// divisor; the divisor is clamped to at most two edges per host frame.
 struct HoldClock {
-    uint32_t phase = UINT32_MAX, period = 48000 * ScanSlots;
+    uint32_t phase = UINT32_MAX, period = 204, increment = 125, host_units = 6;
+    float scale = 1.f / 125;  // 1 / increment
     int16_t left = 0, right = 0;
     // Pending step corrections for the next StepTaps host frames.
     float ring[2][StepTaps] = {};
     uint32_t tap = 0;
-    void Init(uint32_t host_rate) {
+    void Init(uint32_t host_rate, uint32_t clock_hz = ScanUnits, uint32_t divisor = ScanSlots) {
+        const uint32_t common = Gcd(clock_hz, host_rate);
+        increment = common ? clock_hz / common : 1;
+        host_units = common && host_rate ? host_rate / common : 1;
+        scale = 1.f / static_cast<float>(increment);
+        SetDivisor(divisor);
         phase = UINT32_MAX;
-        period = host_rate * ScanSlots;
         left = right = 0;
         for (auto& channel: ring)
             for (auto& value: channel)
                 value = 0;
         tap = 0;
     }
+    void SetDivisor(uint32_t divisor) {
+        const uint32_t least = (increment + 2 * host_units - 1) / (2 * host_units);
+        period = (divisor > least ? divisor : least) * host_units;
+    }
     bool First() const { return phase == UINT32_MAX; }
-    // Return the fraction of the host interval after a DOC edge, or zero.
-    float Step() {
+    // DAC edges in this host frame, earliest first: after[k] is the fraction
+    // of the frame that follows edge k (1 = frame start, 0 = frame end).
+    uint32_t Steps(float* after) {
         if (First())
             phase = 0;
-        const uint32_t next = phase + ScanUnits;
-        if (next < period) {
-            phase = next;
-            return 0;
+        uint32_t next = phase + increment, edges = 0;
+        while (next >= period && edges < 2) {
+            next -= period;
+            after[edges++] = static_cast<float>(next) * scale;
         }
-        phase = next - period;
-        return static_cast<float>(phase) * (1.f / ScanUnits);
+        phase = next;
+        return edges;
     }
     // Spread a level change across the ring. `after` is Step()'s fraction:
     // 0 places the edge at the end of this host frame, 1 at its start.

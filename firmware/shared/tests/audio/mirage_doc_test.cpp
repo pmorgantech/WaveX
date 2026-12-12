@@ -36,17 +36,48 @@ TEST(MirageDocReference, FrequencyWordRoundingAndSaturation) {
 TEST(MirageDocReference, RationalClockIncludesEdgesExactlyOnHostBoundaries) {
     HoldClock clock;
     clock.Init(48000);
+    EXPECT_EQ(clock.increment, 125u);  // 1 MHz scan units over 48 kHz, reduced
+    EXPECT_EQ(clock.period, 204u);
     unsigned edges = 0;
     for (unsigned frame = 0; frame < 20400; ++frame) {
         const auto before = clock.First() ? 0 : clock.phase;
-        const auto after = clock.Step();
-        if (before + 1000000 >= clock.period)
-            ++edges;
-        EXPECT_GE(after, 0);
-        EXPECT_LT(after, 1);
+        float after[2] = {-1, -1};
+        const auto count = clock.Steps(after);
+        ASSERT_LE(count, 1u);
+        EXPECT_EQ(count, before + 125 >= 204 ? 1u : 0u);
+        edges += count;
+        if (count) {
+            EXPECT_GE(after[0], 0);
+            EXPECT_LT(after[0], 1);
+        }
     }
     EXPECT_EQ(edges, 12500u);
     EXPECT_EQ(clock.phase, 0u);
+}
+TEST(MirageDocReference, VariableClocksTakeUpToTwoEdgesPerHostFrameInOrder) {
+    HoldClock clock;
+    clock.Init(48000, 10000000, 139);  // 71.94 kHz: 1 or 2 edges per frame
+    EXPECT_EQ(clock.increment, 625u);
+    EXPECT_EQ(clock.host_units, 3u);
+    unsigned edges = 0;
+    double last = 0;
+    for (unsigned frame = 0; frame < 4170; ++frame) {
+        float after[2];
+        const auto count = clock.Steps(after);
+        ASSERT_GE(count, 1u);
+        ASSERT_LE(count, 2u);
+        for (uint32_t k = 0; k < count; ++k) {
+            const double at = double(frame) + 1 - after[k];  // host time of the edge
+            if (edges)
+                EXPECT_NEAR(at - last, 139 * 3 / 625., 1e-5);
+            last = at;
+            ++edges;
+        }
+    }
+    EXPECT_EQ(edges, 4170u * 625 / 417);
+    // Faster than two edges per frame clamps to the least divisor.
+    clock.SetDivisor(1);
+    EXPECT_EQ(clock.period, 105u * 3);
 }
 TEST(MirageDocReference, SignedEightBitLevelsPreserveSilenceAndSaturate) {
     EXPECT_EQ(Quantize(0), 0);

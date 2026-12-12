@@ -1173,6 +1173,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
         keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
         keys[4] = {oscillator_.Snapshot().playback == 0   ? "Use Held"
                    : oscillator_.Snapshot().playback == 1 ? "Use Mirage"
+                   : oscillator_.Snapshot().playback == 2 ? "Use EII"
                                                           : "Use Interp",
                    [this] { applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK); },
                    ready && navigating,
@@ -1855,7 +1856,7 @@ bool UIVoicePage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || stage_ != static_cast<int>(Stage::Oscillator) ||
         sscanf(args, "%15s %d %c", name, &value, &extra) != 2)
         return false;
-    if (!strcmp(name, "PLAYBACK") && value >= 0 && value <= 2) {
+    if (!strcmp(name, "PLAYBACK") && value >= 0 && value <= WaveX::Audio::Playback::Last) {
         if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() || draftActive())
             return false;
         if (value != oscillator_.Snapshot().playback)

@@ -1314,10 +1314,10 @@ forwarded to a page. REC is global as well since Stage 7b (above).
 
 ### Oscillator playback selection
 
-Voice → Osc → Shift offers **Use Held / Use Interp**; the status displays
+Voice → Osc → Shift cycles **Use Held → Use Mirage → Use EII → Use Interp**; the status displays
 current reconstruction and “next note”. Selection is independent of
 sample ownership. It follows authoritative oscillator readback, revision,
-pending/reconnect handling and sound Revert. Console `PLAYBACK 0|1` and
+pending/reconnect handling and sound Revert. Console `PLAYBACK 0..3` and
 `oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample
 Edit audition retains interpolation; mode comparison uses Voice notes.
 
