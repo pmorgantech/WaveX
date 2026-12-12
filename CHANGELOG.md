@@ -19,15 +19,18 @@ versioning and release process.
   S3528 reconstruction filter sits at 0.45 of the sample's recorded rate and
   does not follow pitch, so notes below the root keep their images. The
   DOC32 step engine now serves any clock with up to two edges per host frame;
-  DOC32 output is unchanged. Callback cost is not yet measured (HV-043j).
+  DOC32 output is unchanged. **Known issue:** eight EII voices played well
+  above their root overrun the audio callback (screened 2026-12-12,
+  HV-043j); use fewer voices until the step cost is reduced.
 
 - DSS-1 playback (Voice → Osc → Shift → Use DSS-1, `PLAYBACK 4`–`8`). Each
   note runs on its own 32 MHz / N clock, limited to 64 Hz–64 kHz, with no
   reconstruction filter; the Voice's SVF or Ladder stands in for the
   NJM2069. Shift's first softkey sets the DAC resolution to 12, 10, 8, 7 or
   6 bits, truncating each level as the DSS-1's HC08 does. The resolution is
-  saved with the playback choice and applies at the next note. Callback cost
-  is not yet measured (HV-043k).
+  saved with the playback choice and applies at the next note. **Known
+  issue:** eight DSS-1 voices at the 64 kHz clock peak at 89% of the
+  callback budget, above the 70% gate (HV-043k).
 
 - Daisy profiling builds time the sequencer's stages as separate profiler
   zones: `seq_drain`, `seq_commands`, `seq_tick`, `seq_arp`, `seq_gates`,

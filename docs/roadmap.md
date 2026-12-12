@@ -475,13 +475,15 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     Process choices. The resolution recipes already truncated. The modelled
     filter kernels now keep 16 taps of pre-ringing.
 12. **Variable-clock playback modes, EII first.** *Done in code 2026-12-12;
-    cost unmeasured.* Use EII: 10 MHz over the nearest integer divisor
+    over budget: eight voices at about 1.5 edges per frame overrun the
+    callback (see the [EII and DSS-1 screen](callback-performance-log.md#eii-and-dss-1-playback-screen--2026-12-12)).* Use EII: 10 MHz over the nearest integer divisor
     (stepped pitch), DOC32's step engine generalised to any clock with up to
     two edges per host frame, and a fixed S3528 elliptic per source at 0.45
     of the recorded rate, not tracking pitch. See
     [EII playback](features/vintage-sampler-math.md#eii-playback-as-built-2026-12-12).
     Measure eight EII voices against the 70% gate at HV-043j.
-13. **DSS-1 playback mode.** *Done in code 2026-12-12; cost unmeasured.*
+13. **DSS-1 playback mode.** *Done in code 2026-12-12; over budget: eight
+    voices at 64 kHz peak at 89.1%.*
     Use DSS-1: 32 MHz over the nearest integer divisor, 64 Hz to 64 kHz (the
     predivider law is unknown, so this is an assumption), on the EII's step
     engine, with no reconstruction filter. The 12/10/8/7/6-bit truncation
@@ -491,6 +493,12 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     [DSS-1 playback](features/vintage-sampler-math.md#dss-1-playback-as-built-2026-12-12).
     Measure eight DSS-1 voices at the 64 kHz worst case against the 70% gate
     at HV-043k; if they cross it, plan an 8-tap step table or a voice cap.
+    **Variable-clock cost (open, 2026-12-12).** The screen shows that both
+    modes cross the gate. Per edge they cost several times DOC32's 166
+    cycles: about 600 for EII and 430 for DSS-1. Profile one edge first. Then
+    choose among a cheaper step (8 taps, or an exact table), moving
+    ReadClocked to ITCM, and a cap on clocked voices. Until then these modes
+    are not safe at full polyphony.
 Stages 14 (Mirage paired oscillators) and 15 (Mirage mic-mode compressor
 and input cutoff) were declined on 2026-12-12; the research for them stays in
 [hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).

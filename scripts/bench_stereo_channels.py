@@ -151,6 +151,11 @@ def add_layers(daisy, track, sample_id, count):
             time.sleep(0.05)
 
 
+# Oscillator coarse tune for every SET (--coarse): raises the played
+# pitch so variable-clock playback modes reach their highest clock.
+COARSE = 0
+
+
 def osc(daisy, track, mono, op=1):
     state = daisy.cmd("OSC", track)
     voice, voice_id = daisy.voice_address(track)
@@ -166,7 +171,7 @@ def osc(daisy, track, mono, op=1):
         op,
         0,
         1.0,
-        0,
+        COARSE,
         0,
         1,
         int(mono),
@@ -322,7 +327,14 @@ def main():
         choices=(6, 10, 11, 12),
         help="Publish a capture on Track 1 after 75s while playback continues",
     )
-    parser.add_argument("--playback", type=int, choices=(0, 1, 2))
+    parser.add_argument("--playback", type=int, choices=range(9))
+    parser.add_argument(
+        "--coarse",
+        type=int,
+        choices=range(-24, 25),
+        default=0,
+        help="Oscillator coarse tune in semitones on every active Track",
+    )
     parser.add_argument("--record-source", type=int, choices=(0, 3))
     parser.add_argument("--arpeggiator", action="store_true")
     parser.add_argument(
@@ -405,6 +417,10 @@ def main():
         "--commit", required=True, help="Source commit used to build --image"
     )
     args = parser.parse_args()
+    global COARSE
+    COARSE = args.coarse
+    mode_note = "" if args.playback is None else f"; playback {args.playback}"
+    mode_note += f"; coarse {args.coarse:+d}" if args.coarse else ""
     fades = (args.fade_in_ms, args.fade_out_ms)
     if any(value < 0 or value > 65535 for value in fades):
         parser.error("region fades must fit unsigned 16-bit milliseconds")
@@ -487,6 +503,7 @@ def main():
         "prepare_capture": args.prepare_capture,
         "render_under_load": args.render_under_load,
         "playback": args.playback,
+        "coarse": args.coarse,
         "record_source": args.record_source,
         "arpeggiator": args.arpeggiator,
         "image_sha256": hashlib.sha256(args.image.read_bytes()).hexdigest(),
@@ -533,7 +550,7 @@ def main():
             "eight routes per Instrument; "
             "four locks per enabled step; keyboard note-lane sequencer; "
             "looped SD audition; "
-            "live filter edits; pattern save/load every 60 seconds"
+            "live filter edits; pattern save/load every 60 seconds" + mode_note
         ),
     }
 

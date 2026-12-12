@@ -10921,6 +10921,67 @@ blocks, callback detail off).
 Captures: `logs/stereo-0-ladder-20261211-{073826,075129}` (`.log`/`.json`);
 images `logs/doc-blep-{before,after}-profile.bin`.
 
+## EII and DSS-1 playback screen — 2026-12-12
+
+This screens roadmap Phase 4 "Vintage sampler accuracy" stages 12–13
+(HV-043j, HV-043k). **Both modes cross the 70% gate with eight voices at
+their high clock, and EII overruns the callback.** No formal EII or DSS-1
+capture exists.
+
+The image is a profiling build of a635357a: QSPI `-O2`, 480 MHz, 48 kHz with
+48-frame blocks, callback detail off. Its SHA-256 is
+`117dddb8d2bcadf25faf4a1b540131801746b8ca60beaeb805db597425f11017`.
+
+The workload is `bench_stereo_channels.py --stereo 0 --topology ladder
+--coarse 7 --playback {1,3,4}` on the default stereo loop. That is eight
+Mono voices with one oscillator each, plus the bench's usual modulation,
+locks, sequencer, streamed audition and Pattern file cycles. The +7
+semitones puts:
+- EII near 1.5 DAC edges per host frame (N ≈ 139);
+- DSS-1 at its 64 kHz clamp (N = 500, 1.33 edges per frame).
+
+| Run | Source | Voice render mean | Callback mean | Callback peak | Decision |
+|---|---|---:|---:|---:|---|
+| Held | full capture, 605.2 s, 121 windows | ~98,000 | 132,346 (27.6%) | 216,574 (45.12%) | COMFORTABLE |
+| EII | one setup window (w145) | 445,409 | 291,918 | 578,363 (120%) | fails: overruns |
+| DSS-1 12-bit | two setup windows (w152–153) | 318,613 | 352,398 | 427,747 (89.1%) | fails the 70% gate |
+
+**Held.** The trial passed with zero underruns, drops and missing windows,
+and no inner call reached 70%.
+
+**EII.** The setup never finished:
+- callbacks overran (9,331 calls in one window) and starved the foreground;
+- the sequencer never reported playing;
+- the run stopped and left one stream underrun.
+
+**DSS-1.** Its bench run stopped at its baseline check, which requires zero
+underruns since boot, so it never reached the timed phase. The two windows
+above ran its eight voices while that check was made.
+
+Over the Held render, per voice per host frame:
+
+| Mode | Extra cycles per voice-frame | Edges per frame | Per edge |
+|---|---:|---:|---:|
+| EII | about 900 | about 1.5 | about 600, including its stereo S3528 |
+| DSS-1 | about 570 | 1.33 | about 430 |
+| DOC32 (2026-12-11 pair) | about 166 per source frame | — | — |
+
+The per-edge cost is several times DOC32's. The cause is not yet traced;
+candidates are:
+- the step ring's stereo writes;
+- the extra `ReadLinearOrHeld` calls per edge;
+- running out of D2 SRAM rather than ITCM.
+
+Remedies the roadmap names are an 8-tap step table or a voice cap; a
+per-edge profile should come first.
+
+Evidence:
+- the Held capture is `logs/stereo-0-ladder-20261212-155114` (`.log`/`.json`);
+- the screen windows are in `logs/variable-clock-screen-20261212.log`
+  (SHA-256 `84a0ef9a789ab855afff2f48e2173f341296756f6decfef728fd02a7aeaa60d2`),
+  window_seq 145 and 151–153;
+- the failed runs' metadata is `logs/stereo-0-ladder-20261212-{160202,160240}.json`.
+
 ## Sequencer-context baseline (2.S S1) — 2026-12-11
 
 Baseline for [roadmap 2.S](roadmap.md#2s--sequencer-out-of-the-audio-callback):

@@ -5510,6 +5510,9 @@ open, including the separate standalone Save As browse/reload failure.
   underruns or dropped triggers, peak under the 70% gate. **Blockers:** the
   firmware's note-to-N table and S3528 code are unknown (nearest divisor and
   0.45 of the recorded rate are assumptions).
+  **2026-12-12 DWT screen — fails:** eight EII voices at +7 semitones
+  (about 1.5 edges per frame) overran the callback, peaking at 120%. See the
+  [EII and DSS-1 screen](callback-performance-log.md#eii-and-dss-1-playback-screen--2026-12-12).
 - [ ] **043k — DSS-1 playback (2026-12-12):** select Voice → Osc → Shift →
   Use DSS-1, then step Shift's resolution key through 12/10/8/7/6 bits.
   Confirm next-note application, Revert and .wxv/Project recall of each
@@ -5521,6 +5524,9 @@ open, including the separate standalone Save As browse/reload failure.
   dropped triggers, peak under the gate. **Blockers:** the predivider law
   (32 MHz / N is assumed) and the sample's number format (two's complement is
   assumed, which sets the truncation bias) are unknown.
+  **2026-12-12 DWT screen — fails the gate:** eight DSS-1 voices at the
+  64 kHz clamp peaked at 89.1%, against 45.1% for Held on the same workload.
+  See the [EII and DSS-1 screen](callback-performance-log.md#eii-and-dss-1-playback-screen--2026-12-12).
 
 
 **2026-09-30 DOC32 timing/reference validation — partial:** three matched
