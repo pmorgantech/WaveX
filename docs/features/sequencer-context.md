@@ -4,11 +4,13 @@
 [2.S S0](../roadmap.md#2s--sequencer-out-of-the-audio-callback) on 2026-12-11.
 The skeleton is built (S2, 2026-12-12): PendSV at priority 7, the
 prepared-block ring, the feedback queue and the §8 counters, in
-`firmware/daisy/src/sequencer/sequencer_context.hpp`. The context publishes
-empty blocks; no sequencer work has moved yet. The as-built ownership is in
+`firmware/daisy/src/sequencer/sequencer_context.hpp`. Since S3 (2026-12-12)
+the context owns the transport and prepares each block one ahead
+(`PreparedBlockBuilder`); it runs synchronously at the end of the callback
+until S5 ([§10](#10-decisions-and-open-points)). The arp and the live
+recorder stay in the callback until S4. The as-built ownership is in
 [sequencer.md](sequencer.md#1-ownership-and-execution). This document is the
-target for stages S3–S5. Until S5 the S3/S4 work runs synchronously in the
-callback ([§10](#10-decisions-and-open-points)).
+target for stages S4–S5; S3 changed §3 and §4 where noted.
 
 ## Contents
 
@@ -94,8 +96,13 @@ context must still finish inside the period, so the gate counts it
 One record per audio block, written by the context and read by the callback.
 
 **Header:** absolute start frame, run epoch, Pattern epoch, tempo, playing
-flag, mute mask (disabled rows and drum rows, whose lane notes end, as
-`drain_sequencer` computes it today), and the operation count.
+flag, mute mask (disabled rows and drum rows, whose lane notes end, as the
+callback's `drain_sequencer` computed it before S3), and the operation
+count. As built (S3) it also carries the scheduler's frame for the block,
+its tick → frame timebase after the tick (§4), the position at the block's
+start and the run epoch before the tick (both for the arp, until S4), the
+record clock (§6), and whether the scheduler fired, for the global LFO's
+retrigger.
 
 **Operations,** in ascending frame offset, ties in today's order (by Track):
 
@@ -108,16 +115,23 @@ flag, mute mask (disabled rows and drum rows, whose lane notes end, as
 | Mixer recall | offset | `TrackMixer::RecallTracks` from the existing recall mailbox |
 
 The callback renders up to each distinct offset, applies the operations at
-that offset, and continues, as `drain_sequencer` does today with event frames.
+that offset, and continues, as `drain_sequencer` did with event frames.
+
+As built (S3): Cut and Mixer recall apply at the block's start, before
+anything renders; a Cut's offset is the frame its voices release at, which
+`EndSequence` takes as a parameter. A Trigger also carries its gate end as a
+tick (§4) and the cleanup release offset when a Cut later in the block ends
+it. End lane is not emitted: each lane Trigger ends its own lane, as before.
+Release waits for the arp in S4.
 
 **Capacity.** Each slot holds two arrays, both in ascending offset. Triggers:
 at most `kMaxEventsPerTick` (64) scheduler triggers plus one arp trigger per
-Track, 80 records of 26 bytes (today's `TriggerEvent` is about 48; the
-callback needs neither the tick nor the absolute frame). Controls (Release,
+Track, 80 records of 40 bytes (26 as designed; S3 added the gate tick and the
+cleanup release offset, §4). Controls (Release,
 End lane, Cut, Mixer recall): one Release per handle (80), one End lane per
 lane (64) and four more, 148 records of 8 bytes. At the same offset the
-callback applies controls before triggers, as `drain_sequencer` ends lanes
-before admitting a frame's triggers today. A slot is about 3.3 KB. Bounds are
+callback applies controls before triggers, as `drain_sequencer` ended lanes
+before admitting a frame's triggers. A slot is about 4.4 KB. Bounds are
 compile-time constants with `static_assert`s; nothing can overflow at run
 time.
 
@@ -134,6 +148,20 @@ equals its own block; it discards an older slot ([§9](#9-failure-handling)).
 
 ## 4. Handles, gates and cleanup
 
+**Changed in S3 (2026-12-12): melodic gate ends stay per voice.** The design
+below gave each melodic lane one handle. That assumes a lane's gated notes
+never overlap, and they do: `gate_ticks` is not clamped to the step, and a
+lane retrigger ends only held (gate 0) voices, so a long gate rings on under
+the next note on its lane. A lane handle would release the wrong note, and
+a pool sized for overlap needs voice-end feedback. Instead each Trigger
+carries its gate end as a tick, the voice keeps it (`sequence_gate_tick`),
+and `PrepareSequenceGates` converts it in each rendered slice with the
+prepared block's timebase: the scheduler's tick → frame mapping after that
+block's tick, the same function the scheduler uses (`TickTimebase`). That is
+exactly the old behaviour, including tempo changes before a gate ends, and
+the callback never reads the scheduler. Handles remain for arp notes (S4):
+one per Track, which never overlap. The original design follows.
+
 The context assigns a 16-bit handle to every sequenced note that needs a later
 release: gated melodic lane notes and arp notes. Kit hits have no gate and get
 no handle. The context keeps each handle's gate end as a tick, and emits
@@ -148,8 +176,9 @@ so a later Release is a no-op. An arp note's next Trigger is preceded by a
 Release of the previous handle at the same offset, which replaces
 `ArpRuntime::End`.
 
-This removes `PrepareSequenceGates`, `sequence_gate_tick` and every scheduler
-call (`FrameAtTick`) from the callback. The lane field and
+This would have removed `PrepareSequenceGates`, `sequence_gate_tick` and
+every scheduler call (`FrameAtTick`) from the callback. As built, the
+scheduler calls are gone; the other two stay. The lane field and
 `sequence_release_offset` stay, because cleanup still targets lanes.
 
 ## 5. Feedback from the callback
@@ -191,15 +220,28 @@ audio plays at R = P − L·B.
 - **Recorded input.** The recorder places live notes and recorded locks at the
   frame they sounded (from the feedback entry, or R for a command), converted
   to Pattern position with the scheduler's anchors. It never uses P.
+  As built (S3, recorder still in the callback): each prepared block carries
+  its record clock, the Pattern position, run epoch and play state at the
+  block's start, captured before the tick. Live input records against the
+  clock of the block it is heard in, and commands against the clock of the
+  block just rendered. If the run or play state has changed since, the live
+  position wins, so a note at Play or Stop never lands on a stale position.
+  Arp notes record against the live (post-tick) position, as before.
 - **Live erase** keeps its rule: erase the step that fires in the block being
   prepared.
 - **MIDI clock in.** The follower attributes each clock to R, not P, so the
   scheduler leads incoming clock by exactly L·B. Without this, WaveX would
-  play L·B late against external gear.
+  play L·B late against external gear. As built (S3): the phase servo
+  subtracts L blocks of phase from its error (`TempoFollower::SetLeadBlocks`).
+  A host test checks both directions: uncompensated, the audio settles one
+  block late; compensated, it stays on the clock. After a MIDI Start the
+  servo pulls in the first block at its trim rate.
 - **MIDI clock out.** Entries keep their prepared frame. The main loop sends an
   entry only when the published rendered frame reaches it, so clock out keeps
   today's alignment with the audio. Its existing stale-entry rule compares
-  against the same published frame.
+  against the same published frame. As built (S3): Start, Continue and Stop
+  are a separate control word, not ring entries, so they still go out when
+  prepared, up to one block (1 ms) before the first tick of the run.
 - **Mixer recall** at a bar boundary: the context finds the boundary frame and
   emits the operation in that block.
 - **Global LFO and voice tempo stay in the callback.** They read tempo, playing

@@ -83,6 +83,25 @@ namespace Sequencer {
 // grown: past this point the eight render lanes could not sound them anyway.
 static constexpr size_t kMaxEventsPerTick = 64;
 
+// The scheduler's tick -> frame mapping at one instant (roadmap 2.S S3). The
+// sequencer context copies it into each prepared block, so the callback can
+// place arp notes and gate ends for that block without reading the
+// scheduler, which by then is preparing the next block. The scheduler's own
+// conversion goes through this type, so both agree to the frame.
+struct TickTimebase {
+    double tick_anchor = 0;
+    uint64_t frame_anchor = 0;
+    double frames_per_tick = 250.0;
+
+    double FramesPerTick() const { return frames_per_tick; }
+    uint64_t FrameAtTick(double tick) const {
+        double f = static_cast<double>(frame_anchor) + (tick - tick_anchor) * frames_per_tick;
+        if (f <= 0.0)
+            return 0;
+        return static_cast<uint64_t>(f + 0.5);  // round to nearest frame
+    }
+};
+
 class SequencerScheduler {
    public:
     void Init(uint32_t sample_rate, uint16_t block_size) {
@@ -265,6 +284,7 @@ class SequencerScheduler {
 
     double PatternPositionTicks() const { return CurrentTick() - pattern_origin_tick_; }
     uint64_t FrameAtTick(double tick) const { return TickToFrame(tick); }
+    TickTimebase Timebase() const { return {tick_anchor_, frame_anchor_, frames_per_tick_}; }
     uint32_t RunEpoch() const { return run_epoch_; }
     uint64_t CurrentFrame() const { return frame_counter_; }
 
@@ -584,12 +604,7 @@ class SequencerScheduler {
                            (static_cast<double>(kInternalPpqn) * static_cast<double>(bpm_));
     }
 
-    uint64_t TickToFrame(double tick) const {
-        double f = static_cast<double>(frame_anchor_) + (tick - tick_anchor_) * frames_per_tick_;
-        if (f <= 0.0)
-            return 0;
-        return static_cast<uint64_t>(f + 0.5);  // round to nearest frame
-    }
+    uint64_t TickToFrame(double tick) const { return Timebase().FrameAtTick(tick); }
 
     static uint64_t ClampFrame(uint64_t frame, uint64_t block_start, uint64_t block_end) {
         if (frame < block_start)

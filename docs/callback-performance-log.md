@@ -11116,6 +11116,63 @@ recording, arpeggiator, record source 3, 610 s. Profiling image (QSPI `-O2`,
 Captures: `logs/stereo-0-ladder-20261212-113758` (`.log`/`.json`); image
 `logs/s2-seq-context-profile.bin`.
 
+## Sequencer operations, context synchronous (2.S S3) — 2026-12-12
+
+[Roadmap 2.S](roadmap.md#2s--sequencer-out-of-the-audio-callback) S3 moves
+the command drain, Pattern exchange, scheduler tick, cleanup and mixer-recall
+decision into the context's `PrepareSequencerBlock`. The context fills the
+next prepared block, and the callback applies the current one
+(`apply_sequencer_block`). The callback still calls `Run()` itself, after
+`BlockEnd`, so the context runs synchronously at the end of every callback.
+The outer `audio_callback` zone includes the context. The inner callback
+interval (`callback_budget`) ends before it. Same 2.C ladder workload and
+image type as [S2](#sequencer-context-skeleton-2s-s2--2026-12-12). Source
+5a5e3152 plus the uncommitted S3 diff, SHA-256
+`9af4e2949a186361ef626cf3793f238e22d2abd76edd2d3a33d522597ec92c19`.
+
+| Run | Windows / calls | Mean per block (outer) | Outer peak | Inner mean | Inner peak | Callback + context | Decision |
+|---|---:|---:|---:|---:|---:|---:|---|
+| S2 skeleton | 122 / 610,000 | 200,454 (41.8%) | 318,490 (66.35%) | 199,639 (41.59%) | 316,896 (66.02%) | 320,631 (66.80%) | STAY |
+| S3 synchronous | 122 / 610,000 | 216,590 (45.1%) | 317,870 (66.22%) | 196,949 (41.03%) | 290,000 (60.42%) | 315,338 (65.70%) | STAY |
+
+- The callback without the context is 2.7k cycles cheaper on the mean. Its
+  peak drops 27k, because the sequencer peaks moved into the context.
+- The context costs about 18.8k cycles per block on the mean (outer minus
+  inner, less S2's 0.8k epilogue). Its code is in QSPI, as
+  [sequencer-context §2](features/sequencer-context.md) allows: ITCM dropped
+  5.4k. Total cycles per block rise 16k (+3.4% of the budget) over S2. That
+  is the price of the prepared-block form plus I-cache misses, and S5 moves
+  it out of the callback. `seq_tick`, which now covers the whole build, rose
+  from a 5.2k to a 12.3k mean.
+- Context: 609,999 runs, at most 57,251 cycles per run, one per period.
+  Nothing was late or skipped; the feedback queue stayed empty.
+- Inner callback counts: no call at or above 70%, no missing windows, zero
+  underruns and drops.
+
+**16-Track clear burst** (`scripts/bench_row_sync.py`, 40 launches per
+phase). The first attempt ran with voices sounding. Its output pipe closed,
+but the script finished its phases. The second ran after that attempt had
+emptied bench slots 1 and 2, so its callback stayed near 4%.
+
+- Every burst costs the context about 130k cycles in its worst run:
+  `seq_commands` 101–106k (the 16 row syncs), then `seq_tick` 123–127k (the
+  16 row commits at the next step boundary), in separate runs. S1 measured
+  103k and 118k inside the callback.
+- In one of the 80 bursts (window 198), the drain and the commit fell in the
+  same block: one context run took 238,832 cycles (49.8%). The legacy drain
+  did both in one callback too, so this is not new, but S1 did not catch it.
+  With voices sounding, a burst window's callback + context reached 328,683
+  (68.48%). S1's clear-burst peak was 308,616 (64.30%).
+- In S5, the context runs from PendSV in the time left after the callback.
+  A 239k run beside a 290k callback exceeds one period. S5 must bound the
+  per-run drain (for example, defer the commit when the drain was heavy) or
+  accept a late block there. The gate fails on any late block.
+
+Captures: `logs/stereo-0-ladder-20261212-115539` (`.log`/`.json`); burst
+windows 144–260 in `logs/s3-clear-burst-daisy.log`, bench output
+`logs/s3-clear-burst-rowsync.txt`; image
+`logs/s3-seq-context-profile.bin`.
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots

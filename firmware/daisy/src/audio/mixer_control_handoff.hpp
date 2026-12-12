@@ -139,11 +139,14 @@ class MixerControlHandoff {
         recall_state_.store(RecallState::Idle, std::memory_order_release);
         return true;
     }
-    // Callback only, after transport commands and before mix Tick/render.
-    // Clock is the callback-owned scheduler; frame comparison preserves its
-    // tempo/phase mapping and never fires before the musical bar boundary.
+    // Sequencer context, once per prepared block, after transport commands and
+    // before the scheduler tick. Clock is the context-owned scheduler; frame
+    // comparison preserves its tempo/phase mapping and never fires before the
+    // musical bar boundary. True means the block being prepared carries the
+    // recall: the callback applies it with ApplyDueRecall at that block's
+    // start, before the mix Tick (roadmap 2.S S3).
     template <typename Clock>
-    void ApplyRecall(Mix::TrackMixer& mixer, const Clock& clock) {
+    bool DecideRecall(const Clock& clock) {
         auto state = recall_state_.load(std::memory_order_acquire);
         if (state == RecallState::Requested) {
             if (clock.IsPlaying()) {
@@ -151,19 +154,32 @@ class MixerControlHandoff {
                 recall_tick_ = (std::floor(clock.PositionTicks() / bar) + 1) * bar;
                 recall_epoch_ = clock.RunEpoch();
                 recall_state_.store(RecallState::Waiting, std::memory_order_release);
-                return;
+                return false;
             }
         } else if (state == RecallState::Waiting) {
             if (!clock.IsPlaying() || clock.RunEpoch() != recall_epoch_) {
                 recall_state_.store(RecallState::Cancelled, std::memory_order_release);
-                return;
+                return false;
             }
             if (clock.CurrentFrame() < clock.FrameAtTick(recall_tick_))
-                return;
+                return false;
         } else
+            return false;
+        recall_state_.store(RecallState::Due, std::memory_order_release);
+        return true;
+    }
+    // Callback, at the start of the block that carries the recall.
+    void ApplyDueRecall(Mix::TrackMixer& mixer) {
+        if (recall_state_.load(std::memory_order_acquire) != RecallState::Due)
             return;
         mixer.RecallTracks(recall_.tracks, recall_.solo_mask);
         recall_state_.store(RecallState::Applied, std::memory_order_release);
+    }
+    // Both halves at once, for a single owner (tests).
+    template <typename Clock>
+    void ApplyRecall(Mix::TrackMixer& mixer, const Clock& clock) {
+        if (DecideRecall(clock))
+            ApplyDueRecall(mixer);
     }
 
    private:
@@ -230,11 +246,13 @@ class MixerControlHandoff {
     }
     Controls deferred_;  // foreground only; meaningful where deferred_marks_ is set
     Marks deferred_marks_;
-    enum class RecallState : uint32_t { Idle, Requested, Waiting, Applied, Cancelled };
+    // Due: the context has put the recall in a prepared block; the callback
+    // applies it and moves to Applied.
+    enum class RecallState : uint32_t { Idle, Requested, Waiting, Due, Applied, Cancelled };
     static_assert(std::atomic<RecallState>::is_always_lock_free, "callback recall state");
     std::atomic<RecallState> recall_state_{RecallState::Idle};
     Controls recall_;  // foreground writes only while Idle; callback borrows until acknowledgement
-    double recall_tick_ = 0;  // callback only
+    double recall_tick_ = 0;  // sequencer context only
     uint32_t recall_epoch_ = 0, revision_ = 0;
     Controls pending_;
     SnapshotMailbox<Controls> mailbox_;

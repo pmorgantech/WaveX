@@ -511,7 +511,7 @@ class SequencerTransport {
                                               input_mode_,
                                               quantize_,
                                               IsPlaying(),
-                                              scheduler_.PatternPositionTicks(),
+                                              RecordPositionTicks(),
                                               source,
                                               note,
                                               serial,
@@ -535,7 +535,7 @@ class SequencerTransport {
             !IsVoiceLockParameter(control.parameter))
             return false;
         const auto step_index =
-            static_cast<uint8_t>(static_cast<uint64_t>(scheduler_.PatternPositionTicks() /
+            static_cast<uint8_t>(static_cast<uint64_t>(RecordPositionTicks() /
                                                        StepIntervalTicks(pending_pattern_->scale)) %
                                  pending_pattern_->length);
         SyncPendingStep(control.channel, step_index);
@@ -582,6 +582,32 @@ class SequencerTransport {
         for (uint8_t p = 0; p < kPadCount; ++p)
             reply.pad_velocity[p] = step.PadOn(p) ? step.PadVelocity(p) : 0;
     }
+
+    // ---- Sequencer-context lookahead (roadmap 2.S S3) ----
+    // The sequencer context runs this transport `blocks` audio blocks ahead
+    // of the audio (sequencer-context.md §6). Clock-out entries are held until
+    // the audio reaches their frame, and the MIDI clock follower attributes
+    // each incoming clock to the audio block, not the prepared one, so
+    // external sync keeps its alignment. Persists across Init.
+    void SetLeadBlocks(uint8_t blocks) {
+        lead_blocks_ = blocks;
+        follower_.SetLeadBlocks(blocks);
+    }
+
+    // Pattern position at the start of the audio block an input belongs to.
+    // Set around recorder calls made for an audio block while the scheduler
+    // is already ahead; within the same run and play state it replaces the
+    // live position, so recorded notes and locks land where they sounded.
+    // At a Play, Stop or seek the live state wins.
+    struct RecordClock {
+        double pattern_ticks = 0;
+        uint32_t run_epoch = 0;
+        bool playing = false;
+    };
+    RecordClock CaptureRecordClock() const {
+        return {scheduler_.PatternPositionTicks(), scheduler_.RunEpoch(), scheduler_.IsPlaying()};
+    }
+    void SetRecordClock(const RecordClock* clock) { record_clock_ = clock; }
 
     // ---- MIDI clock (MSG_MIDI_CLOCK_EVENT) ----
     void OnMidiClock(const Protocol::MidiClockEventMessage& m) {
@@ -666,7 +692,9 @@ class SequencerTransport {
             CommitPendingPattern(false);
         }
         clock_frame_ += block_size_;
-        clock_frame_published_.store(clock_frame_, std::memory_order_relaxed);
+        // The frame the audio has reached: entries prepared ahead wait for it.
+        clock_frame_published_.store(clock_frame_ - uint32_t{lead_blocks_} * block_size_,
+                                     std::memory_order_relaxed);
         if (using_midi_) {
             scheduler_.SetTempo(static_cast<float>(follower_.InstantaneousBpm()));
             follower_.Tick();
@@ -761,6 +789,14 @@ class SequencerTransport {
                     return PopClockOut(out);
                 }
                 continue;
+            }
+            if (static_cast<int32_t>(entry.frame -
+                                     clock_frame_published_.load(std::memory_order_relaxed)) > 0) {
+                // Prepared ahead of the audio (SetLeadBlocks): send it once
+                // the audio reaches its frame, as before the lookahead.
+                held_clock_ = entry;
+                held_clock_valid_ = true;
+                break;
             }
             if (!clock_seq_valid_) {  // the run's first tick, whether fresh or expired
                 clock_seq_ = static_cast<uint16_t>(entry.message.tick_seq - 1);
@@ -1197,6 +1233,14 @@ class SequencerTransport {
         }
     }
     uint32_t recorder_run_epoch_ = 0;
+    double RecordPositionTicks() const {
+        if (record_clock_ && record_clock_->run_epoch == scheduler_.RunEpoch() &&
+            record_clock_->playing == scheduler_.IsPlaying())
+            return record_clock_->pattern_ticks;
+        return scheduler_.PatternPositionTicks();
+    }
+    const RecordClock* record_clock_ = nullptr;
+    uint8_t lead_blocks_ = 0;
     uint16_t drum_tracks_ = 0;
     NoteRecorder recorder_;
     Pattern pending_storage_;

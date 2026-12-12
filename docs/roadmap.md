@@ -201,6 +201,20 @@ context synchronously, and S5 alone moves it to PendSV.
    and gate ends). Budget the context for the 16-Track clear burst measured in
    S1: about 100k cycles in the drain plus 118k in the commit, in separate
    blocks.
+   *Done 2026-12-12* ([callback log](callback-performance-log.md#sequencer-operations-context-synchronous-2s-s3--2026-12-12)).
+   The host differential test matches the legacy derivation over 5,600
+   blocks. Melodic gates stay per voice, fed by the block's timebase, because
+   gated notes on one lane can overlap; per-lane handles remain for the arp
+   in S4. On the 2.C ladder workload the callback alone is 2.7k cycles
+   cheaper, and the synchronous context adds about 18.8k per block from QSPI.
+   Callback + context peaks at 65.70%, STAY. Memory against the S2 profiling
+   image: ITCM −5,360 B, QSPI +9,560 B, D2 +5,440 B, AXI +248 B.
+   **Clear burst:** about 130k cycles of context per burst. In 1 of 80
+   bursts, the drain and the commit fell in the same block: a 238,832-cycle
+   run. Legacy did the same inside the callback. S5 must bound that run (for
+   example, by deferring the commit after a heavy drain) before the gate,
+   which fails on any late block. The SRAM debug image no longer links
+   (see [Memory and image size](#memory-and-image-size)).
 4. **S4: arp and live recording.** Arp generation and lifetimes (handles),
    the recorder and live erase become context state. Live input, overflow
    releases, admission results and Track stops reach them through the
@@ -1249,7 +1263,8 @@ project/bank/preset APIs (`sfz_loader.cpp` 2312–2882, 3304–4120), and
 - ✔ **Page and notes requests coalesce**: only the last request per block is
   answered; earlier request ids never get a reply. Impact depends on the
   ESP32 retry.
-- ✔ **The arp merge sort is unstable** (`drain_sequencer`: `std::sort` keyed
+- ✔ **The arp merge sort is unstable** (`apply_sequencer_block`, formerly
+  `drain_sequencer`: `std::sort` keyed
   on frame and track only, up to 80 events). With an arp active, same-frame
   order across lanes is not deterministic, which changes which hits lose at
   admission. Use a full key.
@@ -1573,7 +1588,10 @@ read failures at HV-023 before claiming recovery acceptance.
   headroom, not old SRAM percentages.
 - Restore `-Og` SRAM-debug build headroom, then qualify cold boot, debugger
   halt/resume, Voice/Bank/Project persistence and failed SDRAM bring-up
-  (HV-016k). On 2026-12-01 the `-Os` image left about 18 KB above the 16 KiB heap reserve. Keep debugger timing separate from QSPI capacity/soak evidence.
+  (HV-016k). On 2026-12-01 the `-Os` image left about 18 KB above the 16 KiB heap reserve. By 2026-12-12 (develop 6191fd75) that margin was 32 bytes, and 2.S S3's
+  sequencer-context code (about 4.4 KB of AXI `.text` in this layout) puts
+  `make debug-build` 4,448 bytes under the reserve, so it no longer links.
+  The QSPI image is unaffected. Keep debugger timing separate from QSPI capacity/soak evidence.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.
@@ -1692,6 +1710,19 @@ read failures at HV-023 before claiming recovery acceptance.
   and Track/Zone-specific cursors.
 
 ### Hardware, diagnostics, and logging
+
+- **HIL: the ESP32 console port hangs up mid-reply (2026-12-12).**
+  `logs/esp32.log` shows `device disconnected (hang-up)` about every 7 s
+  during a HIL run, even with one logger pair. A STATE reply that is cut at
+  a reconnect loses its trailing keys. `test_grid_tap_toggles_once…` then
+  fails with `KeyError: 'seqbits'` on develop 6191fd75 and on 2.S S3, and
+  `softkey 'Create' has no geometry` hits `test_song_exit` intermittently.
+  Bench runs that call `make logs-start` without stopping earlier loggers
+  stacked six logger pairs on the port, and about 675 hang-ups followed;
+  `pkill -f scripts/serial_log.py` cleared them. Find the remaining hang-up
+  source (USB path, logger reconnect, or the P4's USB-Serial/JTAG). Then make
+  `cmd()` detect a truncated reply (for example, with a terminating key) and
+  retry it.
 
 - Fold legacy UART/Daisy logging into the module table incrementally; choose the
   release ceiling from field-diagnostics needs. Measure backend link counter

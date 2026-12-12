@@ -10,9 +10,10 @@
 //   FeedbackQueue      callback -> context (§5)
 //   SequencerContext   block bookkeeping and the §8 counters
 //
-// S2 adds the skeleton only: the context publishes empty blocks and the
-// callback consumes them, so the timing and counters run with no behaviour
-// change. S3/S4 fill in the operations and feedback.
+// S2 added the skeleton. S3 fills each block through Run's prepare step: the
+// transport, Patterns, cleanup and mixer-recall timing, with the callback
+// running the context synchronously after its block. S4 adds the arp and
+// recorder feedback; S5 moves Run to PendSV.
 //
 // Concurrency: single core. The callback (audio DMA interrupt) preempts the
 // context (PendSV); the main loop is preempted by both. Every index and
@@ -20,6 +21,7 @@
 // interrupt masking.
 
 #include "sequencer/pattern_data.hpp"
+#include "sequencer/sequencer_scheduler.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -45,8 +47,15 @@ struct PreparedTrigger {
     static constexpr uint8_t kArp = 1u << 0;
     static constexpr uint8_t kRetrig = 1u << 1;
 
+    // Gate end on the scheduler's tick axis; 0 holds (or a kit hit). The
+    // callback converts it with the header's timebase in the block it falls
+    // in, so a tempo change before then still moves it.
+    double gate_tick = 0;
     uint16_t offset = 0;  // frame within the block
     uint16_t handle = kNoHandle;
+    // A Stop, seek or Pattern change later in this block ends this note at
+    // that frame, given relative to the note; UINT16_MAX: none.
+    uint16_t release_offset = UINT16_MAX;
     uint8_t track = 0;
     uint8_t note = 60;
     uint8_t velocity = 0;
@@ -57,14 +66,16 @@ struct PreparedTrigger {
 };
 
 enum class PreparedControlType : uint8_t {
-    Release,      // value = handle
-    EndLane,      // track, lane
+    Release,      // value = handle (S4: arp notes)
+    EndLane,      // track, lane (unused: each lane trigger ends its own lane)
     Cut,          // value = Track mask; flags bit 0 = holds only
     MixerRecall,  // no fields
 };
 
-// Applied before triggers at the same offset, as drain_sequencer ends lanes
-// before admitting the frame's triggers today.
+// Cut and MixerRecall apply at the block's start, before anything renders:
+// a Cut's offset is the frame its voices release at, as EndSequence takes
+// it. Release and EndLane apply when rendering reaches their offset, before
+// the triggers at that offset.
 struct PreparedControl {
     uint16_t offset = 0;
     PreparedControlType type = PreparedControlType::Release;
@@ -75,15 +86,22 @@ struct PreparedControl {
 };
 
 struct PreparedBlockHeader {
-    uint64_t start_frame = 0;  // absolute audio frame of the block's first sample
-    uint32_t run_epoch = 0;
+    uint64_t start_frame = 0;      // absolute audio frame of the block's first sample
+    uint64_t sequencer_frame = 0;  // the scheduler's frame for the same sample
+    TickTimebase timebase;         // after the tick: gate ends and arp notes
+    double start_tick = 0;         // scheduler position at the block's start
+    double record_ticks = 0;       // RecordClock for inputs heard in this block
+    uint32_t run_epoch = 0;        // after the tick
     uint32_t pattern_epoch = 0;
+    uint32_t arp_epoch = 0;  // run epoch before the tick, as the arp restarts on it
+    uint32_t record_epoch = 0;
     float tempo = 0.0f;
-    uint16_t mute_mask = 0;
+    uint16_t mute_mask = 0;  // disabled and kit rows: their lane notes end
     uint16_t trigger_count = 0;
     uint16_t control_count = 0;
     uint8_t playing = 0;
-    uint8_t reserved = 0;
+    uint8_t record_playing = 0;
+    uint8_t fired = 0;  // the scheduler produced events (global LFO retrigger)
 };
 
 struct PreparedBlock {
@@ -94,7 +112,7 @@ struct PreparedBlock {
 
 static_assert(std::is_trivially_copyable<PreparedBlock>::value,
               "prepared blocks cross the interrupt boundary in place");
-static_assert(sizeof(PreparedTrigger) <= 28, "the trigger record is sized in §3");
+static_assert(sizeof(PreparedTrigger) <= 40, "the trigger record is sized in §3");
 static_assert(sizeof(PreparedControl) == 8, "control records stay compact");
 
 // Single producer (context), single consumer (callback). The producer fills
@@ -299,7 +317,8 @@ class SequencerContext {
             }
             if (start > frame)
                 break;  // cannot happen with L = 1; leave it for its block
-            // S3 applies a one-block-late slot's operations here, at offset 0.
+            // S5 applies a one-block-late slot's operations here, at offset 0;
+            // the synchronous S3 context is never late.
             if (start + block_size_ != frame)
                 ++cb_.skipped;
             ring_.Pop();
@@ -331,8 +350,14 @@ class SequencerContext {
     // --- Context -----------------------------------------------------------
 
     // Prepares every block up to the one after the last rendered block.
-    // Returns the number published.
+    // Returns the number published. `prepare(slot, frame)` fills a slot whose
+    // header has its start frame and nothing else; for a block skipped while
+    // catching up it gets nullptr and must still advance the sequencer.
     uint32_t Run() {
+        return Run([](PreparedBlock*, uint64_t) {});
+    }
+    template <typename Prepare>
+    uint32_t Run(Prepare&& prepare) {
         ResetContextCountersIfRequested();
         if (!__atomic_load_n(&rendering_, __ATOMIC_ACQUIRE))
             return 0;
@@ -343,9 +368,10 @@ class SequencerContext {
         }
         // More than one block behind: advance without operations (§9). The
         // block just rendered (target - 1) is still worth preparing late.
-        if (static_cast<int32_t>(target - 1u - next_block_) > 0) {
-            ctx_.skipped += target - 1u - next_block_;
-            next_block_ = target - 1u;
+        while (static_cast<int32_t>(target - 1u - next_block_) > 0) {
+            prepare(static_cast<PreparedBlock*>(nullptr), Frame(next_block_));
+            ++ctx_.skipped;
+            ++next_block_;
         }
         uint32_t published = 0;
         while (static_cast<int32_t>(target - next_block_) >= 0) {
@@ -354,6 +380,7 @@ class SequencerContext {
                 break;
             slot->header = PreparedBlockHeader{};
             slot->header.start_frame = Frame(next_block_);
+            prepare(slot, slot->header.start_frame);
             ring_.Publish();
             ++next_block_;
             ++published;

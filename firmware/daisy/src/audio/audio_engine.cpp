@@ -61,6 +61,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "profiling/output_probe.hpp"
 #include "sample_load_info.hpp"
 #include "sequencer/pattern_exchange.hpp"
+#include "sequencer/prepared_block_builder.hpp"
 #include "sequencer/sequencer_command_queue.hpp"
 #include "sequencer/sequencer_context.hpp"
 #include "sequencer_voice_map.hpp"
@@ -313,10 +314,12 @@ static WaveX::BssStatic<WaveX::Sequencer::SequencerTransport, !WAVEX_SRAM_DEBUG>
 static WaveX::Sequencer::SequencerTransport& SeqTransport() {
     return s_seq_transport_storage.Get();
 }
+using SeqTransportClock = WaveX::Sequencer::SequencerTransport::RecordClock;
 // Sequencer context (roadmap 2.S; docs/features/sequencer-context.md): the
 // prepared-block ring, feedback queue and counters, in CPU-only D2 SRAM. The
-// callback brackets each block with BlockStart/BlockEnd; PendSV runs the
-// context below the audio interrupt.
+// callback brackets each block with BlockStart/BlockEnd and applies the
+// prepared block; the context prepares the next one (S3: synchronously at the
+// end of the callback; S5: from PendSV below the audio interrupt).
 static WaveX::BssStatic<WaveX::Sequencer::SequencerContext, !WAVEX_SRAM_DEBUG> s_seq_context
     WAVEX_ENGINE_BACKGROUND_DATA;
 // Callback publishes the Pattern identity for foreground motion-capture commands.
@@ -490,8 +493,9 @@ static bool drain_note_queue() {
     return triggered;
 }
 
-// Borrowed for one synchronous drain; global sources are filled after commands.
-// Rendering remains chronological so later steals cannot erase earlier frames.
+// Borrowed for one synchronous drain; global sources are filled after the
+// block-start controls. Rendering remains chronological so later steals cannot
+// erase earlier frames.
 struct RenderSliceContext {
     AudioHandle::OutputBuffer out;
     size_t size;
@@ -499,6 +503,8 @@ struct RenderSliceContext {
     const ModSlotResolver& resolver;
     const ModSources& global_sources;
     const MidiModulationSnapshot& midi_sources;
+    // The prepared block's tick -> frame mapping: gate ends in this block.
+    const WaveX::Sequencer::TickTimebase& timebase;
 };
 
 static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
@@ -506,9 +512,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     {
         PROFILE_SCOPE(seq_gates);
         s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
-        s_voice_manager.PrepareSequenceGates(start, frames, [&](double tick) {
-            return SeqTransport().scheduler().FrameAtTick(tick);
-        });
+        s_voice_manager.PrepareSequenceGates(
+            start, frames, [&](double tick) { return context.timebase.FrameAtTick(tick); });
     }
     {
         PROFILE_SCOPE(voice_modulation);
@@ -533,21 +538,23 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     }
 }
 
-// Callback-only. drain_note_queue has already acquired the latest voice map.
-// The main loop publishes that map before enqueuing PLAY, so step 0 sees the
-// complete matching binding.
-// This driver has one caller. Keep it concrete: GCC emitted the former
-// function-template instantiation in QSPI despite its named ITCM attribute.
-[[gnu::noinline]] static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(
-    AudioHandle::OutputBuffer out, size_t size, bool metering, bool live_note_on) {
-    PROFILE_SCOPE(seq_drain);
-    CALLBACK_DETAIL_SCOPE(Sequencer);
-    const auto block_size = static_cast<uint16_t>(size);
-    const auto& midi_sources = s_midi_modulation.Acquire();
-    ModSources global_sources;
-    const ModSlotResolver resolver{nullptr, nullptr, &ResolveModSlots};
-    const RenderSliceContext render_context{
-        out, size, metering, resolver, global_sources, midi_sources};
+// ---------------------------------------------------------------------------
+// Sequencer context (roadmap 2.S; docs/features/sequencer-context.md). It
+// prepares the block after the one the callback just rendered: the command
+// drain, readbacks, mixer-recall timing, cleanup, the scheduler tick and
+// Pattern exchange, and publication. S3 runs it synchronously at the end of
+// the callback; S5 moves it to PendSV. Not in ITCM: cache-miss variance
+// belongs here, not in the callback deadline.
+
+// Context-owned, CPU-only. Reset in Init before audio starts.
+static WaveX::Sequencer::PreparedBlockBuilder s_seq_builder WAVEX_ENGINE_BACKGROUND_DATA;
+// Pattern position at the start of the block the callback last rendered:
+// commands drained now came from the main loop while that block played.
+static SeqTransportClock s_seq_command_clock;
+static bool s_seq_command_clock_valid = false;
+
+static void PrepareSequencerBlock(WaveX::Sequencer::PreparedBlock* slot, uint64_t) {
+    auto& transport = SeqTransport();
     SeqPatternRequestMessage read_request;
     bool read_requested = false, scoped_read = false, notes_requested = false;
     SeqPatternRequestMessage notes_request;
@@ -555,23 +562,24 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     {
         PROFILE_SCOPE(seq_commands);
         CALLBACK_DETAIL_SCOPE(SeqCommands);
+        transport.SetRecordClock(s_seq_command_clock_valid ? &s_seq_command_clock : nullptr);
         // At most 32 commands: the sole producer is the interrupted foreground.
         // Only a Song-exit preparation miss defers the ordered suffix. Stop has
         // already halted scheduling; rendering/release work continues normally.
-        while (s_pattern_exchange_storage.Get().ReadyForCommands(SeqTransport()) &&
+        while (s_pattern_exchange_storage.Get().ReadyForCommands(transport) &&
                s_seq_command_queue.Pop(command)) {
             switch (command.type) {
                 case WaveX::Sequencer::SequencerCommandType::StopOnly:
-                    SeqTransport().StopForProject();
+                    transport.StopForProject();
                     break;
                 case WaveX::Sequencer::SequencerCommandType::Transport:
-                    SeqTransport().ApplyTransport(command.transport);
+                    transport.ApplyTransport(command.transport);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::PatternOp:
-                    SeqTransport().ApplyPatternOp(command.pattern_op);
+                    transport.ApplyPatternOp(command.pattern_op);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::SlotEdit:
-                    SeqTransport().ApplySlotEdit(command.slot_edit);
+                    transport.ApplySlotEdit(command.slot_edit);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::NotesRequest:
                     notes_request = command.pattern_request;
@@ -587,183 +595,224 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                     read_requested = true;
                     break;
                 case WaveX::Sequencer::SequencerCommandType::RecordControl:
-                    SeqTransport().RecordControl(command.control, command.pattern_epoch);
+                    transport.RecordControl(command.control, command.pattern_epoch);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::MidiClock:
-                    SeqTransport().OnMidiClock(command.midi_clock);
+                    transport.OnMidiClock(command.midi_clock);
                     break;
             }
         }
+        transport.SetRecordClock(nullptr);
         if (notes_requested) {
             SeqNotesMessage reply;
-            SeqTransport().BuildNotes(notes_request, reply);
+            transport.BuildNotes(notes_request, reply);
             s_seq_notes_mailbox.Publish(reply);
         }
-        // At most one bounded page copy per callback, regardless of request bursts.
+        // At most one bounded page copy per block, regardless of request bursts.
         if (read_requested) {
             SeqPageSnapshot page;
             page.scoped = scoped_read;
-            SeqTransport().BuildSlotPage(read_request, page.value);
+            transport.BuildSlotPage(read_request, page.value);
             s_seq_page_mailbox.Publish(page);
         }
     }
-    s_mixer_controls.ApplyRecall(s_track_mixer, SeqTransport().scheduler());
-    s_track_mixer.Tick(block_size);
-    const uint64_t block_start_frame = SeqTransport().scheduler().CurrentFrame();
-    static uint32_t run_epoch = 0, pattern_epoch = 0;
-    const auto current_run = SeqTransport().scheduler().RunEpoch();
-    const bool run_changed = run_epoch != current_run || !SeqTransport().IsPlaying();
-    if (run_changed || pattern_epoch != SeqTransport().PatternEpoch()) {
-        // Stop, seek, restart and song end cut every sequenced voice; a Pattern
-        // change ends only holds, and gated voices ring to their own end.
-        s_voice_manager.EndSequence(0xffff, 0, !run_changed);
-        run_epoch = current_run;
-        pattern_epoch = SeqTransport().PatternEpoch();
-    }
-    uint16_t muted = 0;
-    const auto& playing_pattern = SeqTransport().PlaybackPattern();
-    const uint16_t drum_rows = SeqTransport().DrumTracks();
-    for (uint8_t t = 0; t < 16; ++t)
-        if (!playing_pattern.tracks[t].enabled || WaveX::Sequencer::RowIsDrum(drum_rows, t))
-            muted |= static_cast<uint16_t>(1u << t);
-    s_voice_manager.EndSequence(muted);
-
-    constexpr size_t kPlaybackEvents = WaveX::Sequencer::kMaxEventsPerTick + kNumTracks;
-    // Callback-only storage: Tick/Events fully assign every entry below
-    // event_count before sorting or admission. Reuse avoids initializing all
-    // 80 records on empty blocks; stale entries are never consumed.
-    static WaveX::Sequencer::TriggerEvent events[kPlaybackEvents];
-    const double arp_start_tick = SeqTransport().scheduler().PositionTicks();
-    const auto boundary_frame = SeqTransport().scheduler().HasQueuedPattern()
-                                    ? SeqTransport().scheduler().QueuedBoundaryFrame()
-                                    : block_start_frame;
-    uint16_t cleanup_offset = UINT16_MAX;
-    bool cleanup_holds_only = false;
-    size_t event_count;
     {
         PROFILE_SCOPE(seq_tick);
         CALLBACK_DETAIL_SCOPE(SeqTick);
-        event_count = SeqTransport().Tick(events, WaveX::Sequencer::kMaxEventsPerTick);
-        {
-            CALLBACK_DETAIL_SCOPE(SeqExchange);
-            if (s_pattern_exchange_storage.Get().Process(SeqTransport(), event_count == 0))
-                event_count =
-                    0;  // a validated replacement discards this block's old-pattern triggers
-        }
-        if (pattern_epoch != SeqTransport().PatternEpoch() ||
-            run_epoch != SeqTransport().scheduler().RunEpoch()) {
-            cleanup_offset =
-                static_cast<uint16_t>(boundary_frame > block_start_frame &&
-                                              boundary_frame < block_start_frame + block_size
-                                          ? boundary_frame - block_start_frame
-                                          : 0);
-            cleanup_holds_only = run_epoch == SeqTransport().scheduler().RunEpoch();
-            s_voice_manager.EndSequence(0xffff, cleanup_offset, cleanup_holds_only);
-            pattern_epoch = SeqTransport().PatternEpoch();
-            run_epoch = SeqTransport().scheduler().RunEpoch();
-        }
-        s_seq_telemetry_frames += block_size;
+        s_seq_builder.Build(
+            transport,
+            slot,
+            Timebase::kBlockSize,
+            [](bool no_events) {
+                CALLBACK_DETAIL_SCOPE(SeqExchange);
+                return s_pattern_exchange_storage.Get().Process(SeqTransport(), no_events);
+            },
+            [] { return s_mixer_controls.DecideRecall(SeqTransport().scheduler()); });
+        s_seq_telemetry_frames += Timebase::kBlockSize;
         if (s_seq_telemetry_frames >= s_seq_telemetry_interval) {
             s_seq_telemetry_frames = 0;
             CALLBACK_DETAIL_SCOPE(SeqPublish);
-            s_seq_head_mailbox.Publish(SeqTransport().BuildPlayhead());
+            s_seq_head_mailbox.Publish(transport.BuildPlayhead());
         }
-        s_voice_manager.SetTempo(SeqTransport().scheduler().Tempo());
     }
-    size_t arp_count;
-    PROFILE_BEGIN(seq_arp);
-    {
-        CALLBACK_DETAIL_SCOPE(ArpGenerate);
-        arp_count = s_arps.Get().Events(SeqTransport().scheduler(),
-                                        block_start_frame,
-                                        arp_start_tick,
-                                        block_size,
-                                        SeqTransport().IsPlaying(),
-                                        current_run,
-                                        events + event_count,
-                                        s_voice_manager,
-                                        RecordArp);
-    }
-    event_count += arp_count;
-    if (arp_count) {
-        CALLBACK_DETAIL_SCOPE(SeqSort);
-        std::sort(events, events + event_count, [](const auto& a, const auto& b) {
-            return a.frame < b.frame || (a.frame == b.frame && a.track < b.track);
-        });
-    }
-    PROFILE_END(seq_arp);
     static uint32_t lock_notice_count = 0;
-    const auto& notice = SeqTransport().LockNotice();
+    const auto& notice = transport.LockNotice();
     if (notice.count != lock_notice_count) {
         lock_notice_count = notice.count;
         s_lock_notice.Publish(notice);
     }
-    global_sources.lfo1 = s_global_lfo.Tick(SeqTransport().scheduler().Tempo(),
-                                            SeqTransport().IsPlaying(),
-                                            SeqTransport().scheduler().RunEpoch(),
-                                            live_note_on || event_count != 0);
-    s_seq_capture_epoch.store(SeqTransport().PatternEpoch(), std::memory_order_release);
+    s_seq_capture_epoch.store(transport.PatternEpoch(), std::memory_order_release);
+    if (slot) {
+        s_seq_command_clock = {
+            slot->header.record_ticks, slot->header.record_epoch, slot->header.record_playing != 0};
+        s_seq_command_clock_valid = true;
+    }
+}
+
+// One context run with its cycles, net of callback preemption (other
+// interrupts above priority 7 are not excluded). S3 calls it at the end of
+// the callback; S5 from PendSV.
+static void RunSequencerContext() {
+    auto& context = s_seq_context.Get();
+    const uint32_t start = WaveX::Profiling::GetCycles();
+    const uint32_t callback_before = context.CallbackCyclesTotal();
+    context.Run(PrepareSequencerBlock);
+    const uint32_t elapsed = WaveX::Profiling::GetCycles() - start;
+    const uint32_t preempted = context.CallbackCyclesTotal() - callback_before;
+    context.RecordRun(elapsed > preempted ? elapsed - preempted : 0);
+}
+
+// ---------------------------------------------------------------------------
+// Callback side: apply the prepared block. drain_note_queue has already
+// acquired the latest voice map. The main loop publishes that map before
+// enqueuing PLAY, so step 0 sees the complete matching binding.
+// This driver has one caller. Keep it concrete: GCC emitted the former
+// function-template instantiation in QSPI despite its named ITCM attribute.
+
+// Callback-owned: the last header applied, for a block that has no prepared
+// block (startup; S5: late).
+static WaveX::Sequencer::PreparedBlockHeader s_seq_last_header;
+
+[[gnu::noinline]] static WAVEX_ITCM_CODE_NAMED("sequencer") bool apply_sequencer_block(
+    AudioHandle::OutputBuffer out,
+    size_t size,
+    bool metering,
+    bool live_note_on,
+    const WaveX::Sequencer::PreparedBlock* block) {
+    using WaveX::Sequencer::PreparedControlType;
+    using WaveX::Sequencer::PreparedTrigger;
+    PROFILE_SCOPE(seq_drain);
+    CALLBACK_DETAIL_SCOPE(Sequencer);
+    const auto block_size = static_cast<uint16_t>(size);
+    if (block)
+        s_seq_last_header = block->header;
+    const auto& header = s_seq_last_header;
+    const auto& midi_sources = s_midi_modulation.Acquire();
+    ModSources global_sources;
+    const ModSlotResolver resolver{nullptr, nullptr, &ResolveModSlots};
+    const RenderSliceContext render_context{
+        out, size, metering, resolver, global_sources, midi_sources, header.timebase};
+
+    // Block-start controls: the recall before the mix tick, cleanup cuts and
+    // the mute mask before anything renders.
+    const uint16_t control_count = block ? block->header.control_count : 0;
+    for (uint16_t i = 0; i < control_count; ++i)
+        if (block->controls[i].type == PreparedControlType::MixerRecall)
+            s_mixer_controls.ApplyDueRecall(s_track_mixer);
+    s_track_mixer.Tick(block_size);
+    for (uint16_t i = 0; i < control_count; ++i) {
+        const auto& control = block->controls[i];
+        if (control.type == PreparedControlType::Cut)
+            s_voice_manager.EndSequence(control.value, control.offset, (control.flags & 1) != 0);
+    }
+    if (block)
+        s_voice_manager.EndSequence(header.mute_mask);
+    s_voice_manager.SetTempo(header.tempo);
+
+    // Arp notes (S4 moves them into the context): generated here against the
+    // prepared block's timing, merged with its triggers in frame order.
+    static WaveX::Sequencer::TriggerEvent arp_events[kNumTracks];
+    static PreparedTrigger merged[WaveX::Sequencer::kPreparedTriggers];
+    const PreparedTrigger* triggers = block ? block->triggers : nullptr;
+    size_t trigger_count = block ? block->header.trigger_count : 0;
+    size_t arp_count = 0;
+    PROFILE_BEGIN(seq_arp);
+    if (block) {
+        {
+            CALLBACK_DETAIL_SCOPE(ArpGenerate);
+            arp_count = s_arps.Get().Events(header.timebase,
+                                            header.sequencer_frame,
+                                            header.start_tick,
+                                            block_size,
+                                            header.playing != 0,
+                                            header.arp_epoch,
+                                            arp_events,
+                                            s_voice_manager,
+                                            RecordArp);
+        }
+        if (arp_count) {
+            CALLBACK_DETAIL_SCOPE(SeqSort);
+            std::copy(triggers, triggers + trigger_count, merged);
+            for (size_t i = 0; i < arp_count; ++i) {
+                const auto& event = arp_events[i];
+                auto& trigger = merged[trigger_count++];
+                trigger = PreparedTrigger{};
+                trigger.offset = static_cast<uint16_t>(event.frame - header.sequencer_frame);
+                trigger.handle = static_cast<uint16_t>(i);  // index into arp_events
+                trigger.track = event.track;
+                trigger.note = event.note;
+                trigger.velocity = event.velocity;
+                trigger.flags = PreparedTrigger::kArp;
+            }
+            std::sort(merged, merged + trigger_count, [](const auto& a, const auto& b) {
+                return a.offset < b.offset || (a.offset == b.offset && a.track < b.track);
+            });
+            triggers = merged;
+        }
+    }
+    PROFILE_END(seq_arp);
+    global_sources.lfo1 = s_global_lfo.Tick(header.tempo,
+                                            header.playing != 0,
+                                            header.run_epoch,
+                                            live_note_on || (block && header.fired) || arp_count);
     bool any_trigger = false;
     if (!s_seq_voices) {
-        RenderSequenceSlice(render_context, 0, block_size, block_start_frame);
+        RenderSequenceSlice(render_context, 0, block_size, header.sequencer_frame);
         return false;
     }
     const auto& voice_map = s_seq_voices->mailbox.ConsumerValue();
     static_assert(WaveX::Sequencer::kMaxEventsPerTick <= 64);
     // Select fully assigns each admitted request before Describe/Materialize.
     // These are indices, not retained references into an acquired voice map.
-    static SequencerVoiceMap::Selection selected[kPlaybackEvents];
+    static SequencerVoiceMap::Selection selected[WaveX::Sequencer::kPreparedTriggers];
     uint16_t rendered = 0;
-    for (size_t begin = 0; begin < event_count;) {
+    for (size_t begin = 0; begin < trigger_count;) {
         size_t end = begin + 1;
-        while (end < event_count && events[end].frame == events[begin].frame)
+        while (end < trigger_count && triggers[end].offset == triggers[begin].offset)
             ++end;
-        const uint64_t frame = events[begin].frame;
-        if (frame >= block_start_frame && frame - block_start_frame < block_size) {
-            const auto offset = static_cast<uint16_t>(frame - block_start_frame);
+        const uint16_t offset = triggers[begin].offset;
+        if (offset < block_size) {
             if (offset > rendered)
                 RenderSequenceSlice(
-                    render_context, rendered, offset - rendered, block_start_frame + rendered);
+                    render_context, rendered, offset - rendered, header.sequencer_frame + rendered);
             rendered = offset;
             for (size_t i = begin; i < end; ++i)
-                if (events[i].lane != 0xff)
-                    s_voice_manager.EndSequenceLane(events[i].track, events[i].lane, 0);
+                if (triggers[i].lane != 0xff)
+                    s_voice_manager.EndSequenceLane(triggers[i].track, triggers[i].lane, 0);
             PROFILE_BEGIN(seq_admit);
             const auto admitted = s_voice_manager.TriggerBatch(
                 static_cast<uint16_t>(end - begin),
                 [&](uint16_t request) {
                     CALLBACK_DETAIL_SCOPE(SeqResolve);
-                    const auto& event = events[begin + request];
-                    selected[request] = voice_map.Select(
-                        event.track, event.note, event.velocity, kMaxLayerTriggers, &s_round_robin);
+                    const auto& trigger = triggers[begin + request];
+                    selected[request] = voice_map.Select(trigger.track,
+                                                         trigger.note,
+                                                         trigger.velocity,
+                                                         kMaxLayerTriggers,
+                                                         &s_round_robin);
                     return voice_map.Describe(selected[request]);
                 },
                 [&](uint16_t request, uint8_t layer, VoiceTriggerParams& params) {
-                    const auto& event = events[begin + request];
+                    const auto& trigger = triggers[begin + request];
                     {
                         CALLBACK_DETAIL_SCOPE(SeqResolve);
                         voice_map.Materialize(selected[request], layer, params);
                     }
                     {
                         CALLBACK_DETAIL_SCOPE(SeqLocks);
-                        ApplyParamLocks(params, event.param_locks, event.param_lock_count);
+                        ApplyParamLocks(params, trigger.locks, trigger.lock_count);
                         params.start_offset_frames = 0;
-                        params.sequence_lane = event.lane;
-                        if (!event.arp && cleanup_offset != UINT16_MAX && offset < cleanup_offset &&
-                            (!cleanup_holds_only || !event.gate_ticks))
-                            params.sequence_release_offset =
-                                static_cast<uint16_t>(cleanup_offset - offset);
-                        params.sequence_gate_tick =
-                            !event.arp && event.gate_ticks
-                                ? event.tick +
-                                      (event.gate_span > 0 ? event.gate_span : event.gate_ticks)
-                                : 0;
+                        params.sequence_lane = trigger.lane;
+                        if (trigger.release_offset != UINT16_MAX)
+                            params.sequence_release_offset = trigger.release_offset;
+                        params.sequence_gate_tick = trigger.gate_tick;
                     }
                 },
                 [&](uint16_t request, uint64_t group) {
-                    const auto& event = events[begin + request];
-                    if (event.arp)
-                        s_arps.Get().Admit(event, group, s_voice_manager, RecordArp);
+                    const auto& trigger = triggers[begin + request];
+                    if (trigger.flags & PreparedTrigger::kArp)
+                        s_arps.Get().Admit(
+                            arp_events[trigger.handle], group, s_voice_manager, RecordArp);
                 });
             PROFILE_END(seq_admit);
             any_trigger = admitted != 0 || any_trigger;
@@ -772,7 +821,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     }
     if (rendered < block_size)
         RenderSequenceSlice(
-            render_context, rendered, block_size - rendered, block_start_frame + rendered);
+            render_context, rendered, block_size - rendered, header.sequencer_frame + rendered);
     return any_trigger;
 }
 
@@ -2652,6 +2701,11 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     // Sequencer transport uses the same sample-rate/block-size timebase as
     // the audio engine so its scheduler frames line up with the callback.
     SeqTransport().Init(static_cast<uint32_t>(sample_rate), Timebase::kBlockSize);
+    // The context prepares one block ahead of the audio (sequencer-context §2).
+    SeqTransport().SetLeadBlocks(1);
+    s_seq_builder.Reset();
+    s_seq_command_clock_valid = false;
+    s_seq_last_header = WaveX::Sequencer::PreparedBlockHeader{};
 
     // Stage A paraphonic envelope runs at the control-tick rate (1 kHz).
     // Defaults are musical bring-up values; stage 3 maps ENVELOPE_* wire
@@ -2718,8 +2772,8 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
 #endif
     uint32_t callback_cycles_start = WaveX::Profiling::GetCycles();
     ++s_callback_blocks;
-    // S2: no operations yet; the block is only bookkept (roadmap 2.S).
-    (void)s_seq_context.Get().BlockStart(s_callback_blocks);
+    // The sequencer operations prepared for this block (roadmap 2.S).
+    const auto* const seq_block = s_seq_context.Get().BlockStart(s_callback_blocks);
     {
         const uint32_t occupancy = rb_count_frames();
         if (occupancy < s_rb_low_water) {
@@ -2767,7 +2821,17 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     bool any_note_on;
     {
         CALLBACK_DETAIL_SCOPE(Queue);
+        // The transport is a block ahead: live input records against this
+        // block's starting position.
+        static SeqTransportClock live_clock;
+        if (seq_block) {
+            live_clock = {seq_block->header.record_ticks,
+                          seq_block->header.record_epoch,
+                          seq_block->header.record_playing != 0};
+            SeqTransport().SetRecordClock(&live_clock);
+        }
         any_note_on = drain_note_queue();
+        SeqTransport().SetRecordClock(nullptr);
     }
 
     // Publish control-plane changes only at a block boundary. A callback that
@@ -2785,7 +2849,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
         s_mix_meter_window.Reset();
         s_callback_metering = metering;
     }
-    any_note_on = drain_sequencer(out, size, metering, any_note_on) || any_note_on;
+    any_note_on = apply_sequencer_block(out, size, metering, any_note_on, seq_block) || any_note_on;
     s_voice_manager.EndDeferredDsp();
     if (s_para_mailbox.ConsumeLatest(s_para_active)) {
         s_para_env.SetParams(s_para_active.attack_s,
@@ -2917,25 +2981,18 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
         WaveX::Profiling::callback_detail_mailbox.Publish(
             WaveX::Profiling::callback_detail_window.Peak());
 #endif
-    // Last action: hand the block to the sequencer context, which runs at
-    // PendSV once this interrupt (and any other above priority 7) returns.
+    // Last action: hand the block to the sequencer context and prepare the
+    // next one. S3 (refactor first, flip last) runs it here, synchronously,
+    // so no state is shared with a concurrent context yet; S5 pends PendSV
+    // instead (SCB->ICSR = SCB_ICSR_PENDSVSET_Msk).
     s_seq_context.Get().BlockEnd(s_callback_blocks, s_dwt_callback_cycles);
-    SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+    RunSequencerContext();
 }
 
-// Sequencer context (sequencer-context §2): PendSV at NVIC priority 7, set in
-// main.cpp before audio starts. It prepares blocks until it has caught up with
-// the callback. Deliberately not in ITCM: cache-miss variance lands here, not
-// in the callback's deadline. Its cycles exclude callback preemption (other
-// interrupts above priority 7 are not excluded).
+// Sequencer context vector (sequencer-context §2): PendSV at NVIC priority 7,
+// set in main.cpp before audio starts. Nothing pends it until S5.
 extern "C" void PendSV_Handler() {
-    auto& context = s_seq_context.Get();
-    const uint32_t start = WaveX::Profiling::GetCycles();
-    const uint32_t callback_before = context.CallbackCyclesTotal();
-    context.Run();
-    const uint32_t elapsed = WaveX::Profiling::GetCycles() - start;
-    const uint32_t preempted = context.CallbackCyclesTotal() - callback_before;
-    context.RecordRun(elapsed > preempted ? elapsed - preempted : 0);
+    RunSequencerContext();
 }
 
 // MSG_CONTROL_CHANGE -> Stage A paraphonic path (item 5 stage 3). Main-loop

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <vector>
 
 using WaveX::Sequencer::FeedbackEntry;
 using WaveX::Sequencer::FeedbackQueue;
@@ -146,6 +147,43 @@ TEST(SequencerContextTest, FallingFurtherBehindSkipsBlocksWithoutOperations) {
     const auto counters = context->Snapshot();
     EXPECT_EQ(counters.late, 3u);
     EXPECT_EQ(counters.skipped, 2u);
+}
+
+TEST(SequencerContextTest, PrepareSeesEveryBlockInOrderAndSkippedOnesWithoutASlot) {
+    auto context = MakeContext();
+    struct Call {
+        bool slot;
+        uint64_t frame;
+    };
+    std::vector<Call> calls;
+    const auto prepare = [&](PreparedBlock* slot, uint64_t frame) {
+        calls.push_back({slot != nullptr, frame});
+        if (slot) {
+            EXPECT_EQ(slot->header.start_frame, frame) << "the header arrives with its frame";
+            slot->header.trigger_count = 1;
+        }
+    };
+    for (uint32_t block = 0; block < 3; ++block) {
+        context->BlockStart(block);
+        context->BlockEnd(block, 1000);
+        context->Run(prepare);
+    }
+    for (uint32_t block = 3; block < 6; ++block) {
+        context->BlockStart(block);
+        context->BlockEnd(block, 1000);
+    }
+    context->Run(prepare);
+    // Blocks 1..3 on time; then 4 is skipped (no slot, still advanced), 5 is
+    // prepared late and 6 on time. The sequencer sees every block once.
+    ASSERT_EQ(calls.size(), 6u);
+    for (size_t i = 0; i < calls.size(); ++i)
+        EXPECT_EQ(calls[i].frame, (i + 1) * kBlock) << i;
+    EXPECT_TRUE(calls[0].slot && calls[1].slot && calls[2].slot);
+    EXPECT_FALSE(calls[3].slot);
+    EXPECT_TRUE(calls[4].slot && calls[5].slot);
+    const auto* block = context->BlockStart(6);
+    ASSERT_NE(block, nullptr);
+    EXPECT_EQ(block->header.trigger_count, 1u) << "what prepare wrote is what the callback reads";
 }
 
 TEST(SequencerContextTest, PeriodCountsCallbackPlusContextCycles) {

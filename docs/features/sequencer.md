@@ -24,17 +24,21 @@ hardware phase gate.
 
 ## 1. Ownership and execution
 
-The Daisy audio callback owns `SequencerTransport` and advances it through
-`drain_sequencer()` in `audio_engine.cpp`. The main loop decodes transport,
-pattern and clock commands into a fixed SPSC queue. The callback drains the
-queue before ticking, so foreground edits do not mutate a pattern being read
-by the scheduler.
+The [sequencer context](sequencer-context.md) (roadmap 2.S) owns
+`SequencerTransport`. The main loop decodes transport, pattern and clock
+commands into a fixed SPSC queue. The context drains the queue, ticks the
+scheduler one block ahead of the audio and publishes a prepared block of
+triggers and cleanup operations (`PrepareSequencerBlock()` in
+`audio_engine.cpp`, `PreparedBlockBuilder`). It drains the queue before
+ticking, so foreground edits do not mutate a pattern being read by the
+scheduler. The callback applies each prepared block in
+`apply_sequencer_block()`: resolution, admission and rendering stay there.
 
-Roadmap stage 2.S moves this ownership to a separate
-[sequencer context](sequencer-context.md) that prepares each block ahead.
-Resolution, admission and rendering stay in the callback. The context's
-skeleton runs since S2 but carries no operations yet, so this section still
-describes the as-built path until S3/S4.
+Since S3 the context runs synchronously at the end of the callback; S5 moves
+it to PendSV below the audio interrupt. Transport and edits take effect one
+block (1 ms) later than before; MIDI clock in and out are compensated. Until
+S4 the arp and the live recorder stay in the callback and take their timing
+from the prepared block.
 
 The main loop prepares each Track's zones into immutable sample/parameter
 snapshots, excluding loading Tracks. A fixed engine-lifetime allocation from
@@ -203,7 +207,7 @@ MSG_SEQ_PATTERN_SYNC provides the pending-pattern page readback below.
 KIT_OP is not a live competing Voice format.
 
 Locks are stored by the pattern model and carried in `TriggerEvent`.
-`drain_sequencer()` applies voice-scoped overrides to prepared layers before
+`apply_sequencer_block()` applies voice-scoped overrides to prepared layers before
 whole-note admission. The
 trigger-override and one-step lifetime rules are in
 [param-locks-and-modulation.md](param-locks-and-modulation.md#2-parameter-locks).

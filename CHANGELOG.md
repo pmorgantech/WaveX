@@ -96,6 +96,19 @@ versioning and release process.
 
 ### Changed
 
+- The Daisy sequencer context now owns the transport (roadmap 2.S S3). It
+  drains the sequencer commands, ticks the scheduler and Pattern exchange,
+  and prepares each block's triggers, Stop/seek/Pattern-change cleanup, mute
+  mask and mixer-recall timing one block ahead of the audio. The callback
+  applies the prepared block; it no longer reads the scheduler. The context
+  still runs synchronously at the end of the callback, so nothing runs
+  concurrently yet. Transport commands and Pattern edits take effect one
+  block (1 ms) later. MIDI clock follow and clock out are compensated for the
+  lookahead, so external sync keeps its alignment, and live recording still
+  places notes where they sounded. Sequenced triggers, gate ends and cleanup
+  are unchanged; a host differential test checks them against the old
+  callback derivation.
+
 - DSS-1-inspired Process recipes sample through the DSS-1's fixed 20 kHz
   input low-pass (modelled as a 4-pole Butterworth; its order is not
   documented) instead of a brick wall at the recipe's Nyquist. 32, 24 and

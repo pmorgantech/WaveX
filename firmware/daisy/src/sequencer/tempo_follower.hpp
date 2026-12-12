@@ -98,6 +98,13 @@ class TempoFollower {
 
     void OnStop() { playing_ = false; }
 
+    // The scheduler this follower drives runs `blocks` audio blocks ahead of
+    // the audio (roadmap 2.S S3). A clock is processed when the phase has
+    // already advanced that far, so the servo discounts it and keeps the
+    // audio, not the prepared block, on the incoming clock. Persists across
+    // Init.
+    void SetLeadBlocks(uint8_t blocks) { lead_blocks_ = blocks; }
+
     void Locate(uint16_t spp) {
         phase_ = anchor_phase_ = static_cast<double>(spp) * 24.0;
         clock_index_since_anchor_ = 0;
@@ -276,8 +283,9 @@ class TempoFollower {
     }
 
     double RawPhaseError() const {
-        return phase_ - (anchor_phase_ + kInternalTicksPerMidiClock *
-                                             static_cast<double>(clock_index_since_anchor_));
+        return phase_ - lead_blocks_ * DphaseFromBpm(effective_bpm_) -
+               (anchor_phase_ +
+                kInternalTicksPerMidiClock * static_cast<double>(clock_index_since_anchor_));
     }
 
     // Keeps the transport's anchor: the error acquisition (or a freewheel)
@@ -381,6 +389,7 @@ class TempoFollower {
     double period_us_ = 0.0;
 
     double phase_ = 0.0;
+    uint8_t lead_blocks_ = 0;
     double anchor_phase_ = 0.0;
     uint32_t clock_index_since_anchor_ = 0;
     double phase_error_ = 0.0;

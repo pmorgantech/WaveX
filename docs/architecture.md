@@ -206,12 +206,12 @@ Bare-metal cooperative model — **three execution contexts**, fixed priorities,
 2. **Main loop** (`main.cpp`): UART link servicing, message dispatch, `PumpWavIO()` (SD streaming producer), underrun logging, metrics, and (future) offline render jobs — all cooperative, chunked, and preemptible by audio DMA interrupts.
 
 3. **Sequencer context** (roadmap 2.S; [design](features/sequencer-context.md)):
-   a PendSV handler at priority 7, between the two above. The callback pends it
-   as its last action; it prepares the next block's sequencer operations into a
-   two-slot ring the callback reads. As built (S2) it publishes empty blocks
-   and keeps the timing counters; the transport, scheduler, Patterns, arp
-   generation, recorder and gate timing move into it in S3/S4. Until then they
-   still run in the callback. Resolution, admission and rendering stay there.
+   a PendSV handler at priority 7, between the two above. It prepares the next
+   block's sequencer operations into a two-slot ring the callback reads. As
+   built (S3) it owns the transport, scheduler, Patterns, cleanup and
+   mixer-recall timing, but the callback still runs it synchronously as its
+   last action; S5 pends PendSV instead. Arp generation and the recorder move
+   into it in S4. Resolution, admission and rendering stay in the callback.
    Still bare-metal, so the RTOS rationale below is unchanged.
 
 Key subsystems:

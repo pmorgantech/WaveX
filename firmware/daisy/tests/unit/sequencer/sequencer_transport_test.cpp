@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <vector>
 
 using WaveX::Sequencer::SequencerTransport;
@@ -1262,4 +1263,90 @@ TEST(SequencerTransportTest, HalfStepQuantizeKeepsSwungOddStepOnItsSwungTime) {
     RunTicks(t, 187);  // 35.9 ticks, quantized to 36: step 1 as swing plays it
     t.RecordInput(0, 60, 1, 100, 1);
     EXPECT_EQ(t.pattern().tracks[0].steps[1].micro_offset, 0);
+}
+
+// ---- Sequencer-context lookahead (roadmap 2.S S3) ----
+
+TEST(SequencerTransportTest, LookaheadSendsEachClockOutWhenTheAudioReachesIt) {
+    // Without lookahead a block's clocks go out right after its tick. A
+    // transport one block ahead ticks that block one period earlier, so its
+    // clocks must go out one tick later: in the same audio period.
+    const auto sent_per_tick = [](uint8_t lead) {
+        auto t = MakeTransport();
+        t.SetLeadBlocks(lead);
+        t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 13300, 0});
+        std::vector<unsigned> sent;
+        TriggerEvent events[32];
+        SeqClockOutMessage out;
+        for (unsigned ms = 0; ms < 3000; ++ms) {
+            t.Tick(events, 32);
+            unsigned ticks = 0;
+            while (t.PopClockOut(out))
+                ticks += out.event == MIDI_CLK_TICK;
+            sent.push_back(ticks);
+        }
+        return sent;
+    };
+    const auto now = sent_per_tick(0);
+    const auto ahead = sent_per_tick(1);
+    EXPECT_EQ(ahead[0], 0u);
+    unsigned total = 0;
+    for (size_t i = 0; i + 1 < now.size(); ++i) {
+        EXPECT_EQ(ahead[i + 1], now[i]) << i;
+        total += now[i];
+    }
+    EXPECT_GT(total, 100u);
+    EXPECT_EQ(sent_per_tick(1).size(), 3000u);
+}
+
+TEST(SequencerTransportTest, LookaheadKeepsTheAudioOnTheIncomingMidiClock) {
+    // A transport one block ahead hears each clock one block later in its
+    // own phase. Compensated, the block it prepares for a given audio frame
+    // carries the same musical position as without lookahead.
+    struct Feed {
+        double budget_us = 0;
+        uint16_t seq = 0;
+        // `count` clean 123 BPM clocks, ticking the control clock between them.
+        void operator()(SequencerTransport& t, int count) {
+            constexpr double kPeriodUs = 2.5e6 / 123.0;
+            for (int i = 0; i < count; ++i) {
+                budget_us += kPeriodUs;
+                const int ticks = static_cast<int>(budget_us / 1000.0);
+                budget_us -= ticks * 1000.0;
+                RunTicks(t, ticks);
+                t.OnMidiClock(MidiClockEventMessage(
+                    MIDI_CLK_TICK, 0, seq++, static_cast<uint32_t>(kPeriodUs + 0.5), 0));
+            }
+        }
+    };
+    const auto start = [](SequencerTransport& t) {
+        t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, 0, 0, 12000, 0});
+        t.OnMidiClock({MIDI_CLK_START, 0, 0, 0, 0});
+    };
+    // The transport ahead ticks one block more than the clocks it has heard.
+    const auto ahead = [&](uint8_t lead) {
+        auto t = std::make_unique<TestTransport>();
+        t->SetLeadBlocks(lead);
+        start(*t);
+        Feed feed;
+        feed(*t, 48);  // start and lock
+        RunTicks(*t, 1);
+        feed(*t, 24 * 120);
+        return t->scheduler().PositionTicks();
+    };
+    // Reference: no lookahead, measured one block later, at the same audio
+    // frame as the block the transport ahead has prepared.
+    auto t = std::make_unique<TestTransport>();
+    start(*t);
+    Feed feed;
+    feed(*t, 48);
+    feed(*t, 24 * 120);
+    RunTicks(*t, 1);
+    const double reference = t->scheduler().PositionTicks();
+    const double block_ticks = 96.0 * 123.0 / 60.0 * 48.0 / 48000.0;  // 0.1968
+    // Uncompensated, the servo pulls the prepared block back onto the clock:
+    // the audio would play a block late.
+    EXPECT_NEAR(ahead(0), reference - block_ticks, block_ticks * 0.25);
+    // Compensated, it stays a block ahead: the audio is on the clock.
+    EXPECT_NEAR(ahead(1), reference, block_ticks * 0.25);
 }
