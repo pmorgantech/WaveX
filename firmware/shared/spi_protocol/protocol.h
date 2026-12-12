@@ -1461,11 +1461,18 @@ enum SampleProcessOp : uint8_t {
     SAMPLE_PROCESS_DSS1_6,
     // A/B: bind the other version of the last process (original or processed
     // copy). Both stay resident until Undo, a new process or a binding change.
-    SAMPLE_PROCESS_SWAP
+    SAMPLE_PROCESS_SWAP,
+    // Emax captures at the other 8 MHz/N rates (SAMPLE_PROCESS_EMAX is 27,778 Hz).
+    SAMPLE_PROCESS_EMAX_10K,
+    SAMPLE_PROCESS_EMAX_15K,
+    SAMPLE_PROCESS_EMAX_20K,
+    SAMPLE_PROCESS_EMAX_31K,
+    SAMPLE_PROCESS_EMAX_42K
 };
-constexpr uint8_t SAMPLE_PROCESS_LAST = SAMPLE_PROCESS_SWAP;
+constexpr uint8_t SAMPLE_PROCESS_LAST = SAMPLE_PROCESS_EMAX_42K;
 constexpr bool IsSampleProcessCapture(uint8_t op) {
-    return op == SAMPLE_PROCESS_EII || (op >= SAMPLE_PROCESS_EMAX && op <= SAMPLE_PROCESS_DSS1_6);
+    return op == SAMPLE_PROCESS_EII || (op >= SAMPLE_PROCESS_EMAX && op <= SAMPLE_PROCESS_DSS1_6) ||
+           (op >= SAMPLE_PROCESS_EMAX_10K && op <= SAMPLE_PROCESS_EMAX_42K);
 }
 constexpr bool IsSampleProcessRender(uint8_t op) {
     return (op >= SAMPLE_PROCESS_NORMALIZE && op <= SAMPLE_PROCESS_EII) ||

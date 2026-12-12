@@ -189,7 +189,7 @@ and zone overrides are remapped before publication.
 | Process choice | Stored rate | Converter approximation | Level policy |
 |---|---:|---|---|
 | EII prep | 27,778 Hz | 8-bit mu-255 closed-loop DPCM, 50/51 integrator | Step-based coder gain; stereo-linked peak normalization |
-| Emax-inspired | 27,778 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
+| Emax-inspired | 27,778 Hz (also 10,000, 15,625, 20,000, 31,250 and 41,667 Hz: 8 MHz/N) | Closed-loop log-DPCM: AM6072-law byte per difference, leaky accumulator (0.9805, gain 0.4375), output truncated to the 12-bit DAC | Step-based coder gain; stereo-linked peak normalization |
 | DSS-1-inspired | 32,000 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
 | DSS-1-inspired, DAC 10/8/7/6-bit | 32,000 Hz | The 12-bit word with its low bits dropped (rounds toward −∞) | Preserve input level |
 | Mirage-inspired | 29,412 Hz | Uniform signed 8-bit levels in PCM16, −127..+127 | Preserve input level |
@@ -197,7 +197,7 @@ and zone overrides are remapped before publication.
 Linear conversion rounds to the nearest representable signed level, saturates
 at converter limits, uses no dither and preserves exact silence. Quantization
 can remove sufficiently quiet content; Normalize remains an explicit separate
-process. Metadata gain is retained for these three recipes. Rate and PCM are
+process. Metadata gain is retained for the linear recipes. Rate and PCM are
 authoritative on Save/reload; no new recipe identity tag or on-disk version is
 introduced.
 
@@ -221,7 +221,8 @@ unlimited oversampling rate; a bilinear IIR at the source rate would put a
 |---|---|---|
 | Mirage-inspired | CEM3328, four identical poles at 15 kHz, no resonance: −1.8 dB at 5 kHz, −6.4 dB at 10 kHz, −12 dB at 15 kHz | Musician's manual parameter 74 fully open (50 Hz–15 kHz, 24 dB/octave); MAME `enmirage.cpp` routes the sampled input through a voice CEM3328 |
 | EII prep | S3528 7th-order elliptic, 12.5 kHz passband edge, 0.1 dB ripple, 51 dB stopband | EII service manual; eii-emu's analysis of the OS 3.1 sampling setting |
-| Emax, DSS-1 | Brick wall at 0.45 × the recipe rate | No input filter documented |
+| Emax-inspired | RF5609 7th-order elliptic (the S3528 prototype), passband edge at 0.45 × the recipe rate | Service manual names the RF5609 clocked by a timer; the cutoff ratio is undocumented, so 0.45 is an assumption |
+| DSS-1 | Brick wall at 0.45 × the recipe rate | No input filter documented |
 
 The capture adds the filter's group delay (42 µs for the CEM3328) without
 moving markers. The capture workspace borrowed from the sample arena is
@@ -239,7 +240,16 @@ Primary source grounding: the [E-mu Emax owner's manual](https://www.vintagesynt
 gives the nominal 28 kHz setting as 27,777.8 Hz; its
 [service manual](https://www.cyborgstudio.com/wp-content/uploads/usermanuals/EmaxServiceManual_text.pdf)
 specifies 12-bit converters and distinguishes internal compression from
-companding. Korg's [DSS-1 brochure](http://korgforums.com/support/brochure/DSS-1_1986_Brochure.pdf)
+companding. The E-chip's 2:1 compression is log-coded DPCM (2026-12-12): the
+recipe encodes in a closed loop against the decoder ConvertWithMoss uses,
+`y = 0.9805 y + 0.4375 level`, with AM6072-law levels. Those constants were
+fitted to spectra, not documented, so the recipe stays "inspired" until a RAM
+dump of a known input confirms them. Like the EII, the coder's gain is set
+from the largest per-sample step and the result is peak-normalized. The 12-bit
+ADC ahead of the coder is not modelled (its noise sits far below the DPCM's).
+At 10 and 15.625 kHz the elliptic response outlasts the 256-tap response
+limit for high-rate sources and is faded at its tail. See
+[hardware research](vintage-sampler-math.md#hardware-research--2026-12-11). Korg's [DSS-1 brochure](http://korgforums.com/support/brochure/DSS-1_1986_Brochure.pdf)
 and published [Making It Happen guide](https://audiopro.r-massive.com/Korg/Korg_DSS-1_Making_It_Happen_(REVAMP).pdf)
 ground the 12-bit sampling system; this preset selects its 32 kHz capture mode.
 The DSS-1 can lower a patch's DAC resolution to 10, 8, 7 or 6 bits

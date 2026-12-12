@@ -255,8 +255,11 @@ TEST_F(SampleProcessSessionTest, ReplacedVoiceCannotUndoEvenWithSameSample) {
     EXPECT_EQ(session.Status().error, SAMPLE_PROCESS_STALE);
     EXPECT_EQ(pool.Find(original)->leases, 0);
 }
-TEST_F(SampleProcessSessionTest, LinearCapturePublishesSavesAndUndoesWithoutChangingSharedSource) {
-    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
+TEST_F(SampleProcessSessionTest, CapturePublishesSavesAndUndoesWithoutChangingSharedSource) {
+    for (auto op: {SAMPLE_PROCESS_EMAX,
+                   SAMPLE_PROCESS_EMAX_42K,
+                   SAMPLE_PROCESS_DSS1,
+                   SAMPLE_PROCESS_MIRAGE}) {
         Request(op);
         Finish();
         ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
@@ -270,9 +273,10 @@ TEST_F(SampleProcessSessionTest, LinearCapturePublishesSavesAndUndoesWithoutChan
         EXPECT_EQ(source[0], 500);
         EXPECT_EQ(source[1], -1000);
         Request(SAMPLE_PROCESS_SAVE,
-                op == SAMPLE_PROCESS_EMAX   ? "Emax"
-                : op == SAMPLE_PROCESS_DSS1 ? "DSS1"
-                                            : "Mirage");
+                op == SAMPLE_PROCESS_EMAX       ? "Emax"
+                : op == SAMPLE_PROCESS_EMAX_42K ? "Emax 42k"
+                : op == SAMPLE_PROCESS_DSS1     ? "DSS1"
+                                                : "Mirage");
         Finish();
         ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
         const auto* wave = MockFatFS::Instance().GetFile(pool.Find(result)->payload.path);

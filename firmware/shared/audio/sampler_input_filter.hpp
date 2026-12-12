@@ -43,6 +43,7 @@ inline std::complex<double> Response(CaptureFilter filter, double hz, double cut
         case CaptureFilter::Cem3328:
             return Cem3328(hz, cutoff_hz);
         case CaptureFilter::S3528:
+        case CaptureFilter::Rf5609:  // same 7th-order elliptic prototype
             return S3528(hz, cutoff_hz);
         default:
             return 1.;
@@ -55,6 +56,7 @@ inline double ResponseSeconds(CaptureFilter filter, double cutoff_hz) {
         case CaptureFilter::Cem3328:
             return .18e-3 * 15000. / cutoff_hz;
         case CaptureFilter::S3528:
+        case CaptureFilter::Rf5609:
             return 2.6e-3 * 12500. / cutoff_hz;
         default:
             return 0;

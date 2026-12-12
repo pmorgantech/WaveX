@@ -71,8 +71,12 @@ TEST(SampleProcessProtocol, RejectsUnaddressedMutationAndInvalidBounds) {
     std::memset(r.name, 'x', sizeof(r.name));
     EXPECT_FALSE(IsValidSampleProcessOp(r));
 }
-TEST(SampleProcessProtocol, DssResolutionVariantsAreCaptures) {
+TEST(SampleProcessProtocol, DssResolutionAndEmaxRateVariantsAreCaptures) {
     for (uint8_t op = SAMPLE_PROCESS_DSS1_10; op <= SAMPLE_PROCESS_DSS1_6; ++op) {
+        EXPECT_TRUE(IsSampleProcessCapture(op));
+        EXPECT_TRUE(IsSampleProcessRender(op));
+    }
+    for (uint8_t op = SAMPLE_PROCESS_EMAX_10K; op <= SAMPLE_PROCESS_EMAX_42K; ++op) {
         EXPECT_TRUE(IsSampleProcessCapture(op));
         EXPECT_TRUE(IsSampleProcessRender(op));
     }

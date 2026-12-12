@@ -67,6 +67,13 @@ versioning and release process.
 
 ### Changed
 
+- The Emax-inspired Process recipe codes like the E-chip: closed-loop
+  log-DPCM (AM6072-law levels into a leaky accumulator, 0.9805 / 0.4375 as
+  ConvertWithMoss decodes it) through the 12-bit DAC, sampled through a
+  modelled RF5609 7th-order elliptic at 0.45 of the rate. The result is
+  peak-normalized, like EII prep. Process also offers the Emax's other
+  8 MHz/N rates: 10, 15.625, 20, 31.25 and 41.667 kHz. The constants and
+  the filter's cutoff are fitted or assumed, not documented.
 - Mirage DOC32 playback renders each DAC step band-limited at its exact
   time instead of averaging the held level over each output frame. The
   DAC's ultrasonic images no longer fold into the audible band: a 5 kHz

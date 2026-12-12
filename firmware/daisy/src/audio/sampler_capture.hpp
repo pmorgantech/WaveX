@@ -11,8 +11,9 @@
 #include <cstdint>
 
 namespace WaveX::AudioEngine {
-// Foreground band-limited capture conversion. EII scans float output then
-// repeats the FIR at a stereo-linked gain. Linear recipes preserve input level.
+// Foreground band-limited capture conversion. DPCM recipes (EII, Emax) scan
+// float output, then repeat the FIR at a stereo-linked gain. Linear recipes
+// preserve input level.
 // Caller lends scratch from the sample arena; no full-size float copy is needed.
 //
 // Each output sample is the source's band-limited reconstruction, passed
@@ -57,6 +58,7 @@ class SampleCapture {
         work_ = scratch;
         source_frames_ = metadata.total_frames;
         source_rate_ = metadata.sample_rate;
+        coding_ = recipe.coding;
         linear_bits_ = recipe.linear_bits;
         symmetric_ = recipe.symmetric;
         dac_bits_ = recipe.dac_bits;
@@ -214,25 +216,32 @@ class SampleCapture {
             float peak;
             arm_absmax_no_idx_f32(block, samples, &peak);
             peak_ = std::max(peak_, peak);
-            if (!linear_bits_) {
+            if (coding_ != Audio::CaptureCoding::Linear) {
                 // The integrator limits slope, not level: find the largest
-                // per-sample step the coder must send, stereo-linked.
+                // per-sample code the coder must send, stereo-linked.
                 for (uint32_t i = 0; i < samples; ++i) {
                     const uint32_t c = i % meta_.channels;
                     const float x = block[i];
-                    step_ = std::max(step_, std::fabs(x / Audio::kEiiIntegrator - previous_[c]));
+                    const float code =
+                        coding_ == Audio::CaptureCoding::EiiDpcm
+                            ? x / Audio::kEiiIntegrator - previous_[c]
+                            : (x - Audio::kEmaxLeak * previous_[c]) / Audio::kEmaxCodeGain;
+                    step_ = std::max(step_, std::fabs(code));
                     previous_[c] = x;
                 }
             }
         } else {
-            if (!linear_bits_)
-                CodeDpcm(block, samples);
+            if (coding_ == Audio::CaptureCoding::EiiDpcm)
+                CodeEii(block, samples);
+            else if (coding_ == Audio::CaptureCoding::EmaxDpcm)
+                CodeEmax(block, samples);
             arm_scale_f32(block, gain_, block, samples);
             auto* output = output_ + position_ * meta_.channels;
             arm_float_to_q15(block, output, samples);
-            if (linear_bits_) {
+            if (coding_ == Audio::CaptureCoding::Linear || dac_bits_) {
                 for (uint32_t i = 0; i < samples; ++i) {
-                    output[i] = Audio::QuantizeLinear(output[i], linear_bits_, symmetric_);
+                    if (coding_ == Audio::CaptureCoding::Linear)
+                        output[i] = Audio::QuantizeLinear(output[i], linear_bits_, symmetric_);
                     if (dac_bits_)
                         output[i] = Audio::TruncateLinear(output[i], dac_bits_);
                 }
@@ -268,13 +277,27 @@ class SampleCapture {
     // Closed-loop EII coding of one block in place: each sample's prediction
     // error is companded to a DAC level and integrated; the integrator is the
     // decoded sound. Quiet passages keep fine levels, bright loud ones overload.
-    void CodeDpcm(float* block, uint32_t samples) {
+    void CodeEii(float* block, uint32_t samples) {
         for (uint32_t i = 0; i < samples; ++i) {
             const uint32_t c = i % meta_.channels;
             const float error = block[i] * dpcm_gain_ / Audio::kEiiIntegrator - integrator_[c];
             const float bounded = std::clamp(error, -32768.f, 32767.f);
             const auto code = Audio::MuLaw::Encode(static_cast<int16_t>(std::lround(bounded)));
             integrator_[c] = Audio::kEiiIntegrator * (integrator_[c] + Audio::MuLaw::Decode(code));
+            block[i] = integrator_[c] / dpcm_gain_;
+        }
+    }
+    // Closed-loop Emax coding: the byte sent is the AM6072-law level nearest
+    // the difference the leaky accumulator still needs; the accumulator is
+    // the decoded sound, as ConvertWithMoss's decoder reconstructs it.
+    void CodeEmax(float* block, uint32_t samples) {
+        for (uint32_t i = 0; i < samples; ++i) {
+            const uint32_t c = i % meta_.channels;
+            const float predicted = Audio::kEmaxLeak * integrator_[c];
+            const float error = (block[i] * dpcm_gain_ - predicted) / Audio::kEmaxCodeGain;
+            const float bounded = std::clamp(error, -32768.f, 32767.f);
+            const auto code = Audio::MuLaw::Encode(static_cast<int16_t>(std::lround(bounded)));
+            integrator_[c] = predicted + Audio::kEmaxCodeGain * Audio::MuLaw::Decode(code);
             block[i] = integrator_[c] / dpcm_gain_;
         }
     }
@@ -292,6 +315,7 @@ class SampleCapture {
     uint32_t taps_ = kTaps, offset_ = 31, response_len_ = 1;
     Audio::CaptureFilter filter_ = Audio::CaptureFilter::Ideal;
     uint16_t filter_hz_ = 0;
+    Audio::CaptureCoding coding_ = Audio::CaptureCoding::Linear;
     uint8_t linear_bits_ = 0, dac_bits_ = 0;
     bool symmetric_ = false;
     bool normalize_ = true;

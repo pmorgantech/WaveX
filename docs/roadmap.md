@@ -458,14 +458,11 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
    `SAMPLE_META_EII_PREPARED` tag, its sidecar and Project bytes (now
    reserved zero; tagged files fail to load), `MuLaw::Prepare`, the
    `EiiResample` alias and the disabled Save-a-copy softkey are gone.
-10. **Emax capture coding.** Code the 12-bit capture in a closed loop with
-    the existing EII coder: AM6072 law, leak 0.9805, code gain 0.4375. Then
-    truncate the decoded output to the 12-bit DAC. Model the RF5609 as a
-    7th-order elliptic low-pass, reusing the S3528 prototype. Its cutoff
-    ratio is undocumented, so use the EII's 0.45 of the rate as a labelled
-    assumption. Offer the six 8 MHz/N rates, defaulting to the current
-    27,778 Hz. The coding constants were fitted, not documented. Name the
-    recipe "Emax-inspired" until a hardware dump confirms them.
+10. **Emax capture coding.** *Done 2026-12-12.* Closed-loop log-DPCM with
+    the AM6072 law, leak 0.9805 and code gain 0.4375, truncated to the 12-bit
+    DAC; RF5609 modelled as the S3528 elliptic prototype at 0.45 of the rate
+    (assumed); all six 8 MHz/N rates as Process choices. The fitted constants
+    and the cutoff ratio stay "inspired" pending a hardware dump.
 11. **DSS-1 capture corrections.**
     - Replace the Nyquist brick wall with the fixed 20 kHz input low-pass, so
       32, 24 and 16 kHz captures alias as the hardware does. The filter's

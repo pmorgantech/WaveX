@@ -209,13 +209,20 @@ TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds
     }
     Press(1);
     process(SAMPLE_PROCESS_DSS1);
-    Press(1);
-    process(SAMPLE_PROCESS_EMAX);
+    for (auto op: {SAMPLE_PROCESS_EMAX_42K,
+                   SAMPLE_PROCESS_EMAX_31K,
+                   SAMPLE_PROCESS_EMAX,
+                   SAMPLE_PROCESS_EMAX_20K,
+                   SAMPLE_PROCESS_EMAX_15K,
+                   SAMPLE_PROCESS_EMAX_10K}) {
+        Press(1);
+        process(op);
+    }
     Press(1);
     process(SAMPLE_PROCESS_EII);
     Press(2);
-    process(SAMPLE_PROCESS_EMAX);
-    for (int i = 0; i < 7; ++i)  // DSS-1 and its four resolutions, Mirage, then wrap
+    process(SAMPLE_PROCESS_EMAX_10K);
+    for (int i = 0; i < 12; ++i)  // five more Emax rates, DSS-1 x5, Mirage, then wrap
         Press(2);  // Forward wrap must return to Normalize, never a control operation.
     process(SAMPLE_PROCESS_NORMALIZE);
 }

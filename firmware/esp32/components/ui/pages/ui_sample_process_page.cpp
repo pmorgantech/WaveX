@@ -22,7 +22,12 @@ constexpr uint8_t kOperations[] = {SAMPLE_PROCESS_NORMALIZE,
                                    SAMPLE_PROCESS_GAIN,
                                    SAMPLE_PROCESS_FADES,
                                    SAMPLE_PROCESS_EII,
+                                   SAMPLE_PROCESS_EMAX_10K,
+                                   SAMPLE_PROCESS_EMAX_15K,
+                                   SAMPLE_PROCESS_EMAX_20K,
                                    SAMPLE_PROCESS_EMAX,
+                                   SAMPLE_PROCESS_EMAX_31K,
+                                   SAMPLE_PROCESS_EMAX_42K,
                                    SAMPLE_PROCESS_DSS1,
                                    SAMPLE_PROCESS_DSS1_10,
                                    SAMPLE_PROCESS_DSS1_8,
@@ -35,6 +40,10 @@ uint8_t nextOperation(uint8_t current, int delta) {
         if (kOperations[i] == current)
             return kOperations[(i + count + delta) % count];
     return kOperations[0];
+}
+bool isEmax(uint8_t op) {
+    return op == SAMPLE_PROCESS_EMAX ||
+           (op >= SAMPLE_PROCESS_EMAX_10K && op <= SAMPLE_PROCESS_EMAX_42K);
 }
 uint32_t nextId() {
     static uint32_t id = esp_random();
@@ -56,8 +65,18 @@ const char* operation(uint8_t op) {
             return "Print fades";
         case SAMPLE_PROCESS_EII:
             return "EII prep";
+        case SAMPLE_PROCESS_EMAX_10K:
+            return "Emax-inspired: 10 kHz / log-DPCM";
+        case SAMPLE_PROCESS_EMAX_15K:
+            return "Emax-inspired: 15.625 kHz / log-DPCM";
+        case SAMPLE_PROCESS_EMAX_20K:
+            return "Emax-inspired: 20 kHz / log-DPCM";
         case SAMPLE_PROCESS_EMAX:
-            return "Emax-inspired: 27.778 kHz / 12-bit linear";
+            return "Emax-inspired: 27.778 kHz / log-DPCM";
+        case SAMPLE_PROCESS_EMAX_31K:
+            return "Emax-inspired: 31.25 kHz / log-DPCM";
+        case SAMPLE_PROCESS_EMAX_42K:
+            return "Emax-inspired: 41.667 kHz / log-DPCM";
         case SAMPLE_PROCESS_DSS1:
             return "DSS-1-inspired: 32 kHz / 12-bit linear";
         case SAMPLE_PROCESS_DSS1_10:
@@ -339,12 +358,12 @@ class SampleProcessPage : public UIPage {
             address_.voice + 1,
             address_.zone + 1,
             operation(op_),
-            IsSampleProcessCapture(op_)
-                ? (op_ == SAMPLE_PROCESS_EII ? "Capture approximation with peak normalization. "
-                                               "Playback is selected in Osc."
-                                             : "Capture approximation preserves level; normalize "
-                                               "separately. Playback is selected in Osc.")
-                : "",
+            IsSampleProcessCapture(op_) ? (op_ == SAMPLE_PROCESS_EII || isEmax(op_)
+                                               ? "Capture approximation with peak normalization. "
+                                                 "Playback is selected in Osc."
+                                               : "Capture approximation preserves level; normalize "
+                                                 "separately. Playback is selected in Osc.")
+                                        : "",
             mutation_.Unconfirmed()
                 ? (mutation_.Pending() ? "Outcome unconfirmed. Reading current state..."
                                        : "Outcome unconfirmed. Current state refreshed; check the "

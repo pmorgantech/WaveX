@@ -351,6 +351,21 @@ class SampleProcessSession {
             case SAMPLE_PROCESS_EMAX:
                 tag = "Emax";
                 break;
+            case SAMPLE_PROCESS_EMAX_10K:
+                tag = "Emax 10k";
+                break;
+            case SAMPLE_PROCESS_EMAX_15K:
+                tag = "Emax 15k";
+                break;
+            case SAMPLE_PROCESS_EMAX_20K:
+                tag = "Emax 20k";
+                break;
+            case SAMPLE_PROCESS_EMAX_31K:
+                tag = "Emax 31k";
+                break;
+            case SAMPLE_PROCESS_EMAX_42K:
+                tag = "Emax 42k";
+                break;
             case SAMPLE_PROCESS_DSS1:
                 tag = "DSS1";
                 break;

@@ -121,7 +121,7 @@ TEST(SampleCapture, NormalizesAfterFilterOvershootInsteadOfClippingBeforePeakSca
     EXPECT_GT(r.output[801], 5000);
 }
 TEST(SamplerCapture, LinearProfilesPreserveLevelStereoAndSilenceAtTheirOwnRate) {
-    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
+    for (auto op: {SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
         const auto recipe = WaveX::Audio::CaptureRecipe(op);
         for (uint32_t rate: {22050u, 44100u, 48000u, 96000u}) {
             std::vector<int16_t> source(rate / 10 * 2);
@@ -219,7 +219,7 @@ TEST(SamplerCapture, EveryLinearProfileFiltersBeforeQuantizingAndMapsLoopMarkers
         source[2 * i + 1] =
             std::lround(12000 * std::sin(2 * 3.141592653589793 * 20000 * i / 48000));
     }
-    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
+    for (auto op: {SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
         SampleCapture job;
         std::vector<float> work(SampleCapture::kWorkspaceFloats);
         std::vector<int16_t> output(SampleCapture::OutputFrames(4800, 48000, op) * 2);
@@ -293,7 +293,7 @@ static double SineSinad(const std::vector<int16_t>& y,
 }
 TEST(SamplerCapture, TwelveBitProfilesReachTheirQuantizerFloorAtHighFrequencies) {
     // Nearest-phase selection measured 49.8 dB here; ideal 12-bit at -1 dBFS is 73 dB.
-    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1}) {
+    for (auto op: {SAMPLE_PROCESS_DSS1}) {
         std::vector<int16_t> source(44100);
         for (size_t i = 0; i < source.size(); ++i)
             source[i] = std::lround(29204 * std::sin(2 * 3.141592653589793 * 10000 * i / 44100));
@@ -351,4 +351,81 @@ TEST(SampleCapture, DpcmNoiseFollowsSlopeAndTheS3528PassbandIsFlat) {
     SineSinad(left, 1000, fs, &a);
     SineSinad(right, 12000, fs, &b);
     EXPECT_NEAR(20 * std::log10(b / a), 0, .3);
+}
+TEST(SampleCapture, EmaxRecipesUseTheEightMegahertzClockAndTheirOwnFilter) {
+    const struct {
+        uint8_t op;
+        uint32_t divisor;
+    } cases[] = {{SAMPLE_PROCESS_EMAX_10K, 800},
+                 {SAMPLE_PROCESS_EMAX_15K, 512},
+                 {SAMPLE_PROCESS_EMAX_20K, 400},
+                 {SAMPLE_PROCESS_EMAX, 288},
+                 {SAMPLE_PROCESS_EMAX_31K, 256},
+                 {SAMPLE_PROCESS_EMAX_42K, 192}};
+    for (const auto& c: cases) {
+        const auto recipe = WaveX::Audio::CaptureRecipe(c.op);
+        EXPECT_NEAR(double(recipe.rate), 8e6 / c.divisor, .5);
+        EXPECT_NEAR(double(recipe.filter_hz), .45 * 8e6 / c.divisor, .5);
+        EXPECT_EQ(recipe.coding, WaveX::Audio::CaptureCoding::EmaxDpcm);
+        EXPECT_EQ(recipe.filter, WaveX::Audio::CaptureFilter::Rf5609);
+        EXPECT_EQ(recipe.dac_bits, 12);
+        EXPECT_TRUE(recipe.normalize);
+    }
+    EXPECT_EQ(WaveX::Audio::CaptureRecipe(SAMPLE_PROCESS_EMAX).rate, 27778u);
+}
+TEST(SampleCapture, EmaxCodingIsLogDpcmThroughTheTwelveBitDac) {
+    const auto render = [](double f, uint8_t op = SAMPLE_PROCESS_EMAX) {
+        std::vector<int16_t> source(44100);
+        for (size_t i = 0; i < source.size(); ++i)
+            source[i] = std::lround(29204 * std::sin(2 * 3.141592653589793 * f * i / 44100));
+        Render r;
+        r.Run(source, 44100, 1, 32, op);
+        return r;
+    };
+    // DPCM noise follows slope: a slow tone codes fine differences, a bright
+    // one coarse ones. Every level is a 12-bit DAC word; the peak is normalized.
+    const auto slow = render(100), bright = render(10000);
+    EXPECT_GT(SineSinad(slow.output, 100, slow.job.Metadata().sample_rate), 55.);
+    const double sinad = SineSinad(bright.output, 10000, bright.job.Metadata().sample_rate);
+    EXPECT_LT(sinad, 45.);
+    EXPECT_GT(sinad, 25.);
+    int peak = 0;
+    for (auto v: slow.output) {
+        ASSERT_EQ(((int(v) % 16) + 16) % 16, 0);
+        peak = std::max(peak, std::abs(int(v)));
+    }
+    EXPECT_GT(peak, 32000);
+    EXPECT_EQ(slow.job.Metadata().gain_db_x10, 0);
+    // The RF5609 model rejects what would alias: a 20 kHz tone at 27,778 Hz
+    // would fold to 7.8 kHz. Both tones share one normalized render.
+    std::vector<int16_t> two(44100);
+    for (size_t i = 0; i < two.size(); ++i)
+        two[i] = std::lround(14000 * (std::sin(2 * 3.141592653589793 * 1000 * i / 44100) +
+                                      std::sin(2 * 3.141592653589793 * 20000 * i / 44100)));
+    Render mixed;
+    mixed.Run(two, 44100, 1, 32, SAMPLE_PROCESS_EMAX);
+    double alias = 0, pass = 0;
+    SineSinad(mixed.output, 27778 - 20000, 27778, &alias);
+    SineSinad(mixed.output, 1000, 27778, &pass);
+    EXPECT_LT(alias / pass, .01);
+    // Silence stays exactly zero.
+    Render silent;
+    silent.Run(std::vector<int16_t>(4096, 0), 48000, 1, 32, SAMPLE_PROCESS_EMAX_42K);
+    EXPECT_TRUE(std::all_of(
+        silent.output.begin(), silent.output.end(), [](int16_t value) { return value == 0; }));
+}
+TEST(SampleCapture, EmaxClosedLoopTracksItsTargetThroughTheLeak) {
+    // The leaky accumulator, y = 0.9805 y + 0.4375 level (ConvertWithMoss),
+    // follows a moderate tone within one coarse AM6072 step.
+    float y = 0;
+    for (int n = 0; n < 2000; ++n) {
+        const float target = 20000.f * std::sin(n * .07f);
+        const float predicted = WaveX::Audio::kEmaxLeak * y;
+        const float error = (target - predicted) / WaveX::Audio::kEmaxCodeGain;
+        const auto code = WaveX::Audio::MuLaw::Encode(
+            static_cast<int16_t>(std::lround(std::clamp(error, -32768.f, 32767.f))));
+        y = predicted + WaveX::Audio::kEmaxCodeGain * WaveX::Audio::MuLaw::Decode(code);
+        if (n > 50)
+            ASSERT_NEAR(y, target, 600.f) << n;
+    }
 }
