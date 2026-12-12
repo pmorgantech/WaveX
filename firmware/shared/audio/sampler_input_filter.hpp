@@ -38,6 +38,15 @@ inline std::complex<double> S3528(double hz, double cutoff_hz) {
     return h;
 }
 
+// Korg DSS-1: an op-amp low-pass fixed at 20 kHz for every sampling rate
+// (service manual, IC67/IC68). Its order is undocumented: modelled as a
+// 4-pole Butterworth, an assumption.
+inline std::complex<double> Butterworth4(double hz, double cutoff_hz) {
+    const std::complex<double> s{0., hz / cutoff_hz};
+    constexpr double kDamping[2] = {0.7653668647301796, 1.8477590650225735};
+    return 1. / ((s * s + kDamping[0] * s + 1.) * (s * s + kDamping[1] * s + 1.));
+}
+
 inline std::complex<double> Response(CaptureFilter filter, double hz, double cutoff_hz) {
     switch (filter) {
         case CaptureFilter::Cem3328:
@@ -45,6 +54,8 @@ inline std::complex<double> Response(CaptureFilter filter, double hz, double cut
         case CaptureFilter::S3528:
         case CaptureFilter::Rf5609:  // same 7th-order elliptic prototype
             return S3528(hz, cutoff_hz);
+        case CaptureFilter::Dss1:
+            return Butterworth4(hz, cutoff_hz);
         default:
             return 1.;
     }
@@ -58,6 +69,8 @@ inline double ResponseSeconds(CaptureFilter filter, double cutoff_hz) {
         case CaptureFilter::S3528:
         case CaptureFilter::Rf5609:
             return 2.6e-3 * 12500. / cutoff_hz;
+        case CaptureFilter::Dss1:  // slowest pole decays at 0.383 of the cutoff
+            return .5e-3 * 20000. / cutoff_hz;
         default:
             return 0;
     }

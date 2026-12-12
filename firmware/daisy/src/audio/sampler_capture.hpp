@@ -27,6 +27,7 @@ class SampleCapture {
    public:
     static constexpr uint32_t kRate = 27778, kTaps = 64, kPhases = 128;
     static constexpr uint32_t kMaxResponse = 256, kMaxTaps = kTaps + kMaxResponse - 1;
+    static constexpr uint32_t kPreroll = 16;        // response taps kept before t = 0
     static constexpr uint32_t kSpectrumBins = 512;  // half of a 1024-point inverse DFT
     // kPhases + 1 rows: output instants interpolate between adjacent phases.
     static constexpr uint32_t kTableFloats = kMaxTaps * (kPhases + 1);
@@ -83,17 +84,24 @@ class SampleCapture {
         filter_ = recipe.filter;
         filter_hz_ = recipe.filter_hz;
         response_len_ = 1;
+        preroll_ = 0;
         if (filter_ != Audio::CaptureFilter::Ideal && filter_hz_) {
             const double span = Audio::InputFilter::ResponseSeconds(filter_, filter_hz_);
+            preroll_ = kPreroll;
             response_len_ = std::clamp<uint32_t>(
-                static_cast<uint32_t>(std::ceil(span * source_rate_)), 1, kMaxResponse);
+                static_cast<uint32_t>(std::ceil(span * source_rate_)) + kPreroll,
+                kPreroll + 1,
+                kMaxResponse);
             cutoff_ = .45f;  // the modelled filter, not a brick wall, sets aliasing
         } else {
             filter_ = Audio::CaptureFilter::Ideal;
             cutoff_ = .45f * std::min(1.f, float(recipe.rate) / source_rate_);
         }
         taps_ = kTaps + response_len_ - 1;
-        offset_ = 31 + response_len_ - 1;
+        // The window starts preroll_ frames later than the response's index 0
+        // reaches back; the row (sinc) keeps the unshifted alignment, so the
+        // output timing, including the filter's group delay, is unchanged.
+        offset_ = 31 + response_len_ - 1 - preroll_;
         position_ = phase_index_ = 0;
         peak_ = step_ = 0;
         gain_ = 1;
@@ -128,13 +136,17 @@ class SampleCapture {
             return;
         }
         if (phase_ == Phase::Response) {
-            // Real inverse DFT of the conjugate-symmetric spectrum, 16 taps a yield.
+            // Real inverse DFT of the conjugate-symmetric spectrum, 16 taps a
+            // yield. Band-limiting the analog response to the source band gives
+            // it pre-ringing before t = 0, strongest where the filter is still
+            // open at the source's Nyquist; index i holds t = i - preroll_.
             constexpr double pi = 3.14159265358979323846;
             const float* spectrum = work_;
             float* response = Response();
             const uint32_t end = std::min(response_len_, phase_index_ + 16);
             for (; phase_index_ < end; ++phase_index_) {
-                const double angle = 2 * pi * phase_index_ / (2 * kSpectrumBins);
+                const double angle =
+                    2 * pi * (double(phase_index_) - preroll_) / (2 * kSpectrumBins);
                 const std::complex<double> step{std::cos(angle), std::sin(angle)};
                 std::complex<double> rotation = step;
                 double sum = spectrum[0];
@@ -142,11 +154,15 @@ class SampleCapture {
                     sum += 2 * (spectrum[2 * k] * rotation.real() -
                                 spectrum[2 * k + 1] * rotation.imag());
                 double value = sum / (2 * kSpectrumBins);
-                // Fade the final quarter so truncation adds no ripple.
-                const uint32_t fade = response_len_ - response_len_ / 4;
-                if (phase_index_ >= fade && response_len_ >= 8)
+                // Fade the final quarter of the causal part so truncation adds
+                // no ripple.
+                const uint32_t causal = response_len_ - preroll_;
+                const uint32_t fade = response_len_ - causal / 4;
+                if (phase_index_ >= fade && causal >= 8)
                     value *= .5 + .5 * std::cos(pi * (phase_index_ - fade + 1) /
                                                 (response_len_ - fade + 1));
+                if (phase_index_ < preroll_)  // fade the pre-ringing in
+                    value *= .5 - .5 * std::cos(pi * (phase_index_ + 1) / (preroll_ + 1));
                 response[phase_index_] = float(value);
             }
             if (phase_index_ == response_len_) {
@@ -164,7 +180,8 @@ class SampleCapture {
             float* row = Row();
             const uint32_t row_len = taps_ + response_len_ - 1;
             for (uint32_t j = 0; j < row_len; ++j) {
-                const float x = float(j) - float(offset_) - float(phase_index_) / kPhases;
+                const float x =
+                    float(j) - float(offset_ + preroll_) - float(phase_index_) / kPhases;
                 if (!(std::fabs(x) < 32.f)) {
                     row[j] = 0;
                     continue;
@@ -312,7 +329,7 @@ class SampleCapture {
     uint32_t source_frames_ = 0, source_rate_ = 0, position_ = 0, phase_index_ = 0;
     float cutoff_ = 0, peak_ = 0, gain_ = 1, step_ = 0, dpcm_gain_ = 1;
     float previous_[2] = {}, integrator_[2] = {};
-    uint32_t taps_ = kTaps, offset_ = 31, response_len_ = 1;
+    uint32_t taps_ = kTaps, offset_ = 31, response_len_ = 1, preroll_ = 0;
     Audio::CaptureFilter filter_ = Audio::CaptureFilter::Ideal;
     uint16_t filter_hz_ = 0;
     Audio::CaptureCoding coding_ = Audio::CaptureCoding::Linear;

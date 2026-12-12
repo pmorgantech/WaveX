@@ -1467,12 +1467,16 @@ enum SampleProcessOp : uint8_t {
     SAMPLE_PROCESS_EMAX_15K,
     SAMPLE_PROCESS_EMAX_20K,
     SAMPLE_PROCESS_EMAX_31K,
-    SAMPLE_PROCESS_EMAX_42K
+    SAMPLE_PROCESS_EMAX_42K,
+    // DSS-1 captures at its other rates (SAMPLE_PROCESS_DSS1 is 32 kHz).
+    SAMPLE_PROCESS_DSS1_48K,
+    SAMPLE_PROCESS_DSS1_24K,
+    SAMPLE_PROCESS_DSS1_16K
 };
-constexpr uint8_t SAMPLE_PROCESS_LAST = SAMPLE_PROCESS_EMAX_42K;
+constexpr uint8_t SAMPLE_PROCESS_LAST = SAMPLE_PROCESS_DSS1_16K;
 constexpr bool IsSampleProcessCapture(uint8_t op) {
     return op == SAMPLE_PROCESS_EII || (op >= SAMPLE_PROCESS_EMAX && op <= SAMPLE_PROCESS_DSS1_6) ||
-           (op >= SAMPLE_PROCESS_EMAX_10K && op <= SAMPLE_PROCESS_EMAX_42K);
+           (op >= SAMPLE_PROCESS_EMAX_10K && op <= SAMPLE_PROCESS_DSS1_16K);
 }
 constexpr bool IsSampleProcessRender(uint8_t op) {
     return (op >= SAMPLE_PROCESS_NORMALIZE && op <= SAMPLE_PROCESS_EII) ||

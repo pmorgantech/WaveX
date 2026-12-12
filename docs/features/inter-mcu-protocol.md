@@ -1191,8 +1191,8 @@ and validators in `protocol.h`. The command names a Track and zone plus
 expected revision and Pool sample identity. Operations are GET, Normalize,
 Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel, Save, the
 Emax/DSS-1/Mirage capture recipes, the four DSS-1 DAC-resolution recipes,
-Swap (A/B, 2026-12-10) and the five further Emax rates (appended after Swap,
-2026-12-12). Names are used only by Save. Status retains
+Swap (A/B, 2026-12-10), then the five further Emax rates and the DSS-1's
+48, 24 and 16 kHz rates (appended after Swap, 2026-12-12). Names are used only by Save. Status retains
 active/completed request IDs, current binding revision/sample ID, progress,
 error, Undo availability, unsaved state and `ab`: which version of an A/B pair
 is bound (none, original, processed). `SAMPLE_PROCESS_LAST` bounds the

@@ -16,24 +16,14 @@
 namespace wavex_ui {
 namespace {
 using namespace WaveX::Protocol;
-constexpr uint8_t kOperations[] = {SAMPLE_PROCESS_NORMALIZE,
-                                   SAMPLE_PROCESS_REVERSE,
-                                   SAMPLE_PROCESS_TRIM,
-                                   SAMPLE_PROCESS_GAIN,
-                                   SAMPLE_PROCESS_FADES,
-                                   SAMPLE_PROCESS_EII,
-                                   SAMPLE_PROCESS_EMAX_10K,
-                                   SAMPLE_PROCESS_EMAX_15K,
-                                   SAMPLE_PROCESS_EMAX_20K,
-                                   SAMPLE_PROCESS_EMAX,
-                                   SAMPLE_PROCESS_EMAX_31K,
-                                   SAMPLE_PROCESS_EMAX_42K,
-                                   SAMPLE_PROCESS_DSS1,
-                                   SAMPLE_PROCESS_DSS1_10,
-                                   SAMPLE_PROCESS_DSS1_8,
-                                   SAMPLE_PROCESS_DSS1_7,
-                                   SAMPLE_PROCESS_DSS1_6,
-                                   SAMPLE_PROCESS_MIRAGE};
+constexpr uint8_t kOperations[] = {
+    SAMPLE_PROCESS_NORMALIZE, SAMPLE_PROCESS_REVERSE,  SAMPLE_PROCESS_TRIM,
+    SAMPLE_PROCESS_GAIN,      SAMPLE_PROCESS_FADES,    SAMPLE_PROCESS_EII,
+    SAMPLE_PROCESS_EMAX_10K,  SAMPLE_PROCESS_EMAX_15K, SAMPLE_PROCESS_EMAX_20K,
+    SAMPLE_PROCESS_EMAX,      SAMPLE_PROCESS_EMAX_31K, SAMPLE_PROCESS_EMAX_42K,
+    SAMPLE_PROCESS_DSS1_48K,  SAMPLE_PROCESS_DSS1,     SAMPLE_PROCESS_DSS1_24K,
+    SAMPLE_PROCESS_DSS1_16K,  SAMPLE_PROCESS_DSS1_10,  SAMPLE_PROCESS_DSS1_8,
+    SAMPLE_PROCESS_DSS1_7,    SAMPLE_PROCESS_DSS1_6,   SAMPLE_PROCESS_MIRAGE};
 uint8_t nextOperation(uint8_t current, int delta) {
     constexpr int count = sizeof(kOperations) / sizeof(kOperations[0]);
     for (int i = 0; i < count; ++i)
@@ -77,8 +67,14 @@ const char* operation(uint8_t op) {
             return "Emax-inspired: 31.25 kHz / log-DPCM";
         case SAMPLE_PROCESS_EMAX_42K:
             return "Emax-inspired: 41.667 kHz / log-DPCM";
+        case SAMPLE_PROCESS_DSS1_48K:
+            return "DSS-1-inspired: 48 kHz / 12-bit linear";
         case SAMPLE_PROCESS_DSS1:
             return "DSS-1-inspired: 32 kHz / 12-bit linear";
+        case SAMPLE_PROCESS_DSS1_24K:
+            return "DSS-1-inspired: 24 kHz / 12-bit linear";
+        case SAMPLE_PROCESS_DSS1_16K:
+            return "DSS-1-inspired: 16 kHz / 12-bit linear";
         case SAMPLE_PROCESS_DSS1_10:
             return "DSS-1-inspired: 32 kHz / DAC 10-bit";
         case SAMPLE_PROCESS_DSS1_8:

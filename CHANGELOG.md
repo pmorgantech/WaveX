@@ -67,6 +67,12 @@ versioning and release process.
 
 ### Changed
 
+- DSS-1-inspired Process recipes sample through the DSS-1's fixed 20 kHz
+  input low-pass (modelled as a 4-pole Butterworth; its order is not
+  documented) instead of a brick wall at the recipe's Nyquist. 32, 24 and
+  16 kHz captures now alias as the hardware does. Process adds the 48, 24
+  and 16 kHz rates. Modelled input filters keep 16 taps of the pre-ringing
+  that band-limiting adds; the Mirage CEM3328 model shifts by under 0.15 dB.
 - The Emax-inspired Process recipe codes like the E-chip: closed-loop
   log-DPCM (AM6072-law levels into a leaky accumulator, 0.9805 / 0.4375 as
   ConvertWithMoss decodes it) through the 12-bit DAC, sampled through a

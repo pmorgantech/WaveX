@@ -369,6 +369,15 @@ class SampleProcessSession {
             case SAMPLE_PROCESS_DSS1:
                 tag = "DSS1";
                 break;
+            case SAMPLE_PROCESS_DSS1_48K:
+                tag = "DSS1 48k";
+                break;
+            case SAMPLE_PROCESS_DSS1_24K:
+                tag = "DSS1 24k";
+                break;
+            case SAMPLE_PROCESS_DSS1_16K:
+                tag = "DSS1 16k";
+                break;
             case SAMPLE_PROCESS_DSS1_10:
                 tag = "DSS1 10b";
                 break;

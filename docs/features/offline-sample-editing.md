@@ -190,7 +190,7 @@ and zone overrides are remapped before publication.
 |---|---:|---|---|
 | EII prep | 27,778 Hz | 8-bit mu-255 closed-loop DPCM, 50/51 integrator | Step-based coder gain; stereo-linked peak normalization |
 | Emax-inspired | 27,778 Hz (also 10,000, 15,625, 20,000, 31,250 and 41,667 Hz: 8 MHz/N) | Closed-loop log-DPCM: AM6072-law byte per difference, leaky accumulator (0.9805, gain 0.4375), output truncated to the 12-bit DAC | Step-based coder gain; stereo-linked peak normalization |
-| DSS-1-inspired | 32,000 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
+| DSS-1-inspired | 32,000 Hz (also 48,000, 24,000 and 16,000 Hz) | Uniform signed 12-bit levels in PCM16 | Preserve input level |
 | DSS-1-inspired, DAC 10/8/7/6-bit | 32,000 Hz | The 12-bit word with its low bits dropped (rounds toward −∞) | Preserve input level |
 | Mirage-inspired | 29,412 Hz | Uniform signed 8-bit levels in PCM16, −127..+127 | Preserve input level |
 
@@ -222,10 +222,14 @@ unlimited oversampling rate; a bilinear IIR at the source rate would put a
 | Mirage-inspired | CEM3328, four identical poles at 15 kHz, no resonance: −1.8 dB at 5 kHz, −6.4 dB at 10 kHz, −12 dB at 15 kHz | Musician's manual parameter 74 fully open (50 Hz–15 kHz, 24 dB/octave); MAME `enmirage.cpp` routes the sampled input through a voice CEM3328 |
 | EII prep | S3528 7th-order elliptic, 12.5 kHz passband edge, 0.1 dB ripple, 51 dB stopband | EII service manual; eii-emu's analysis of the OS 3.1 sampling setting |
 | Emax-inspired | RF5609 7th-order elliptic (the S3528 prototype), passband edge at 0.45 × the recipe rate | Service manual names the RF5609 clocked by a timer; the cutoff ratio is undocumented, so 0.45 is an assumption |
-| DSS-1 | Brick wall at 0.45 × the recipe rate | No input filter documented |
+| DSS-1-inspired, every rate and resolution | Fixed 20 kHz low-pass, modelled as a 4-pole Butterworth: −0.5 dB at 12 kHz, −3 dB at 20 kHz | Service manual: an op-amp filter (IC67/IC68) fixed at 20 kHz for all four rates, so 32, 24 and 16 kHz captures alias; its order is undocumented, so the Butterworth is an assumption (2026-12-12) |
 
 The capture adds the filter's group delay (42 µs for the CEM3328) without
-moving markers. The capture workspace borrowed from the sample arena is
+moving markers. Band-limiting the analog response to the source band gives
+it pre-ringing before t = 0, which matters where the filter is still open
+at the source's Nyquist (the DSS-1's 20 kHz filter is −4 dB at 22.05 kHz).
+The kernel keeps 16 taps of it (2026-12-12); dropping them had cost the DSS-1
+model 0.2–0.4 dB. The capture workspace borrowed from the sample arena is
 169 KB for every recipe (33 KB before), sized for a 256-tap response. Host tests hold the Mirage recipe's tone gains within
 0.15 dB of the analog model.
 
@@ -254,9 +258,11 @@ and published [Making It Happen guide](https://audiopro.r-massive.com/Korg/Korg_
 ground the 12-bit sampling system; this preset selects its 32 kHz capture mode.
 The DSS-1 can lower a patch's DAC resolution to 10, 8, 7 or 6 bits
 ([Sound On Sound review](https://www.soundonsound.com/reviews/korg-dss1)); the
-four variants print that into the capture. Dropping the low bits, rather than
-rounding, is inferred from a DAC fed the word's top bits; it adds a DC offset
-of half a step, as such hardware would.
+four variants print that into the capture. The service manual confirms the
+mechanism: HC08 gates zero the word's low bits at playback, so the bits are
+dropped, not rounded, and the offset is half a step. The sample's number
+format, and so the offset's sign, is undocumented. The setting is a live
+per-patch playback parameter on the hardware; these recipes print it.
 The [Ensoniq Mirage musician's manual](https://www.deepsonic.ch/deep/docs_manuals/ensoniq_mirage_dsk-1_dsk-8_musicians_manual.pdf)
 rounds the default to 30,000 samples/second in its overview, but parameter 73
 (Sample Time Adjust) defines the default as a 34 µs period, 29.4 kHz: the

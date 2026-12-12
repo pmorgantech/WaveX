@@ -238,13 +238,14 @@ TEST(SamplerCapture, EveryLinearProfileFiltersBeforeQuantizingAndMapsLoopMarkers
             pass += double(output[i]) * output[i];
             stop += double(output[i + 1]) * output[i + 1];
         }
-        if (op == SAMPLE_PROCESS_MIRAGE) {
-            // The modelled CEM3328 lets 20 kHz alias at its own attenuation.
-            const double expected = std::abs(WaveX::Audio::InputFilter::Cem3328(20000, 15000)) /
-                                    std::abs(WaveX::Audio::InputFilter::Cem3328(1000, 15000));
-            EXPECT_NEAR(std::sqrt(stop / pass), expected, .01);
-        } else
-            EXPECT_LT(std::sqrt(stop / pass), .01);
+        // The modelled filters let 20 kHz alias at their own attenuation: the
+        // CEM3328 at 15 kHz, and the DSS-1's fixed 20 kHz low-pass.
+        using namespace WaveX::Audio::InputFilter;
+        const double expected =
+            op == SAMPLE_PROCESS_MIRAGE
+                ? std::abs(Cem3328(20000, 15000)) / std::abs(Cem3328(1000, 15000))
+                : std::abs(Butterworth4(20000, 20000)) / std::abs(Butterworth4(1000, 20000));
+        EXPECT_NEAR(std::sqrt(stop / pass), expected, .01);
         EXPECT_EQ(job.Progress(), 100);
         EXPECT_FALSE(job.Begin(source.data(), source.data(), m, work.data(), op));
     }
@@ -428,4 +429,35 @@ TEST(SampleCapture, EmaxClosedLoopTracksItsTargetThroughTheLeak) {
         if (n > 50)
             ASSERT_NEAR(y, target, 600.f) << n;
     }
+}
+TEST(SampleCapture, DssRecipesShareTheFixedTwentyKilohertzInputFilter) {
+    const struct {
+        uint8_t op;
+        uint32_t rate;
+    } cases[] = {{SAMPLE_PROCESS_DSS1_48K, 48000},
+                 {SAMPLE_PROCESS_DSS1, 32000},
+                 {SAMPLE_PROCESS_DSS1_24K, 24000},
+                 {SAMPLE_PROCESS_DSS1_16K, 16000},
+                 {SAMPLE_PROCESS_DSS1_6, 32000}};
+    for (const auto& c: cases) {
+        const auto recipe = WaveX::Audio::CaptureRecipe(c.op);
+        EXPECT_EQ(recipe.rate, c.rate);
+        EXPECT_EQ(recipe.filter, WaveX::Audio::CaptureFilter::Dss1);
+        EXPECT_EQ(recipe.filter_hz, 20000);
+        EXPECT_EQ(recipe.linear_bits, 12);
+    }
+    EXPECT_NEAR(20 * std::log10(std::abs(WaveX::Audio::InputFilter::Butterworth4(20000, 20000))),
+                -3.01,
+                .01);
+    // At 16 kHz a 12 kHz tone is above Nyquist; the hardware's filter passes
+    // it at -0.5 dB, so it folds to 4 kHz nearly intact.
+    std::vector<int16_t> source(44100);
+    for (size_t i = 0; i < source.size(); ++i)
+        source[i] = std::lround(16000 * std::sin(2 * 3.141592653589793 * 12000 * i / 44100));
+    Render r;
+    r.Run(source, 44100, 1, 32, SAMPLE_PROCESS_DSS1_16K);
+    double folded = 0;
+    SineSinad(r.output, 4000, 16000, &folded);
+    const double expected = std::abs(WaveX::Audio::InputFilter::Butterworth4(12000, 20000));
+    EXPECT_NEAR(folded / 16000, expected, .02);
 }

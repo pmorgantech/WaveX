@@ -463,15 +463,11 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     DAC; RF5609 modelled as the S3528 elliptic prototype at 0.45 of the rate
     (assumed); all six 8 MHz/N rates as Process choices. The fitted constants
     and the cutoff ratio stay "inspired" pending a hardware dump.
-11. **DSS-1 capture corrections.**
-    - Replace the Nyquist brick wall with the fixed 20 kHz input low-pass, so
-      32, 24 and 16 kHz captures alias as the hardware does. The filter's
-      order is unknown; use a 4-pole Butterworth and label it as an
-      assumption.
-    - Add the 48, 24 and 16 kHz rates.
-    - Make the 10/8/7/6-bit recipes truncate (zero the low bits) instead of
-      rounding. They are retired once stage 13 provides the live mask; ask
-      before removing them from Process.
+11. **DSS-1 capture corrections.** *Done 2026-12-12.* Every DSS-1 recipe
+    samples through the fixed 20 kHz low-pass (a 4-pole Butterworth, assumed),
+    so 32, 24 and 16 kHz captures alias. The 48, 24 and 16 kHz rates are new
+    Process choices. The resolution recipes already truncated. The modelled
+    filter kernels now keep 16 taps of pre-ringing.
 12. **Variable-clock playback modes, EII first.** Generalise the DOC32 step
     engine with a per-mode clock law. The EII clock is 10 MHz/N, with N an
     integer, quantised per note. This reproduces its stepped pitch and bend,

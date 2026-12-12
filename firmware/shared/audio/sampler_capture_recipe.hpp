@@ -8,7 +8,7 @@ namespace WaveX::Audio {
 // Analog input filter ahead of the converter. Ideal is a brick wall at the
 // recipe's Nyquist; the others model a documented hardware filter, so content
 // above Nyquist aliases as far as that filter lets it.
-enum class CaptureFilter : uint8_t { Ideal, Cem3328, S3528, Rf5609 };
+enum class CaptureFilter : uint8_t { Ideal, Cem3328, S3528, Rf5609, Dss1 };
 
 // How the converted signal is stored: uniform linear levels, or a closed-loop
 // DPCM whose decoder is the stored sound.
@@ -80,16 +80,24 @@ constexpr SamplerCaptureRecipe CaptureRecipe(uint8_t op) {
             return EmaxRecipe(256);
         case SAMPLE_PROCESS_EMAX_42K:
             return EmaxRecipe(192);
+        // Korg DSS-1: 12-bit SAR behind a fixed 20 kHz low-pass at every rate
+        // (service manual), so the 32, 24 and 16 kHz captures alias.
+        case SAMPLE_PROCESS_DSS1_48K:
+            return {48000, 12, false, false, CaptureFilter::Dss1, 20000};
         case SAMPLE_PROCESS_DSS1:
-            return {32000, 12, false};
+            return {32000, 12, false, false, CaptureFilter::Dss1, 20000};
+        case SAMPLE_PROCESS_DSS1_24K:
+            return {24000, 12, false, false, CaptureFilter::Dss1, 20000};
+        case SAMPLE_PROCESS_DSS1_16K:
+            return {16000, 12, false, false, CaptureFilter::Dss1, 20000};
         case SAMPLE_PROCESS_DSS1_10:
-            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 10};
+            return {32000, 12, false, false, CaptureFilter::Dss1, 20000, 10};
         case SAMPLE_PROCESS_DSS1_8:
-            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 8};
+            return {32000, 12, false, false, CaptureFilter::Dss1, 20000, 8};
         case SAMPLE_PROCESS_DSS1_7:
-            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 7};
+            return {32000, 12, false, false, CaptureFilter::Dss1, 20000, 7};
         case SAMPLE_PROCESS_DSS1_6:
-            return {32000, 12, false, false, CaptureFilter::Ideal, 0, 6};
+            return {32000, 12, false, false, CaptureFilter::Dss1, 20000, 6};
         case SAMPLE_PROCESS_MIRAGE:
             // Musician's manual parameter 73 default: 34 us, the DOC32 scan rate.
             // Input filter (parameter 74) fully open: the CEM3328 at 15 kHz.
