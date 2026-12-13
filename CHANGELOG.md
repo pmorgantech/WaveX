@@ -289,6 +289,9 @@ versioning and release process.
 
 ### Fixed
 
+- Daisy keeps UART transmit buffers owned through receive faults and recovers lost
+  completions only after the TX DMA stream stops.
+
 - Daisy plays locks after empty slots and applies Live Erase to every step due in a block.
 
 - Daisy preserves interrupted Project Save markers across recovery errors and card cleanup.

@@ -2,6 +2,7 @@
 
 #include "daisy_core.h"
 
+#include "uart_tx_transfer.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -17,8 +18,7 @@ bool StopReceive();
 bool IsReceiving();
 
 bool StartTransmit(uint8_t* buffer, size_t size);
-bool TakeTransmitResult(bool& success);
-bool IsTransmitting();
+TxResult PollTransmit();
 
 uint32_t TakeError();
 uint32_t ErrorCount();  // HAL receive-error callbacks since boot

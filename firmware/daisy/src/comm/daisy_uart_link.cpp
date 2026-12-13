@@ -280,24 +280,15 @@ void process_tx_queue() {
     // mutates queue ownership.
     static uint32_t first_fail_ms = 0;
 
-    // In-flight gate FIRST. The old order polled TakeTransmitResult() and
-    // then checked IsTransmitting(); a TX completing between those two calls
-    // left its success result pending and the head entry un-retired, and the
-    // send below then put an EXACT duplicate of the frame on the wire (the
-    // ESP32's steady "RX seq=N dropped (duplicate), expected=N+1" warnings)
-    // while StartTransmit() zeroed the un-taken result. No error fires
-    // anywhere, so this was invisible on the Daisy side. Checked in this
-    // order, "not transmitting" guarantees any pending result is final
-    // before we decide what to send.
-    if (Uart4Dma::IsTransmitting()) {
+    // One poll both gates staging and consumes completion. A completion
+    // just after a Pending result waits safely for the next pump.
+    const auto result = Uart4Dma::PollTransmit();
+    if (result == Uart4Dma::TxResult::Pending)
         return;
-    }
-
-    bool tx_success = false;
-    if (Uart4Dma::TakeTransmitResult(tx_success)) {
+    if (result != Uart4Dma::TxResult::Idle) {
         if (s_tx_count > 0) {
             uart_msg_entry_t& completed = s_tx_queue[s_tx_head];
-            if (tx_success) {
+            if (result == Uart4Dma::TxResult::Sent) {
                 s_stats.packets_sent++;
                 s_stats.tx_bytes += completed.frame_len;
                 UART_LOGI("daisy_uart",
@@ -353,9 +344,7 @@ void process_tx_queue() {
     if (!Uart4Dma::StartTransmit(s_uart_tx_dma, entry.frame_len)) {
         // StartTransmit records an asynchronous-style failure result so the
         // same retry/drop policy runs on the next pump.
-        if (!Uart4Dma::IsTransmitting()) {
-            UART_LOGE("daisy_uart", "TX DMA start failed for seq=%u", entry.seq);
-        }
+        UART_LOGE("daisy_uart", "TX DMA start failed for seq=%u", entry.seq);
     }
 }
 

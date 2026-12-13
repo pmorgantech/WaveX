@@ -22,8 +22,7 @@ size_t s_rx_last_pos = 0;
 RxCallback s_rx_callback = nullptr;
 
 volatile bool s_receiving = false;
-volatile bool s_transmitting = false;
-volatile uint8_t s_tx_result = 0;  // 0=pending/none, 1=success, 2=error
+TxTransfer s_tx;
 volatile uint32_t s_error = 0;
 volatile uint32_t s_error_count = 0;
 
@@ -215,32 +214,39 @@ bool IsReceiving() {
 }
 
 bool StartTransmit(uint8_t* buffer, size_t size) {
-    if (!buffer || size == 0 || size > UINT16_MAX || s_transmitting) {
+    if (!buffer || !s_tx.Begin(HAL_GetTick(), size, s_uart.Init.BaudRate))
         return false;
-    }
     dsy_dma_clear_cache_for_buffer(buffer, size);
-    s_tx_result = 0;
-    s_transmitting = true;
     if (HAL_UART_Transmit_DMA(&s_uart, buffer, static_cast<uint16_t>(size)) != HAL_OK) {
-        s_transmitting = false;
-        s_tx_result = 2;
+        s_tx.StartFailed();
         return false;
     }
     return true;
 }
 
-bool TakeTransmitResult(bool& success) {
-    const uint8_t result = s_tx_result;
-    if (result == 0) {
+static bool StopTransmit() {
+    // Foreground only. Disable the TX interrupt sources before discarding a
+    // late completion. Leave the shared UART and RX interrupts operational.
+    HAL_NVIC_DisableIRQ(DMA2_Stream4_IRQn);
+    __HAL_UART_DISABLE_IT(&s_uart, UART_IT_TC);
+    ATOMIC_CLEAR_BIT(s_uart.Instance->CR3, USART_CR3_DMAT);
+    __HAL_DMA_DISABLE(&s_tx_dma);
+    if (DMA2_Stream4->CR & DMA_SxCR_EN)
+        return false;  // still draining: keep ownership and poll next pass
+
+    // DMAT is already clear, so the HAL resets TX without waiting in
+    // HAL_DMA_Abort. Reset this stream's flags, callbacks and pending IRQ
+    // before the next transfer can acquire the same staging buffer.
+    if (HAL_UART_AbortTransmit(&s_uart) != HAL_OK || HAL_DMA_DeInit(&s_tx_dma) != HAL_OK ||
+        HAL_DMA_Init(&s_tx_dma) != HAL_OK)
         return false;
-    }
-    s_tx_result = 0;
-    success = result == 1;
+    HAL_NVIC_ClearPendingIRQ(DMA2_Stream4_IRQn);
+    HAL_NVIC_EnableIRQ(DMA2_Stream4_IRQn);
     return true;
 }
 
-bool IsTransmitting() {
-    return s_transmitting;
+TxResult PollTransmit() {
+    return s_tx.Poll(HAL_GetTick(), StopTransmit);
 }
 
 uint32_t ErrorCount() {
@@ -285,8 +291,7 @@ extern "C" void HAL_UART_RxCpltCallback(UART_HandleTypeDef* handle) {
 
 extern "C" void HAL_UART_TxCpltCallback(UART_HandleTypeDef* handle) {
     if (handle == &s_uart) {
-        s_transmitting = false;
-        s_tx_result = 1;
+        s_tx.CompleteFromIsr();
     }
 }
 
@@ -294,20 +299,9 @@ extern "C" void HAL_UART_ErrorCallback(UART_HandleTypeDef* handle) {
     if (handle == &s_uart) {
         s_error |= HAL_UART_GetError(handle);
         ++s_error_count;
-        // PE/FE/NE/ORE are receive-path errors and say nothing about the
-        // in-flight transmit. The old unconditional block here marked the TX
-        // failed on ANY error, so an RX glitch during a successful send made
-        // process_tx_queue() re-send a frame the peer had already received -
-        // the ESP32's steady "RX seq=N dropped (duplicate)" warnings, scaling
-        // with TX volume (meters during playback). Worse, it cleared
-        // s_transmitting while TX DMA was still running, letting the next
-        // StartTransmit() memcpy into the DMA buffer mid-transfer. Only
-        // treat the transmit as dead when the HAL actually aborted it (TX
-        // DMA transfer error), which it reports by leaving BUSY_TX state.
-        if (s_transmitting && handle->gState != HAL_UART_STATE_BUSY_TX) {
-            s_transmitting = false;
-            s_tx_result = 2;
-        }
+        // UART_DMAError can set gState to READY on an RX DMA fault while
+        // TX DMA is still reading. Only TX completion or a confirmed stop
+        // after the wire deadline releases the staged frame.
         if (handle->RxState == HAL_UART_STATE_READY) {
             s_receiving = false;
         }

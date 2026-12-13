@@ -6949,7 +6949,14 @@ Quick Voice with the default 1 ms attack, which hides the fault.
    swing to 66 % with full-step gates on steps 1 and 2: each note must end
    where the next swung note starts, with no gap. Stop must still cut both.
 
-**Pass criteria:** all three as stated. Record both image hashes. The SD downgrade check moved to HV-054.
+4. **TX staging survives RX DMA failure.** During a maximum-length Daisy
+   reply, inject an RX DMA error and capture the UART output and TX stream
+   enable state. Repeat with TX completion suppressed, then restore interrupts.
+   The RX fault alone must cause no retransmission or corruption. With completion
+   lost, the staging buffer must remain unchanged until the stream stops, then
+   the queue must retry and resume. Record sequence numbers and CRC counts.
+
+**Pass criteria:** all four as stated. Record both image hashes. The SD downgrade check moved to HV-054.
 
 ## HV-054 — SD downgrade skipped during a card job (2026-11-25)
 
