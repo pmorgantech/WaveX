@@ -165,6 +165,7 @@ TEST_F(CardCleanupJobTest, CompleteWavsBackupsAndMacMetadataStay) {
     Put("0:/wavex/samples/full.wav", Wav(100, 100));
     Put("0:/wavex/samples/chunks.wav", Wav(100, 100, true));
     Put("0:/wavex/samples/._full.wav", Bytes(40));
+    Put("0:/wavex/projects/.Set-00000006.tmp", Bytes(4));
     Put("0:/wavex/projects/Set.wxp.old", Bytes(4));
     Put("0:/wavex/projects/Set/.sounds-00000006.old", Bytes(4));
     Put("0:/wavex/samples/full.wav.wxs.bak", Bytes(4));

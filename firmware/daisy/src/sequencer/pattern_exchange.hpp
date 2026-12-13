@@ -42,6 +42,7 @@ class PatternExchange {
         state_.store(State::Capture, std::memory_order_release);
         return true;
     }
+    uint32_t capturedEditRevision() const { return captured_edit_revision_; }
     const Protocol::SeqTransportMessage& capturedSettings() const { return settings_; }
     bool Pause() {
         if (state() != State::Idle)
@@ -235,6 +236,7 @@ class PatternExchange {
                 ++row;
             if (row == kMaxTracks) {
                 settings_ = transport.SessionSettings();
+                captured_edit_revision_ = transport.EditRevision();
                 state_.store(State::Captured, std::memory_order_release);
             }
         }
@@ -252,6 +254,7 @@ class PatternExchange {
     Pattern* buffer_ = &pattern_;
     uint8_t slot_ = 0xff;
     Protocol::SeqTransportMessage settings_;
+    uint32_t captured_edit_revision_ = 0;
     bool install_settings_ = false, stopped_only_ = false;
     std::atomic<State> state_{State::Idle};
     uint32_t structure_revision_ = 0;

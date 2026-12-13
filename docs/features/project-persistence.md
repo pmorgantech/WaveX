@@ -248,8 +248,8 @@ state that can differ from the saved copy:
   and Track-binding edits move it) and the saved edit fields of every sample some Voice
   uses (markers, gain, fades, channel mode, loop).
 - **Sequence:** the Tracks' records (Preset slot, MIDI in, polyphony, priority, Program
-  Change, allocation override, Arp), the mixer revision (levels, pans, mutes, master;
-  Scene recall; Solo changes also move it), the global LFO, the transport's session
+  Change, allocation override, Arp), the mixer revision (levels, pans, mutes and
+  Scene recall), master gain (Solo is transient), the global LFO, the transport's session
   settings (tempo, clock source, input mode, quantize) and a counter of user edits to the
   working Pattern (step edits, recorded notes and locks, live erase; swapping a Pattern
   in or a Song advancing does not count), plus counters of Pattern-slot
@@ -261,9 +261,15 @@ work. The frontend asks **Save / Discard / Cancel** (the rule is
 [`project_flow.hpp`](../../firmware/shared/spi_protocol/project_flow.hpp), host-tested):
 Cancel sends nothing; Discard sends the request with the flag; Save sends `PROJECT_SAVE`
 (the Project's own name) or, for a Project never saved, asks for a name and sends
-`PROJECT_SAVE_COPY`, and sends the Load or New only if that Save succeeded. After a
-successful Save or Load both bits clear; after New only the sequence bit clears. A failed
-operation leaves the bits as it found them.
+`PROJECT_SAVE_COPY`, and sends the Load or New only if that Save succeeded. Save uses the edit revision and transport settings
+published with the captured Pattern. A recorded gate that changes during the write
+therefore keeps the sequence dirty. Load clears both bits and New resets only the
+sequence baseline. Failed operations retain the previous baselines.
+
+Only mount recovery removes Project transaction markers after an interrupted Save.
+A failed folder pass or Bank rollback preserves the markers. Project file operations
+report an I/O error until a successful Project recovery pass on remount, preventing
+a second Save from superseding a Bank that still needs recovery.
 
 ## ROM waveforms and the boot baseline (Stage 8b)
 

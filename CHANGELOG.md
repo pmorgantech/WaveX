@@ -289,6 +289,9 @@ versioning and release process.
 
 ### Fixed
 
+- Daisy preserves interrupted Project Save markers across recovery errors and card cleanup.
+  Master gain and recorded gates changed after capture now trigger the unsaved prompt.
+
 - Browsing into a large folder while a sample auditions no longer drops
   out. The Daisy read the whole directory in one main-loop pass; a folder of
   1,289 non-matching files took 86 ms and underran the audition stream on

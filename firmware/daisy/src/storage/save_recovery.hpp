@@ -31,12 +31,17 @@ class SaveRecovery {
     void Pump();
     void Cancel();  // the card went away: the next mount starts over
     bool Busy() const { return stage_ < kStageCount; }
+    bool ProjectsFailed() const { return projects_failed_; }
     uint16_t Restored() const { return restored_; }
     uint16_t Removed() const { return removed_; }
     uint16_t Failed() const { return failed_; }
 
    private:
     static constexpr uint8_t kStageCount = 8;
+    void Fail() {
+        if (failed_ != UINT16_MAX)
+            ++failed_;
+    }
     void NextStage();
     void Entry(const char* name, bool folder);
     void FolderEntry(const char* name);
@@ -50,6 +55,7 @@ class SaveRecovery {
     char folder_path_[128]{};
     char path_[192]{}, other_[192]{}, bank_[192]{};
     uint8_t stage_ = kStageCount;
+    bool projects_failed_ = false;
     bool dir_open_ = false, folder_open_ = false;
     uint16_t restored_ = 0, removed_ = 0, failed_ = 0;
 };

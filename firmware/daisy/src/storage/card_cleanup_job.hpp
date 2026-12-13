@@ -16,7 +16,7 @@ namespace WaveX::Storage {
 //    recordings, edits, a Bank's banks/<name>/ and banks/<name>/samples/): no
 //    RIFF/WAVE header, or a data chunk longer than the file holds. A deleted
 //    WAV's ".wxs" sidecar goes with it.
-// "<x>.old" backups are left alone: mount recovery decides which file each is.
+// Mount recovery owns "<x>.old" backups and Project transaction markers.
 // SCAN walks the card one entry per Pump() and, when it finds anything, arms a
 // one-use token for 60 s; CONFIRM walks again with the same rules and deletes.
 // The caller admits a request only while no other storage job runs, and every

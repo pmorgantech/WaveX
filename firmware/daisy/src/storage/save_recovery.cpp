@@ -31,6 +31,7 @@ static_assert(sizeof(kScans) / sizeof(kScans[0]) == 8);
 void SaveRecovery::Start() {
     Cancel();
     restored_ = removed_ = failed_ = 0;
+    projects_failed_ = false;
     stage_ = 0;
 }
 void SaveRecovery::Cancel() {
@@ -47,6 +48,9 @@ void SaveRecovery::NextStage() {
     if (dir_open_)
         f_closedir(&dir_);
     folder_open_ = dir_open_ = false;
+    const auto kind = kScans[stage_].kind;
+    if (kind == Kind::ProjectFolders || kind == Kind::Projects)
+        projects_failed_ = failed_ != 0;
     ++stage_;
 }
 bool SaveRecovery::Join(char* out, size_t size, const char* directory, const char* name) {
@@ -57,13 +61,13 @@ void SaveRecovery::Remove(const char* path) {
     if (f_unlink(path) == FR_OK)
         ++removed_;
     else
-        ++failed_;
+        Fail();
 }
 void SaveRecovery::Restore(const char* from, const char* to) {
     if (f_rename(from, to) == FR_OK)
         ++restored_;
     else
-        ++failed_;
+        Fail();
 }
 void SaveRecovery::Pump() {
     if (!Busy())
@@ -73,7 +77,7 @@ void SaveRecovery::Pump() {
         const auto read = f_readdir(&folder_, &info);
         if (read != FR_OK || !info.fname[0]) {
             if (read != FR_OK)
-                ++failed_;
+                Fail();
             f_closedir(&folder_);
             folder_open_ = false;
             return;
@@ -86,7 +90,7 @@ void SaveRecovery::Pump() {
         const auto opened = f_opendir(&dir_, kScans[stage_].directory);
         if (opened != FR_OK) {
             if (opened != FR_NO_PATH && opened != FR_NO_FILE)
-                ++failed_;
+                Fail();
             NextStage();  // a folder never made holds nothing to recover
             return;
         }
@@ -96,7 +100,7 @@ void SaveRecovery::Pump() {
     const auto read = f_readdir(&dir_, &info);
     if (read != FR_OK || !info.fname[0]) {
         if (read != FR_OK)
-            ++failed_;
+            Fail();
         NextStage();
         return;
     }
@@ -108,9 +112,14 @@ void SaveRecovery::Entry(const char* name, bool folder) {
         return;
     switch (scan.kind) {
         case Kind::ProjectFolders:
-            if (folder && Join(folder_path_, sizeof(folder_path_), scan.directory, name) &&
-                f_opendir(&folder_, folder_path_) == FR_OK)
-                folder_open_ = true;
+            if (!folder)
+                return;
+            if (!Join(folder_path_, sizeof(folder_path_), scan.directory, name) ||
+                f_opendir(&folder_, folder_path_) != FR_OK) {
+                Fail();
+                return;
+            }
+            folder_open_ = true;
             return;
         case Kind::Projects:
             if (!folder)
@@ -156,14 +165,14 @@ void SaveRecovery::SoundsBackup(const char* name) {
     if (t <= 0 || static_cast<size_t>(t) >= sizeof(other_) ||
         !Join(path_, sizeof(path_), folder_path_, name) ||
         !Join(bank_, sizeof(bank_), folder_path_, "sounds.wxb")) {
-        ++failed_;
+        Fail();
         return;
     }
     FILINFO info{};
     const auto bank = f_stat(bank_, &info);
     const auto temp = f_stat(other_, &info);
     if ((bank != FR_OK && bank != FR_NO_FILE) || (temp != FR_OK && temp != FR_NO_FILE)) {
-        ++failed_;
+        Fail();
         return;
     }
     if (bank == FR_OK && temp == FR_NO_FILE) {
@@ -171,7 +180,7 @@ void SaveRecovery::SoundsBackup(const char* name) {
         return;
     }
     if (bank == FR_OK && f_unlink(bank_) != FR_OK) {
-        ++failed_;
+        Fail();
         return;
     }
     Restore(path_, bank_);  // the Project file on the card still names the old Bank
@@ -179,7 +188,9 @@ void SaveRecovery::SoundsBackup(const char* name) {
 void SaveRecovery::ProjectBackup(const char* name) {
     const char* directory = kScans[stage_].directory;
     if (RequestTemp(name)) {
-        if (Join(path_, sizeof(path_), directory, name))
+        // Its absence means commit. Keep every marker if any Bank was unexamined
+        // or could not be restored. A later mount can safely repeat the pass.
+        if (!projects_failed_ && Join(path_, sizeof(path_), directory, name))
             Remove(path_);
         return;
     }
@@ -194,7 +205,7 @@ void SaveRecovery::ProjectBackup(const char* name) {
     else if (found == FR_NO_FILE)
         Restore(path_, other_);
     else
-        ++failed_;
+        Fail();
 }
 void SaveRecovery::Sidecar(const char* directory, const char* name) {
     if (!EndsWith(name, ".wav.wxs") || !Join(path_, sizeof(path_), directory, name))
@@ -206,6 +217,6 @@ void SaveRecovery::Sidecar(const char* directory, const char* name) {
     if (found == FR_NO_FILE)
         Remove(path_);
     else if (found != FR_OK)
-        ++failed_;
+        Fail();
 }
 }  // namespace WaveX::Storage

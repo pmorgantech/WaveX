@@ -74,6 +74,32 @@ TEST_F(SaveRecoveryTest, AnUncommittedSaveRestoresThePreviousBank) {
     EXPECT_EQ(job.Failed(), 0);
 }
 // A reset between the Project file's two renames: both old files come back.
+TEST_F(SaveRecoveryTest, FailedFolderOpenKeepsTheMarkerUntilTheNextMount) {
+    Put(kProjects, "Set.wxp", kOld);
+    Folder(kProjects, "Set");
+    Put(kProjects, ".Set-00000006.tmp", kNew);
+    Put(kSet, "sounds.wxb", kNew);
+    Put(kSet, ".sounds-00000006.old", kOld);
+    job.Start();
+    job.Pump();  // open projects
+    job.Pump();  // Set.wxp
+    MockFatFS::Instance().SetOpendirResult(FR_DISK_ERR);
+    job.Pump();  // Set/
+    MockFatFS::Instance().SetOpendirResult(FR_OK);
+    for (unsigned i = 0; i < 1000 && job.Busy(); ++i)
+        job.Pump();
+    ASSERT_FALSE(job.Busy());
+    EXPECT_TRUE(job.ProjectsFailed());
+    EXPECT_EQ(job.Failed(), 1);
+    ASSERT_NE(Get("0:/wavex/projects/.Set-00000006.tmp"), nullptr);
+    Run();
+    EXPECT_FALSE(job.ProjectsFailed());
+    ASSERT_NE(Get("0:/wavex/projects/Set/sounds.wxb"), nullptr);
+    EXPECT_EQ(*Get("0:/wavex/projects/Set/sounds.wxb"), kOld);
+    EXPECT_EQ(*Get("0:/wavex/projects/Set.wxp"), kOld);
+    EXPECT_EQ(Get("0:/wavex/projects/.Set-00000006.tmp"), nullptr);
+}
+
 TEST_F(SaveRecoveryTest, AResetBetweenTheProjectRenamesRestoresBothOldFiles) {
     Put(kProjects, "Set.wxp.old", kOld);
     Put(kProjects, ".Set-00000006.tmp", kNew);

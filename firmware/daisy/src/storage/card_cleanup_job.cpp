@@ -143,6 +143,10 @@ void CardCleanupJob::Step() {
     }
     if (Dot(info.fname))
         return;
+    // Only mount recovery can decide whether a Project Save committed.
+    if (!(info.fattrib & AM_DIR) && info.fname[0] == '.' && TempNames::RequestTemp(info.fname) &&
+        strcasecmp(path_, "0:/wavex/projects") == 0)
+        return;
     if (!Join(info.fname))
         return;  // a path this long is nothing WaveX wrote; like kMaxDepth, not walked
     if (!(info.fattrib & AM_DIR)) {

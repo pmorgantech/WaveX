@@ -38,9 +38,8 @@ class ProjectSession {
         void (*publish)();  // republish live bindings after commit or rollback
         Protocol::GlobalLfoSettings (*read_global_lfo)() = nullptr;
         void (*restore_global_lfo)(const Protocol::GlobalLfoSettings&) = nullptr;
-        // Digest of the sequencer's edit state the foreground cannot see (pattern edits
-        // and the session transport settings); nullptr counts as constant.
-        uint32_t (*sequence_token)() = nullptr;
+        // Live counterpart to PatternExchange's captured revision and settings.
+        const Sequencer::SequencerTransport* transport = nullptr;
     };
     ProjectSession(SampleMemMgr&,
                    AudioEngine::SamplePool&,
@@ -82,6 +81,7 @@ class ProjectSession {
     bool BlocksEdits() const {
         return status_.busy || patterns_.BlocksEdits() || songs_.BlocksEdits();
     }
+    void SetRecoveryFailed(bool failed) { recovery_failed_ = failed; }
     bool Busy() const {
         return status_.busy || scene_status_.busy || patterns_.Busy() || songs_.Busy();
     }
@@ -127,7 +127,7 @@ class ProjectSession {
     void SoundsPath(char* out, size_t size, const char* leaf) const;
     void Baseline(bool sounds, bool sequence);
     uint32_t SoundsToken() const;
-    uint32_t SequenceToken() const;
+    uint32_t SequenceToken(bool captured = false) const;
     void ApplyTracksAndSequence();
     void ClearSounds();
     bool Allocate(uint32_t bytes, wxsamp_t&, void**);
@@ -166,6 +166,8 @@ class ProjectSession {
     bool scene_reply_ = false;
     bool clearing_ = false;  // Clear sounds waits for its Track stop
     // Unsaved-changes digests: baselines taken at the last Save / Load / New.
+    bool recovery_failed_ = false;
+    uint32_t captured_sequence_ = 0;
     bool baseline_valid_ = false;
     uint32_t sounds_baseline_ = 0, sequence_baseline_ = 0, dirty_tick_ = 0;
     uint32_t scene_revision_ = 0, scene_edits_ = 0;

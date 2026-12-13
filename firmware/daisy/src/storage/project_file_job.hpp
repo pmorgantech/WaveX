@@ -43,6 +43,8 @@ class ProjectFileJob {
     bool Commit();
     // Removes a held save's temporary file; false when the unlink failed.
     bool Discard();
+    // After Cancel(), a failed Bank rollback needs this marker on the next mount.
+    void LeaveForRecovery() { owned_temp_ = false; }
     bool Load(const char* name, Sequencer::Project& scratch);
     void Pump();
     void Cancel();

@@ -2496,22 +2496,29 @@ TEST_F(SfzLoaderTest, ProjectSaveOverwritesAtomicallyAndAFailedSaveLeavesThePrev
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, 1234);
+    // Fail both Project publication and rollback after swapping the Bank.
+    fs.renames.clear();
+    ASSERT_TRUE(session.Request(ProjectRequest(9, PROJECT_SAVE, "Set")));
+    for (unsigned i = 0; i < 40000 && session.Busy() && fs.renames.size() < 2; ++i) {
+        exchange.Process(transport);
+        session.Pump();
+    }
+    ASSERT_EQ(fs.renames.size(), 2u);
+    fs.rename_result = FR_DISK_ERR;
+    RunProject(session, exchange, transport);
+    fs.rename_result = FR_OK;
+    EXPECT_EQ(session.Status().error, PROJECT_IO);
+    EXPECT_NE(fs.GetFile("0:/wavex/projects/.Set-00000009.tmp"), nullptr);
+    EXPECT_NE(fs.GetFile("0:/wavex/projects/Set/.sounds-00000009.old"), nullptr);
+    EXPECT_FALSE(session.Request(ProjectRequest(10, PROJECT_SAVE, "Set")));
+    EXPECT_EQ(session.Status().error, PROJECT_IO);
 }
-WaveX::Sequencer::SequencerTransport* dirty_transport = nullptr;
-uint32_t DirtyTransportToken() {
-    const auto settings = dirty_transport->SessionSettings();
-    return dirty_transport->EditRevision() * 31u + settings.tempo_bpm_x100 +
-           settings.quantize * 7u + settings.input_mode * 13u + settings.clock_source * 17u;
-}
-// The Daisy owns the unsaved-changes state: sounds and sequence edits set their own
-// bits, Save / Load clear both, and New clears only the sequence's.
-TEST_F(SfzLoaderTest, DirtyStateTracksSoundsAndSequenceEditsAndClearsOnSaveLoadAndNew) {
+TEST_F(SfzLoaderTest, ProjectTracksMasterAndEditsAfterTheSavedSnapshot) {
     project_stop_allowed = true;
     ASSERT_TRUE(Load(0));
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
-    dirty_transport = &transport;
     MixerControlHandoff mixer;
     mixer.Init();
     WaveX::Storage::BankSession bank(
@@ -2524,7 +2531,67 @@ TEST_F(SfzLoaderTest, DirtyStateTracksSoundsAndSequenceEditsAndClearsOnSaveLoadA
         mixer,
         io_.data(),
         io_.size(),
-        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, &transport});
+    ASSERT_EQ(session.Dirty(), 0);
+    mixer.Update({MIX_OP_SET_MASTER, 0, 4500});
+    ASSERT_NE(mixer.Pending().master_gain, 1.f);
+    EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SEQUENCE) << "changing only master";
+    ASSERT_TRUE(session.Request(ProjectRequest(100, PROJECT_SAVE_COPY, "Gate")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(session.Current()->master_gain, mixer.Pending().master_gain);
+    transport.SetDrumTracks(0);
+    transport.ApplyTransport(
+        {SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 0, 12000, 0});
+    transport.RecordInput(0, 60, 1, 100, 1);
+    ASSERT_TRUE(session.Request(ProjectRequest(101, PROJECT_SAVE, "Gate")));
+    WaveX::Sequencer::TriggerEvent events[64];
+    for (int i = 0; i < 40000 && session.Status().progress < 60 && session.Busy(); ++i) {
+        exchange.Process(transport);
+        session.Pump();
+    }
+    ASSERT_TRUE(session.Busy());
+    ASSERT_EQ(session.Status().progress, 60);
+    for (int i = 0; i < 250; i++)
+        transport.Tick(events, 64);
+    transport.RecordInput(0, 60, 1, 0, 0);
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    auto saved = session.Current()->patterns[0].pattern.tracks[0].steps[0].notes[0].gate_ticks;
+    auto live = transport.pattern().tracks[0].steps[0].notes[0].gate_ticks;
+    ASSERT_NE(saved, live);
+    EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SEQUENCE) << "release after capture";
+    EXPECT_FALSE(session.Request(ProjectRequest(102, PROJECT_NEW)));
+    EXPECT_EQ(session.Status().error, PROJECT_UNSAVED);
+    ASSERT_TRUE(session.Request(ProjectRequest(103, PROJECT_SAVE, "Gate")));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[0].steps[0].notes[0].gate_ticks, live);
+}
+
+// The Daisy owns the unsaved-changes state: sounds and sequence edits set their own
+// bits, Save / Load clear both, and New clears only the sequence's.
+TEST_F(SfzLoaderTest, DirtyStateTracksSoundsAndSequenceEditsAndClearsOnSaveLoadAndNew) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(
+        memory_,
+        pool_,
+        bank,
+        exchange,
+        mixer,
+        io_.data(),
+        io_.size(),
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, &transport});
     constexpr uint8_t kSounds = PROJECT_DIRTY_SOUNDS, kSequence = PROJECT_DIRTY_SEQUENCE;
     EXPECT_EQ(session.Dirty(), 0);  // the state at boot is the baseline
     const auto save = [&](uint32_t id, uint8_t op, const char* name) {
@@ -2608,7 +2675,6 @@ TEST_F(SfzLoaderTest, DirtyStateTracksSoundsAndSequenceEditsAndClearsOnSaveLoadA
     RunProject(session, exchange, transport);
     EXPECT_EQ(session.Status().error, PROJECT_SOUNDS_MISSING);
     EXPECT_EQ(session.Dirty(), kSequence);
-    dirty_transport = nullptr;
 }
 // Stage 8a (decision 23): Clear all sounds empties both Pools and unbinds every Track,
 // leaves every sample loaded, and shows the sounds as unsaved afterwards.
@@ -2618,7 +2684,6 @@ TEST_F(SfzLoaderTest, ClearSoundsEmptiesBothPoolsUnbindsTracksAndKeepsSamples) {
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
-    dirty_transport = &transport;
     MixerControlHandoff mixer;
     mixer.Init();
     WaveX::Storage::BankSession bank(
@@ -2631,7 +2696,7 @@ TEST_F(SfzLoaderTest, ClearSoundsEmptiesBothPoolsUnbindsTracksAndKeepsSamples) {
         mixer,
         io_.data(),
         io_.size(),
-        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, &transport});
     constexpr uint8_t kSounds = PROJECT_DIRTY_SOUNDS, kSequence = PROJECT_DIRTY_SEQUENCE;
     const auto clear = [&](uint32_t id, uint8_t flags, bool external_busy = false) {
         auto request = ProjectRequest(id, PROJECT_CLEAR_SOUNDS);
@@ -2705,7 +2770,6 @@ TEST_F(SfzLoaderTest, ClearSoundsEmptiesBothPoolsUnbindsTracksAndKeepsSamples) {
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
     EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), presets);
-    dirty_transport = nullptr;
 }
 TEST_F(SfzLoaderTest, ProjectSessionRequiresAudioAcknowledgementAndRejectsCompetingJobs) {
     project_stop_allowed = false;
@@ -6734,7 +6798,6 @@ TEST_F(RomWaveformTest, InitSoundsAreTheCleanBaselineOfTheUnsavedChangesDigests)
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
-    dirty_transport = &transport;
     MixerControlHandoff mixer;
     mixer.Init();
     WaveX::Storage::BankSession bank(
@@ -6747,7 +6810,7 @@ TEST_F(RomWaveformTest, InitSoundsAreTheCleanBaselineOfTheUnsavedChangesDigests)
         mixer,
         io_.data(),
         io_.size(),
-        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, &transport});
     EXPECT_EQ(session.Dirty(), 0);
     EXPECT_EQ(session.Status().dirty, 0);
     // A real edit is seen against that baseline.
@@ -6755,7 +6818,6 @@ TEST_F(RomWaveformTest, InitSoundsAreTheCleanBaselineOfTheUnsavedChangesDigests)
     filter.cutoff_hz = 900;
     ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
     EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SOUNDS);
-    dirty_transport = nullptr;
 }
 
 TEST_F(RomWaveformTest, InitSoundsPlayEveryKeyInTuneFromTheRightOctaveTable) {
@@ -6909,7 +6971,6 @@ TEST_F(RomWaveformTest, ProjectRoundTripKeepsRomRefsAndTrackOneBinding) {
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
-    dirty_transport = &transport;
     MixerControlHandoff mixer;
     mixer.Init();
     WaveX::Storage::BankSession bank(
@@ -6922,7 +6983,7 @@ TEST_F(RomWaveformTest, ProjectRoundTripKeepsRomRefsAndTrackOneBinding) {
         mixer,
         io_.data(),
         io_.size(),
-        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, &transport});
     ASSERT_EQ(session.Dirty(), 0);
     ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Init project")));
     RunProject(session, exchange, transport);
@@ -6966,7 +7027,6 @@ TEST_F(RomWaveformTest, ProjectRoundTripKeepsRomRefsAndTrackOneBinding) {
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
     EXPECT_FALSE(SfzLoader::TrackLoaded(0));
-    dirty_transport = nullptr;
 }
 
 TEST_F(RomWaveformTest, RomPathsResolveInSfzFilesAndUnknownSpellingsAreMissing) {

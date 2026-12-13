@@ -82,16 +82,26 @@ void ProjectSession::SoundsPath(char* out, size_t size, const char* leaf) const 
 uint32_t ProjectSession::SoundsToken() const {
     return SfzLoader::SoundsEditToken(pool_);
 }
-uint32_t ProjectSession::SequenceToken() const {
+uint32_t ProjectSession::SequenceToken(bool captured) const {
     uint32_t hash = 2166136261u;
     const auto mix = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
     mix(SfzLoader::TracksEditToken());
     mix(mixer_.Revision());
+    // The Scene revision excludes master gain and Solo. Only master is saved.
+    uint32_t gain;
+    std::memcpy(&gain, &mixer_.Pending().master_gain, sizeof(gain));
+    mix(gain);
     mix(patterns_.Edits());
     mix(songs_.Edits());
     mix(scene_edits_);
-    if (boundary_.sequence_token)
-        mix(boundary_.sequence_token());
+    if (const auto* transport = boundary_.transport) {
+        const auto settings =
+            captured ? exchange_.capturedSettings() : transport->SessionSettings();
+        mix(captured ? exchange_.capturedEditRevision() : transport->EditRevision());
+        mix(settings.tempo_bpm_x100 | (static_cast<uint32_t>(settings.clock_source) << 16) |
+            (static_cast<uint32_t>(settings.input_mode) << 24));
+        mix(settings.quantize);
+    }
     if (boundary_.read_global_lfo) {
         const auto lfo = boundary_.read_global_lfo();
         uint32_t bits;
@@ -141,6 +151,10 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
     };
     if (Busy() || bank_.Busy() || external_busy || exchange_.state() != Exchange::State::Idle)
         return reject(PROJECT_BUSY);
+    // A second Save could leave two competing backups for the same Bank.
+    if (recovery_failed_ && (request.op == PROJECT_LOAD || request.op == PROJECT_SAVE ||
+                             request.op == PROJECT_SAVE_COPY))
+        return reject(PROJECT_IO);
     request_ = request;
     if (request.op == PROJECT_NEW || request.op == PROJECT_CLEAR_SOUNDS)
         request_.name[0] = 0;
@@ -269,12 +283,12 @@ void ProjectSession::Complete() {
     if (loaded) {
         Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
         status_.progress = 100;
-        // Saved or loaded: sounds and sequence now match the file. New clears the
-        // sequence and keeps the sounds, so only the sequence starts clean.
-        Baseline(request_.op != PROJECT_NEW, true);
-        status_.dirty = 0;
-        if (request_.op == PROJECT_NEW)
-            RefreshDirty();
+        const bool saved = request_.op == PROJECT_SAVE || request_.op == PROJECT_SAVE_COPY;
+        Baseline(request_.op != PROJECT_NEW, !saved);
+        // A live note release can extend a recorded gate during the card write.
+        if (saved)
+            sequence_baseline_ = captured_sequence_;
+        RefreshDirty();
     }
     reply_ = true;
     phase_ = Phase::Idle;
@@ -299,6 +313,7 @@ void ProjectSession::CaptureSession() {
     scratch_->clock_source = settings.clock_source;
     scratch_->input_mode = settings.input_mode;
     scratch_->quantize = settings.quantize;
+    captured_sequence_ = SequenceToken(true);
     if (boundary_.read_global_lfo)
         scratch_->global_lfo = boundary_.read_global_lfo();
     exchange_.Retire();
@@ -879,8 +894,11 @@ void ProjectSession::Pump() {
                               static_cast<unsigned long>(request_.request_id));
                 SoundsPath(old, sizeof(old), leaf);
                 SoundsPath(path, sizeof(path), Sequencer::kDefaultSoundsFile);
-                if (f_rename(old, path) != FR_OK)
+                if (f_rename(old, path) != FR_OK) {
+                    file_.LeaveForRecovery();
+                    recovery_failed_ = true;
                     result_ = PROJECT_IO;
+                }
                 sounds_old_ = false;
                 break;
             }

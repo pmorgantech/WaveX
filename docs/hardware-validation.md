@@ -1771,6 +1771,13 @@ backed-up card with spare capacity, serial logs and audio/DWT capture tools.
 Use distinct Project names for each run; WAV dependencies stay at their card
 paths. Preserve earlier files when testing failure/recovery.
 
+- [ ] Change only master gain, then try New. Save during live recording and
+  release a held melodic note after Pattern capture while the card is writing.
+  **Pass:** Both edits trigger the unsaved prompt. Saving again retains the final gate.
+- [ ] Interrupt overwrite after the Bank swap, induce a Project folder read error
+  at first mount, run Clean up card, then remount with reads restored.
+  **Pass:** The marker survives cleanup, Project file operations report I/O until
+  recovery, and the matching old Project and Bank reload together.
 - [ ] Build a session with multiple Tracks, edited filter/envelopes/Mono,
   MIDI routing, Track level/pan/manual mutes, master gain, tempo/input settings,
   groove, hidden steps and locks. Edit a referenced sample's trim/loop, gain,
