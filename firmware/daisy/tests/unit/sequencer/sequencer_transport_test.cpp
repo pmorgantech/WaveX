@@ -1227,6 +1227,64 @@ TEST(SequencerTransportTest, StepRecordOnAKitAdvancesAfterAllPadsLift) {
     EXPECT_TRUE(IsValidSeqNotes(reply));
 }
 
+TEST(SequencerTransportTest, SparseLockSlotsReachBothPadAndNoteTriggers) {
+    auto t = MakeTransport();
+    t.SetDrumTracks(1);
+    t.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 2, 99, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_NOTE_LANE, 1, 0, 0, 72 | (110 << 8), 96});
+    for (uint8_t track = 0; track < 2; ++track) {
+        t.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK_SLOT, track, 0, PARAM_FILTER_RESONANCE, 123, 0});
+        t.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK_SLOT, track, 0, PARAM_PAN, 23456, 2});
+        t.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK_SLOT, track, 0, PARAM_FILTER_CUTOFF, 9999, 3});
+        t.ApplyPatternOp({SEQ_OP_CLEAR_PARAM_LOCK, track, 0, PARAM_FILTER_RESONANCE, 0, 0});
+    }
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    const auto events = RunTicks(t, 1);
+    ASSERT_EQ(events.size(), 2u);
+    for (const auto& event: events) {
+        ASSERT_EQ(event.param_lock_count, 2);
+        EXPECT_EQ(event.param_locks[0].param_id, PARAM_PAN);
+        EXPECT_EQ(event.param_locks[0].value, 23456);
+        EXPECT_EQ(event.param_locks[1].param_id, PARAM_FILTER_CUTOFF);
+        EXPECT_EQ(event.param_locks[1].value, 9999);
+        SeqPatternSyncMessage page;
+        t.BuildPatternPage({1, event.track, 0, 0}, page);
+        EXPECT_EQ(page.steps[0].locks[0].parameter, 0);
+        EXPECT_EQ(page.steps[0].locks[2].parameter, PARAM_PAN);
+    }
+}
+
+TEST(SequencerTransportTest, LiveEraseCatchesBothStepsFiringAtTheSameFrame) {
+    auto t = MakeTransport();
+    for (uint8_t i = 0; i < 2; ++i) {
+        t.ApplyPatternOp({SEQ_OP_SET_PAD, 0, i, 2, 99, 0});
+        t.ApplyPatternOp({SEQ_OP_SET_STEP_MICRO, 0, i, 0, 0, static_cast<int16_t>(i ? -12 : 12)});
+    }
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_ERASE, 0, 12000, 0});
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 2, 1, 100, 1);
+    EXPECT_TRUE(RunTicks(t, 65).empty());  // both primary hits at frame 3000
+    for (uint8_t i = 0; i < 2; ++i) {
+        EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[i].pad_mask, 0);
+        EXPECT_EQ(t.pattern().tracks[0].steps[i].pad_mask, 0);
+    }
+}
+
+TEST(SequencerTransportTest, LiveEraseStopsAtTheQueuedPatternBoundary) {
+    auto t = MakeTransport();
+    WaveX::Sequencer::Pattern next{};
+    auto& step = next.tracks[0].steps[0];
+    step.on = true;
+    step.SetPad(2, 100);
+    auto* buffer = &next;
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_ERASE, 0, 12000, 0});
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 2, 1, 100, 1);
+    ASSERT_TRUE(t.LaunchPattern(buffer, 1));
+    const auto events = RunTicks(t, 2001);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events.front().frame, 96000u);
+    EXPECT_TRUE(t.PlaybackPattern().tracks[0].steps[0].PadOn(2));
+}
+
 TEST(SequencerTransportTest, LiveEraseOnAKitClearsOnlyTheHeldPad) {
     auto t = MakeTransport();
     auto& step = t.pattern().tracks[0].steps[0];

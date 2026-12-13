@@ -1369,6 +1369,9 @@ claimed sequencer retrigger pressure. Their numbers remain valid for that
 narrower scope. The corrected fixture uses note lanes and requires fresh loaded
 qualification; see the [correction and evidence](callback-performance-log.md#fixture-correction-and-sequencer-driven-qualification).
 
+- [ ] **005-erase** Set adjacent steps to +12 and −12 ticks at 120 BPM.
+  Hold the same pad through both in Erase under full load.
+  **Pass:** Both hits disappear before playback, with no callback overrun.
 - [ ] **005-stop — Stop without row readiness:** On identified paired images,
   start a Pattern, delay/drop row readbacks and change Track/step windows.
   Press Stop in Grid and Locks while the rows remain unreadable. Repeat with
@@ -4428,6 +4431,9 @@ pass does not close recovery or other physical acceptance.
 
 Setup: matched images, a modulated Voice, wired encoders, MIDI input and a
 one-step Pattern. Preserve image hashes and console/render logs.
+
+- [ ] Set Pan in lock slot 3, clear slots 1 and 2, and play kit and melodic steps.
+  **Pass:** Pan remains audible and in slot 3 after Save and Load.
 
 2026-09-28 invariant-preparation update: host tests preserve all waveform/division,
 rate/tick, settings/restore, restart and fine/coarse tempo transitions. Two combined

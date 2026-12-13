@@ -52,7 +52,9 @@ visible lock slots; an empty slot chooses the first unused supported parameter.
 Release, lost press, navigation, Track changes, disconnect or a replacement
 Pattern epoch cancels the hold. Explicit-step writes use the existing scoped
 Pattern edit contract, so a delayed operation cannot edit a replacement Pattern.
-The lock editor remains available after release. Physical encoder feel and
+The lock editor remains available after release. Playback collects all occupied
+slots in order, including slots after a gap. Clearing a slot preserves the other
+slot numbers. Physical encoder feel and
 press-to-panel latency remain hardware checks.
 
 ## 2. Parameter locks

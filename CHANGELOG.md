@@ -289,6 +289,8 @@ versioning and release process.
 
 ### Fixed
 
+- Daisy plays locks after empty slots and applies Live Erase to every step due in a block.
+
 - Daisy preserves interrupted Project Save markers across recovery errors and card cleanup.
   Master gain and recorded gates changed after capture now trigger the unsaved prompt.
 

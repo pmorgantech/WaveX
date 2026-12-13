@@ -702,29 +702,20 @@ class SequencerTransport {
         ServiceClockOutput();
         if (song_project_ && scheduler_.IsPlaying() && !scheduler_.HasQueuedPattern())
             ArmSongBoundary();
-        uint8_t erase_step = 0;
-        if (!song_project_ && input_mode_ == Protocol::SEQ_INPUT_LIVE_ERASE &&
-            scheduler_.StepDueThisBlock(recorder_.Track(), erase_step) &&
-            erase_step < pending_pattern_->length) {
-            // Erase the step this Track fires in the coming block, before the
-            // scheduler reads it. The playing Pattern's own timing (swing and
-            // micro offset included) picks it, so an uncommitted length or
-            // scale edit cannot aim it, and an early step is not missed.
-            SyncPendingTrack(recorder_.Track());
-            if (recorder_.Erase(
-                    *pending_pattern_, erase_step, RowIsDrum(drum_tracks_, recorder_.Track()))) {
-                active_pattern_->tracks[recorder_.Track()].steps[erase_step] =
-                    pending_pattern_->tracks[recorder_.Track()].steps[erase_step];
-                row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
-                ++row_revision_[recorder_.Track()];
-                ++pattern_revision_;
-                ++edit_revision_;
-            }
-        }
         size_t count;
         {
             CALLBACK_DETAIL_SCOPE(SeqSchedule);
-            count = scheduler_.Process(out_events, max_events);
+            if (!song_project_ && input_mode_ == Protocol::SEQ_INPUT_LIVE_ERASE) {
+                const SequencerScheduler::StepEdit erase{
+                    this,
+                    [](void* self, uint8_t step) {
+                        static_cast<SequencerTransport*>(self)->EraseStep(step);
+                    },
+                    recorder_.Track()};
+                count = scheduler_.Process(out_events, max_events, &erase);
+            } else {
+                count = scheduler_.Process(out_events, max_events);
+            }
         }
         if (song_project_ && !song_exit_pending_) {
             if (scheduler_.SwitchedPattern()) {
@@ -924,6 +915,22 @@ class SequencerTransport {
     const TempoFollower& follower() const { return follower_; }
 
    private:
+    void EraseStep(uint8_t step) {
+        if (step >= pending_pattern_->length)
+            return;
+        const uint8_t track = recorder_.Track();
+        SyncPendingStep(track, step);
+        const bool drum = RowIsDrum(drum_tracks_, track);
+        // Apply matching erasures independently so other pending edits still
+        // wait for their grid boundary.
+        recorder_.Erase(*active_pattern_, step, drum);
+        if (recorder_.Erase(*pending_pattern_, step, drum)) {
+            ++row_revision_[track];
+            ++pattern_revision_;
+            ++edit_revision_;
+        }
+    }
+
     void EmitClock(uint8_t event, uint16_t spp = 0) {
         auto control = output_control_.load(std::memory_order_relaxed);
         if (event == Protocol::MIDI_CLK_TICK) {

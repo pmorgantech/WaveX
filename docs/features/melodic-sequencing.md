@@ -114,7 +114,8 @@ existing transport field. Half-step capture uses the step's shared micro-offset.
   The replaced capture loses its lane ownership, so its later release cannot
   rewrite the replacement's duration.
 - **Erase:** hold pitches while the playhead passes to clear matching lanes on
-  the armed Track. Other pitches/Tracks are preserved. Monitoring remains live.
+  the armed Track. Erase applies before each primary hit, including adjacent steps
+  shifted onto the same frame. Other pitches/Tracks are preserved. Monitoring remains live.
 - **Kit Tracks:** when the armed Track's Voice is a kit, the same modes set
   the pad bit and that pad's velocity on the quantized step instead of writing a
   lane (pad = note - `VOICE_PAD_FIRST_NOTE`; notes outside the sixteen pads are

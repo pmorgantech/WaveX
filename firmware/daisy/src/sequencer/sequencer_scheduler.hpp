@@ -294,18 +294,13 @@ class SequencerScheduler {
     // is being scheduled.
     bool ProcessedStepBoundary() const { return processed_step_boundary_; }
 
-    // The step `track` fires next, when that falls in the coming block.
-    bool StepDueThisBlock(uint8_t track, uint8_t& step) const {
-        if (!playing_ || !pattern_ || pattern_->length == 0 || track >= kMaxTracks)
-            return false;
-        const TrackState& ts = track_state_[track];
-        if (queued_pattern_ && StepBoundaryTicks(ts.step_index, ts.loop_count) >= queued_tick_)
-            return false;
-        if (TickToFrame(ts.next_trigger_tick) >= frame_counter_ + block_size_)
-            return false;
-        step = ts.step_index;
-        return true;
-    }
+    // Optional edit of the outgoing Pattern on each primary hit. The scheduler
+    // owns the timing decision, including simultaneous steps and launch splits.
+    struct StepEdit {
+        void* context;
+        void (*apply)(void*, uint8_t);
+        uint8_t track;
+    };
 
     // Advances by exactly one control tick (one audio block). Appends any
     // triggers that fall within this tick to `out_events` (capacity
@@ -313,7 +308,7 @@ class SequencerScheduler {
     // determinism), and returns the count written. No-op (returns 0)
     // if stopped or no pattern is set.
     WAVEX_ITCM_CODE_NAMED("scheduler.Process")
-    size_t Process(TriggerEvent* out_events, size_t max_events) {
+    size_t Process(TriggerEvent* out_events, size_t max_events, const StepEdit* edit = nullptr) {
         processed_step_boundary_ = false;
         switched_pattern_ = false;
         if (!playing_ || !pattern_ || pattern_->length == 0)
@@ -322,17 +317,17 @@ class SequencerScheduler {
         // The callback supplies the full bounded capacity. Every live slot is
         // assigned a complete MakeEvent value before sorting or consumption.
         if (max_events >= kMaxEventsPerTick)
-            return ProcessEvents(out_events);
-        return ProcessTruncated(out_events, max_events);
+            return ProcessEvents(out_events, edit);
+        return ProcessTruncated(out_events, max_events, edit);
     }
 
    private:
     // Small callers still need the earliest events after sorting all admitted
     // candidates, not the first tracks traversed. Keep their staging off the
     // normal callback path, including the zero-capacity clock-only case.
-    size_t ProcessTruncated(TriggerEvent* out_events, size_t max_events) {
+    size_t ProcessTruncated(TriggerEvent* out_events, size_t max_events, const StepEdit* edit) {
         TriggerEvent local[kMaxEventsPerTick];
-        const size_t count = ProcessEvents(local);
+        const size_t count = ProcessEvents(local, edit);
         const size_t n = std::min(count, max_events);
         for (size_t i = 0; i < n; ++i)
             out_events[i] = local[i];
@@ -340,7 +335,7 @@ class SequencerScheduler {
     }
 
     WAVEX_ITCM_CODE_NAMED("scheduler.ProcessEvents")
-    size_t ProcessEvents(TriggerEvent* local) {
+    size_t ProcessEvents(TriggerEvent* local, const StepEdit* edit) {
         const uint64_t block_start_frame = frame_counter_;
         const uint64_t block_end_frame = block_start_frame + block_size_;  // exclusive
 
@@ -350,7 +345,7 @@ class SequencerScheduler {
         if (queued_pattern_ && boundary < block_end_frame) {
             const auto split = std::max(block_start_frame, boundary);
             if (split > block_start_frame)
-                AppendRange(local, local_count, block_start_frame, split);
+                AppendRange(local, local_count, block_start_frame, split, edit);
             if (queued_stop_) {
                 Stop();
             } else {
@@ -364,10 +359,10 @@ class SequencerScheduler {
                 for (uint8_t t = 0; t < kMaxTracks; ++t)
                     RescheduleTrack(t, 0, 0);
                 switched_pattern_ = true;
-                AppendRange(local, local_count, split, block_end_frame);
+                AppendRange(local, local_count, split, block_end_frame, nullptr);
             }
         } else
-            AppendRange(local, local_count, block_start_frame, block_end_frame);
+            AppendRange(local, local_count, block_start_frame, block_end_frame, edit);
 
         const auto before = [](const TriggerEvent& a, const TriggerEvent& b) {
             if (a.frame != b.frame)
@@ -430,7 +425,8 @@ class SequencerScheduler {
     void AppendRange(TriggerEvent* local,
                      size_t& local_count,
                      uint64_t block_start_frame,
-                     uint64_t block_end_frame) {
+                     uint64_t block_end_frame,
+                     const StepEdit* edit) {
         AdvancePlayhead(block_end_frame);
         for (uint8_t t = 0; t < kMaxTracks; ++t) {
             TrackState& ts = track_state_[t];
@@ -464,7 +460,6 @@ class SequencerScheduler {
                                                              Protocol::VOICE_PAD_FIRST_NOTE + pad,
                                                              true,
                                                              nullptr,
-                                                             0,
                                                              frame);
                         }
                     }
@@ -481,7 +476,9 @@ class SequencerScheduler {
                 if (tframe >= block_end_frame)
                     break;
 
-                // Primary step boundary reached.
+                // A retrig inherits its primary hit. Only edit each primary.
+                if (edit && edit->track == t)
+                    edit->apply(edit->context, ts.step_index);
                 const Step& step = track.steps[ts.step_index];
                 const uint8_t len = PatternLength();
                 uint8_t next_step = static_cast<uint8_t>(ts.step_index + 1);
@@ -495,6 +492,7 @@ class SequencerScheduler {
                 bool scheduled_retrig = false;
                 if (track.enabled && step.on) {
                     if (NextRandomPercent() < step.probability) {
+                        const TriggerLocks locks(step);
                         if (!RowIsDrum(drum_tracks_, t)) {
                             for (uint8_t lane = 0;
                                  lane < kNoteLanes && local_count < kMaxEventsPerTick;
@@ -509,8 +507,7 @@ class SequencerScheduler {
                                     n.velocity,
                                     n.note,
                                     false,
-                                    step.param_locks,
-                                    CountLocks(step),
+                                    &locks,
                                     ClampFrame(tframe, block_start_frame, block_end_frame));
                                 e.tick = ts.next_trigger_tick;
                                 e.gate_ticks = n.gate_ticks;
@@ -525,7 +522,6 @@ class SequencerScheduler {
                             // apply to the whole step.
                             const uint64_t frame =
                                 ClampFrame(tframe, block_start_frame, block_end_frame);
-                            const uint8_t locks = CountLocks(step);
                             uint16_t fired = 0;
                             for (uint8_t pad = 0; pad < kPadCount; ++pad) {
                                 const uint8_t velocity = step.PadVelocity(pad);
@@ -539,8 +535,7 @@ class SequencerScheduler {
                                                   velocity,
                                                   Protocol::VOICE_PAD_FIRST_NOTE + pad,
                                                   false,
-                                                  step.param_locks,
-                                                  locks,
+                                                  &locks,
                                                   frame);
                             }
                             if (fired && step.retrig_count > 0 && step.retrig_rate_ticks > 0) {
@@ -739,24 +734,24 @@ class SequencerScheduler {
             ts.retrig_clip_tick = std::min(ts.retrig_clip_tick, ts.next_trigger_tick);
     }
 
-    static uint8_t CountLocks(const Step& step) {
-        uint8_t n = 0;
-        for (const auto& lock: step.param_locks) {
-            if (lock.param_id != 0)
-                ++n;
-            else
-                break;
+    // Slot indices are stable in the editor and on disk. Pack only the
+    // trigger payload, once per step for all pads or melodic lanes.
+    struct TriggerLocks {
+        ParamLock values[kMaxParamLocks];
+        uint8_t count = 0;
+        explicit TriggerLocks(const Step& step) {
+            for (const auto& lock: step.param_locks)
+                if (lock.param_id)
+                    values[count++] = lock;
         }
-        return n;
-    }
+    };
 
     static TriggerEvent MakeEvent(uint8_t track,
                                   uint8_t step,
                                   uint8_t velocity,
                                   uint8_t note,
                                   bool is_retrig,
-                                  const ParamLock* locks,
-                                  uint8_t lock_count,
+                                  const TriggerLocks* locks,
                                   uint64_t frame) {
         TriggerEvent ev;
         ev.track = track;
@@ -765,9 +760,9 @@ class SequencerScheduler {
         ev.note = note;
         ev.is_retrig = is_retrig;
         ev.frame = frame;
-        ev.param_lock_count = lock_count;
-        for (uint8_t i = 0; i < lock_count && i < kMaxParamLocks; ++i)
-            ev.param_locks[i] = locks[i];
+        ev.param_lock_count = locks ? locks->count : 0;
+        for (uint8_t i = 0; i < ev.param_lock_count; ++i)
+            ev.param_locks[i] = locks->values[i];
         return ev;
     }
 
