@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Process lists its operations in one scrolling list grouped by machine
+  (Edit, Mirage, Emulator II, Emax, DSS-1) instead of stepping through them
+  with `< Operation` / `Operation >`. Turn the encoder or tap to choose, then
+  click the encoder or press Process. A running job shows a spinner, a
+  progress bar and its percentage.
+
 - Daisy runs a sequencer context: a PendSV handler at priority 7, below the
   audio interrupt, which the callback pends after each block (roadmap 2.S
   S2). It prepares the next block one block ahead into a two-slot ring in D2

@@ -414,7 +414,13 @@ EII preparation lives only in Process (below); Save As has no EII option. See
 and HV-043.
 
 Key Map / Pad Map → Shift → Process now opens the selected zone's resident
-processing page. Completed edits become playable immediately, Undo restores the
+processing page. Its operations are one scrolling list grouped Edit, Ensoniq
+Mirage, E-mu Emulator II, E-mu Emax and Korg DSS-1 (2026-12-13). The encoder
+or a tap picks a row, the list stops at both ends, and the encoder click or
+Process runs it. Softkeys are Hear original/processed (slot 0), Process or
+Cancel process (3, primary), Undo (4) and Save sample... (5); slots 1–2 stay
+free. While a job runs, a spinner, a bar and the Daisy's percentage show its
+progress. Completed edits become playable immediately, Undo restores the
 preceding sample, and Save sample persists the current PCM separately. Shift →
 Waveform opens the current result. GET polling is correlated, stale state disables
 mutations, reconnects do not replay processing and unchanged replies do not redraw

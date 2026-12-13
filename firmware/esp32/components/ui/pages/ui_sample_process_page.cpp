@@ -11,25 +11,49 @@
 #include "ui_name_sheet.h"
 #include "ui_theme.h"
 
+#include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 namespace wavex_ui {
 namespace {
 using namespace WaveX::Protocol;
-constexpr uint8_t kOperations[] = {
-    SAMPLE_PROCESS_NORMALIZE, SAMPLE_PROCESS_REVERSE,  SAMPLE_PROCESS_TRIM,
-    SAMPLE_PROCESS_GAIN,      SAMPLE_PROCESS_FADES,    SAMPLE_PROCESS_EII,
-    SAMPLE_PROCESS_EMAX_10K,  SAMPLE_PROCESS_EMAX_15K, SAMPLE_PROCESS_EMAX_20K,
-    SAMPLE_PROCESS_EMAX,      SAMPLE_PROCESS_EMAX_31K, SAMPLE_PROCESS_EMAX_42K,
-    SAMPLE_PROCESS_DSS1_48K,  SAMPLE_PROCESS_DSS1,     SAMPLE_PROCESS_DSS1_24K,
-    SAMPLE_PROCESS_DSS1_16K,  SAMPLE_PROCESS_DSS1_10,  SAMPLE_PROCESS_DSS1_8,
-    SAMPLE_PROCESS_DSS1_7,    SAMPLE_PROCESS_DSS1_6,   SAMPLE_PROCESS_MIRAGE};
-uint8_t nextOperation(uint8_t current, int delta) {
-    constexpr int count = sizeof(kOperations) / sizeof(kOperations[0]);
-    for (int i = 0; i < count; ++i)
-        if (kOperations[i] == current)
-            return kOperations[(i + count + delta) % count];
-    return kOperations[0];
+// The operation list, in display order. A row with a group starts a section;
+// the list's selection never lands on a header.
+struct Entry {
+    uint8_t op;
+    const char* group;  // non-null on a section's first row
+    const char* label;  // the row text within its section
+};
+constexpr Entry kEntries[] = {
+    {SAMPLE_PROCESS_NORMALIZE, "EDIT", "Normalize"},
+    {SAMPLE_PROCESS_REVERSE, nullptr, "Reverse"},
+    {SAMPLE_PROCESS_TRIM, nullptr, "Trim"},
+    {SAMPLE_PROCESS_GAIN, nullptr, "Print gain"},
+    {SAMPLE_PROCESS_FADES, nullptr, "Print fades"},
+    {SAMPLE_PROCESS_MIRAGE, "ENSONIQ MIRAGE", "29.4 kHz / 8-bit linear"},
+    {SAMPLE_PROCESS_EII, "E-MU EMULATOR II", "27.778 kHz / DPCM"},
+    {SAMPLE_PROCESS_EMAX_10K, "E-MU EMAX", "10 kHz / log-DPCM"},
+    {SAMPLE_PROCESS_EMAX_15K, nullptr, "15.625 kHz / log-DPCM"},
+    {SAMPLE_PROCESS_EMAX_20K, nullptr, "20 kHz / log-DPCM"},
+    {SAMPLE_PROCESS_EMAX, nullptr, "27.778 kHz / log-DPCM"},
+    {SAMPLE_PROCESS_EMAX_31K, nullptr, "31.25 kHz / log-DPCM"},
+    {SAMPLE_PROCESS_EMAX_42K, nullptr, "41.667 kHz / log-DPCM"},
+    {SAMPLE_PROCESS_DSS1_48K, "KORG DSS-1", "48 kHz / 12-bit"},
+    {SAMPLE_PROCESS_DSS1, nullptr, "32 kHz / 12-bit"},
+    {SAMPLE_PROCESS_DSS1_24K, nullptr, "24 kHz / 12-bit"},
+    {SAMPLE_PROCESS_DSS1_16K, nullptr, "16 kHz / 12-bit"},
+    {SAMPLE_PROCESS_DSS1_10, nullptr, "32 kHz / DAC 10-bit"},
+    {SAMPLE_PROCESS_DSS1_8, nullptr, "32 kHz / DAC 8-bit"},
+    {SAMPLE_PROCESS_DSS1_7, nullptr, "32 kHz / DAC 7-bit"},
+    {SAMPLE_PROCESS_DSS1_6, nullptr, "32 kHz / DAC 6-bit"},
+};
+constexpr int kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
+int entryOf(uint8_t op) {
+    for (int i = 0; i < kEntryCount; ++i)
+        if (kEntries[i].op == op)
+            return i;
+    return 0;
 }
 bool isEmax(uint8_t op) {
     return op == SAMPLE_PROCESS_EMAX ||
@@ -89,6 +113,26 @@ const char* operation(uint8_t op) {
             return "Process";
     }
 }
+// What the selected operation does, and which Osc playback completes it.
+const char* detail(uint8_t op) {
+    switch (op) {
+        case SAMPLE_PROCESS_MIRAGE:
+            return "Capture approximation; preserves level, so normalize separately.\n"
+                   "Pair with Osc > Use Mirage for its playback.";
+        case SAMPLE_PROCESS_EII:
+            return "Capture approximation with peak normalization.\n"
+                   "Pair with Osc > Use EII for its playback.";
+        default:
+            break;
+    }
+    if (isEmax(op))
+        return "Capture approximation with peak normalization.\n"
+               "There is no Emax playback mode: use Interp or Held.";
+    if (IsSampleProcessCapture(op))
+        return "Capture approximation; preserves level, so normalize separately.\n"
+               "Pair with Osc > Use DSS-1 for its playback.";
+    return "Edits a copy of this zone's sample. The original stays in RAM.";
+}
 const char* error(uint8_t code) {
     switch (code) {
         case SAMPLE_PROCESS_OK:
@@ -139,14 +183,7 @@ class SampleProcessPage : public UIPage {
     void onEnter(lv_obj_t* parent) override {
         if (follow_cursor_)
             bindCursor();
-        root_ = lv_obj_create(parent);
-        ui_theme_apply_container_style(root_, false);
-        lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
-        lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
-        label_ = lv_label_create(root_);
-        ui_theme_apply_label_style(label_, false);
-        lv_obj_set_pos(label_, UI_MARGIN_X, UI_PADDING_LARGE);
-        lv_obj_set_width(label_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
+        build(parent);
         valid_ = false;
         if (has_voice_)
             read();
@@ -165,8 +202,33 @@ class SampleProcessPage : public UIPage {
         nameSheetClose(sheet_);
         if (root_)
             lv_obj_delete(root_);
-        root_ = label_ = nullptr;
+        root_ = list_ = title_ = detail_ = state_ = memory_ = progress_ = bar_ = percent_ =
+            spinner_ = nullptr;
+        rows_.fill(nullptr);
         valid_ = false;
+    }
+    // The encoder walks the list; its click (or Select) runs the selection.
+    void onInput(const InputEvent& e) override {
+        if (sheet_.open())
+            return;
+        const bool encoder = e.type == InputType::EncoderLeft ||
+                             e.type == InputType::EncoderRight || e.type == InputType::EncoderUp ||
+                             e.type == InputType::EncoderDown;
+        if (encoder)
+            select(entry_ + (e.steps() > 0 ? 1 : -1));
+        else if ((e.type == InputType::EncoderClick || e.type == InputType::ButtonPress) && ready())
+            send(op_);
+    }
+    const char* contextLine() const override {
+        static char line[32];
+        if (!has_voice_)
+            return nullptr;
+        std::snprintf(line,
+                      sizeof(line),
+                      "Voice %u / Zone %u",
+                      static_cast<unsigned>(address_.voice + 1),
+                      static_cast<unsigned>(address_.zone + 1));
+        return line;
     }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -180,24 +242,13 @@ class SampleProcessPage : public UIPage {
                    [this] { send(SAMPLE_PROCESS_SWAP); },
                    ready() && status_.ab != SAMPLE_PROCESS_AB_NONE,
                    "Process first"};
-        keys[1] = {"< Operation",
-                   [this] {
-                       op_ = nextOperation(op_, -1);
-                       render();
-                   },
-                   ready(),
-                   "Waiting / processing"};
-        keys[2] = {"Operation >",
-                   [this] {
-                       op_ = nextOperation(op_, 1);
-                       render();
-                   },
-                   ready(),
-                   "Waiting / processing"};
+        // The list picks the operation, so slots 1-2 stay free.
         keys[3] = {status_.busy ? "Cancel process" : "Process",
                    [this] { send(status_.busy ? SAMPLE_PROCESS_CANCEL : op_); },
                    fresh() && (status_.busy || ready()),
                    "Waiting for backend"};
+        if (!status_.busy)
+            keys[3].role = SoftkeyRole::Primary;
         keys[4] = {"Undo",
                    [this] { send(SAMPLE_PROCESS_UNDO); },
                    ready() && status_.undo,
@@ -244,7 +295,7 @@ class SampleProcessPage : public UIPage {
         unsigned op = 0;
         if (std::sscanf(args, "PROCESS %u", &op) == 1 && op <= UINT8_MAX &&
             IsSampleProcessRender(static_cast<uint8_t>(op))) {
-            op_ = op;
+            select(entryOf(static_cast<uint8_t>(op)));
             send(op_);
         } else if (!std::strcmp(args, "UNDO"))
             send(SAMPLE_PROCESS_UNDO);
@@ -283,8 +334,10 @@ class SampleProcessPage : public UIPage {
         r.request_id = op == SAMPLE_PROCESS_CANCEL ? status_.active_request_id : nextId();
         detail::CopyWireString(r.name, sizeof(r.name), name);
         if (inter_mcu_send_sample_process_op(r) == ESP_OK) {
-            if (op != SAMPLE_PROCESS_CANCEL)
+            if (op != SAMPLE_PROCESS_CANCEL) {
                 mutation_.Sent(r, lv_tick_get());
+                running_op_ = op;
+            }
             read();
         }
         render();
@@ -324,10 +377,155 @@ class SampleProcessPage : public UIPage {
             read();
         render();
     }
+    // Two columns: the scrolling operation list, and the selection's detail
+    // with the job's progress. Built once; render() only updates text.
+    void build(lv_obj_t* parent) {
+        constexpr int32_t kListW = 520, kHintH = 34;
+        constexpr int32_t kBodyH = UI_CONTENT_HEIGHT - 2 * UI_PAGE_PAD - kHintH;
+        root_ = lv_obj_create(parent);
+        ui_theme_apply_container_style(root_, false);
+        lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
+        lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
+
+        list_ = lv_obj_create(root_);
+        ui_theme_apply_container_style(list_, true);
+        lv_obj_set_pos(list_, UI_PAGE_PAD, UI_PAGE_PAD);
+        lv_obj_set_size(list_, kListW, kBodyH);
+        lv_obj_set_style_pad_all(list_, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(list_, 4, LV_PART_MAIN);
+        lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_scroll_dir(list_, LV_DIR_VER);
+        for (int i = 0; i < kEntryCount; ++i) {
+            if (kEntries[i].group) {
+                lv_obj_t* header = lv_label_create(list_);
+                lv_label_set_text(header, kEntries[i].group);
+                lv_obj_set_style_text_font(header, UI_FONT_LABEL, LV_PART_MAIN);
+                lv_obj_set_style_text_color(header, UI_COLOR_DIM, LV_PART_MAIN);
+                lv_obj_set_style_pad_top(header, i ? 12 : 2, LV_PART_MAIN);
+            }
+            lv_obj_t* row = lv_obj_create(list_);
+            lv_obj_set_size(row, lv_pct(100), 64);
+            lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_radius(row, 8, LV_PART_MAIN);
+            lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+            lv_obj_set_style_border_color(row, UI_COLOR_LINE, LV_PART_MAIN);
+            lv_obj_set_user_data(row, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
+            lv_obj_add_event_cb(
+                row,
+                [](lv_event_t* e) {
+                    auto* page = static_cast<SampleProcessPage*>(lv_event_get_user_data(e));
+                    auto* target = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
+                    page->select(
+                        static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(target))));
+                },
+                LV_EVENT_CLICKED,
+                this);
+            lv_obj_t* text = lv_label_create(row);
+            lv_label_set_text(text, kEntries[i].label);
+            lv_obj_set_style_text_font(text, UI_FONT_BODY, LV_PART_MAIN);
+            lv_obj_align(text, LV_ALIGN_LEFT_MID, 8, 0);
+            rows_[static_cast<size_t>(i)] = row;
+            paintRow(i, false);
+        }
+
+        const int32_t x = UI_PAGE_PAD * 2 + kListW, w = UI_CONTENT_WIDTH - x - UI_PAGE_PAD;
+        const auto text = [&](const lv_font_t* font, lv_color_t color, int32_t y) {
+            lv_obj_t* label = lv_label_create(root_);
+            lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
+            lv_obj_set_style_text_color(label, color, LV_PART_MAIN);
+            lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(label, w);
+            lv_obj_set_pos(label, x, y);
+            lv_label_set_text(label, "");
+            return label;
+        };
+        title_ = text(UI_FONT_HEADING, UI_COLOR_FG, UI_PAGE_PAD + 4);
+        detail_ = text(UI_FONT_BODY, UI_COLOR_DIM, UI_PAGE_PAD + 56);
+        state_ = text(UI_FONT_BODY, UI_COLOR_FG, UI_PAGE_PAD + 176);
+
+        // Progress: a spinner says the job is alive even before its first
+        // percentage arrives; the bar and figure follow the Daisy's report.
+        progress_ = lv_obj_create(root_);
+        ui_theme_apply_container_style(progress_, false);
+        lv_obj_remove_flag(progress_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_pos(progress_, x, UI_PAGE_PAD + 290);
+        lv_obj_set_size(progress_, w, 64);
+        spinner_ = lv_spinner_create(progress_);
+        lv_obj_set_size(spinner_, 48, 48);
+        lv_obj_align(spinner_, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_set_style_arc_color(spinner_, UI_COLOR_ACCENT, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(spinner_, 5, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(spinner_, 5, LV_PART_MAIN);
+        bar_ = lv_bar_create(progress_);
+        lv_bar_set_range(bar_, 0, 100);
+        lv_obj_set_size(bar_, w - 64 - 112, 16);
+        lv_obj_align(bar_, LV_ALIGN_LEFT_MID, 64, 0);
+        // The track must read against the page: an opaque line-coloured well.
+        lv_obj_set_style_bg_color(bar_, UI_COLOR_LINE, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(bar_, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(bar_, UI_COLOR_ACCENT, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(bar_, LV_OPA_COVER, LV_PART_INDICATOR);
+        lv_obj_remove_flag(bar_, LV_OBJ_FLAG_CLICKABLE);
+        percent_ = lv_label_create(progress_);
+        lv_obj_set_style_text_font(percent_, UI_FONT_MONO_VALUE, LV_PART_MAIN);
+        lv_obj_set_style_text_color(percent_, UI_COLOR_FG, LV_PART_MAIN);
+        lv_obj_align_to(percent_, bar_, LV_ALIGN_OUT_RIGHT_MID, 16, 0);
+        lv_label_set_text(percent_, "");
+        lv_obj_add_flag(progress_, LV_OBJ_FLAG_HIDDEN);
+
+        memory_ = text(UI_FONT_BODY, UI_COLOR_WARN, UI_PAGE_PAD + 370);
+
+        lv_obj_t* hint = lv_label_create(root_);
+        lv_obj_set_style_text_font(hint, UI_FONT_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(hint, UI_COLOR_DIM, LV_PART_MAIN);
+        lv_obj_set_pos(hint, UI_PAGE_PAD, UI_CONTENT_HEIGHT - UI_PAGE_PAD - kHintH + 8);
+        lv_label_set_text(hint,
+                          "Turn or tap to choose; click or Process makes a copy. Hear original / "
+                          "Hear processed compare; Undo drops the copy.");
+        select(entry_);
+    }
+    void paintRow(int i, bool selected) {
+        lv_obj_t* row = rows_[static_cast<size_t>(i)];
+        if (!row)
+            return;
+        lv_obj_set_style_bg_color(row, selected ? UI_COLOR_ACCENT : UI_COLOR_CARD, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_text_color(
+            lv_obj_get_child(row, 0), selected ? UI_COLOR_ACCENT_FG : UI_COLOR_FG, LV_PART_MAIN);
+    }
+    // Lists stop at their ends rather than wrapping.
+    void select(int entry) {
+        entry = entry < 0 ? 0 : entry >= kEntryCount ? kEntryCount - 1 : entry;
+        if (entry != entry_)
+            paintRow(entry_, false);
+        entry_ = entry;
+        op_ = kEntries[entry].op;
+        paintRow(entry_, true);
+        if (lv_obj_t* row = rows_[static_cast<size_t>(entry_)])
+            lv_obj_scroll_to_view(row, LV_ANIM_ON);
+        render();
+    }
+    static void setText(lv_obj_t* label, const char* text) {
+        if (label && std::strcmp(lv_label_get_text(label), text))
+            lv_label_set_text(label, text);
+    }
+    static void setHidden(lv_obj_t* obj, bool hidden) {
+        if (obj && lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) != hidden) {
+            if (hidden)
+                lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+            else
+                lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     void render() {
+        if (!root_)
+            return;
+        setText(title_, operation(op_));
+        setText(detail_, detail(op_));
         if (!has_voice_) {
-            if (label_ && std::strcmp(lv_label_get_text(label_), kNoVoice))
-                lv_label_set_text(label_, kNoVoice);
+            setText(state_, kNoVoice);
+            setHidden(progress_, true);
+            setText(memory_, "");
             return;
         }
         // Replaced PCM is freed only when nothing plays; say so when memory is short.
@@ -339,45 +537,48 @@ class SampleProcessPage : public UIPage {
             const uint32_t tenths = (mem.retired_bytes / 1024u * 10u + 512u) / 1024u;
             std::snprintf(memory,
                           sizeof(memory),
-                          "\n\nSample memory is low. Stop playback to free %u.%u MB of replaced "
+                          "Sample memory is low. Stop playback to free %u.%u MB of replaced "
                           "samples.",
                           static_cast<unsigned>(tenths / 10u),
                           static_cast<unsigned>(tenths % 10u));
         } else if (UINavigator::instance().sampleMemoryLow()) {
-            std::snprintf(memory, sizeof(memory), "\n\nSample memory is low.");
+            std::snprintf(memory, sizeof(memory), "Sample memory is low.");
         }
-        char text[896];
-        std::snprintf(
-            text,
-            sizeof(text),
-            "Voice %u / Zone %u\n\n%s\n%s\n\n%s%s\n\n%s%s%s\n%s",
-            address_.voice + 1,
-            address_.zone + 1,
-            operation(op_),
-            IsSampleProcessCapture(op_) ? (op_ == SAMPLE_PROCESS_EII || isEmax(op_)
-                                               ? "Capture approximation with peak normalization. "
-                                                 "Playback is selected in Osc."
-                                               : "Capture approximation preserves level; normalize "
-                                                 "separately. Playback is selected in Osc.")
-                                        : "",
-            mutation_.Unconfirmed()
-                ? (mutation_.Pending() ? "Outcome unconfirmed. Reading current state..."
-                                       : "Outcome unconfirmed. Current state refreshed; check the "
-                                         "sound before retrying.")
-                : (fresh() ? error(status_.error) : "Waiting for backend..."),
-            memory,
-            status_.busy ? "Processing... " : "",
-            status_.ab == SAMPLE_PROCESS_AB_ORIGINAL    ? "Hearing the original. "
-            : status_.ab == SAMPLE_PROCESS_AB_PROCESSED ? "Hearing the processed copy. "
-                                                        : "",
-            status_.unsaved ? "Edited sample is unsaved." : "",
-            "Processing puts a new copy on this zone and keeps the original in RAM; "
-            "Hear original / Hear processed switch between them for the next notes. "
-            "Undo returns to the original and drops the copy. Processing again starts "
-            "from the version you hear.\nOther zones keep their samples. Save stores the "
-            "copy in /wavex/edits.");
-        if (label_ && std::strcmp(lv_label_get_text(label_), text))
-            lv_label_set_text(label_, text);
+        setText(memory_, memory);
+
+        char state[320];
+        if (status_.busy) {
+            std::snprintf(state,
+                          sizeof(state),
+                          "%s %s...",
+                          running_op_ == SAMPLE_PROCESS_SAVE ? "Saving" : "Processing",
+                          running_op_ == SAMPLE_PROCESS_SAVE ? "the copy" : operation(running_op_));
+        } else {
+            std::snprintf(state,
+                          sizeof(state),
+                          "%s%s%s",
+                          mutation_.Unconfirmed()
+                              ? (mutation_.Pending()
+                                     ? "Outcome unconfirmed. Reading current state..."
+                                     : "Outcome unconfirmed. Current state refreshed; check the "
+                                       "sound before retrying.")
+                              : (fresh() ? error(status_.error) : "Waiting for backend..."),
+                          status_.ab == SAMPLE_PROCESS_AB_ORIGINAL ? "\nHearing the original."
+                          : status_.ab == SAMPLE_PROCESS_AB_PROCESSED
+                              ? "\nHearing the processed copy."
+                              : "",
+                          status_.unsaved ? " The copy is unsaved." : "");
+        }
+        setText(state_, state);
+        setHidden(progress_, !status_.busy);
+        if (status_.busy) {
+            const int32_t value = status_.progress > 100 ? 100 : status_.progress;
+            if (lv_bar_get_value(bar_) != value)
+                lv_bar_set_value(bar_, value, LV_ANIM_OFF);
+            char percent[8];
+            std::snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(value));
+            setText(percent_, percent);
+        }
         const uint32_t key = (fresh() ? 1 : 0) | (ready() ? 2 : 0) | (status_.busy ? 4 : 0) |
                              (status_.undo ? 8 : 0) | (status_.unsaved ? 16 : 0) |
                              (sheet_.open() ? 32 : 0) | (uint32_t(status_.ab) << 6);
@@ -416,19 +617,23 @@ class SampleProcessPage : public UIPage {
             });
         render();
     }
-    lv_obj_t* label_ = nullptr;
+    lv_obj_t *list_ = nullptr, *title_ = nullptr, *detail_ = nullptr, *state_ = nullptr;
+    lv_obj_t *memory_ = nullptr, *progress_ = nullptr, *bar_ = nullptr, *percent_ = nullptr;
+    lv_obj_t* spinner_ = nullptr;
+    std::array<lv_obj_t*, kEntryCount> rows_{};
     lv_timer_t* timer_ = nullptr;
     NameSheet sheet_;
     SampleProcessOpMessage address_;
     SampleProcessStatusMessage status_;
     uint32_t read_id_ = 0, requested_ = 0, received_ = 0, accepted_read_id_ = 0, keys_ = UINT32_MAX;
     SampleProcessModel mutation_;
-    uint8_t op_ = SAMPLE_PROCESS_NORMALIZE;
+    uint8_t op_ = SAMPLE_PROCESS_NORMALIZE, running_op_ = SAMPLE_PROCESS_NORMALIZE;
+    int entry_ = 0;
     bool valid_ = false;
     const bool follow_cursor_ = false;
     bool has_voice_ = true;
     static constexpr const char* kNoVoice =
-        "No Voice selected.\n\nChoose one on Voice > Voices, then pick a zone on Voice > Map.";
+        "No Voice selected. Choose one on Voice > Voices, then pick a zone on Voice > Map.";
 };
 }  // namespace
 std::shared_ptr<UIPage> createSampleProcessPage(uint8_t voice, uint32_t voice_id, uint8_t zone) {

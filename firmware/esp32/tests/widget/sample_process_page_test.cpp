@@ -71,6 +71,17 @@ class SampleProcessPageTest : public ::testing::Test {
         char reply[64];
         ASSERT_TRUE(page->consoleCommand("NAME Night", reply, sizeof(reply)));
     }
+    // The page accepts a new operation: Process is offered, not Cancel process.
+    bool Ready() {
+        const auto key = page->getSoftkeys()[3];
+        return key.enabled && key.label == "Process";
+    }
+    void Turn(int steps) {
+        for (int i = 0; i < (steps < 0 ? -steps : steps); ++i)
+            page->onInput(
+                {steps < 0 ? wavex_ui::InputType::EncoderLeft : wavex_ui::InputType::EncoderRight});
+        Advance(1);
+    }
     void Press(unsigned key) {
         const auto keys = page->getSoftkeys();
         ASSERT_TRUE(keys[key].enabled);
@@ -181,12 +192,14 @@ TEST_F(SampleProcessPageTest, StaleStatusAndReconnectDoNotReplayProcessing) {
     alive = true;
     Advance(5);
     EXPECT_EQ(mutations.size(), 1u);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(Ready());
     respond = false;
     Advance(20);
     EXPECT_FALSE(page->getSoftkeys()[3].enabled);
 }
-TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds) {
+// The encoder walks one grouped list (Edit, Mirage, EII, Emax, DSS-1) that
+// holds only render operations, and stops at both ends.
+TEST_F(SampleProcessPageTest, TheListOffersEveryRenderOperationInGroupOrder) {
     const auto process = [&](uint8_t expected) {
         const auto before = mutations.size();
         Press(3);
@@ -197,48 +210,65 @@ TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds
         status.completed_request_id = mutations.back().request_id;
         Advance(5);
     };
-    Press(1);  // Wrap backward from Normalize to the last render operation.
-    Preview("WAVEX_SAMPLE_CAPTURE_PREVIEW");
-    process(SAMPLE_PROCESS_MIRAGE);
-    for (auto op: {SAMPLE_PROCESS_DSS1_6,
-                   SAMPLE_PROCESS_DSS1_7,
-                   SAMPLE_PROCESS_DSS1_8,
-                   SAMPLE_PROCESS_DSS1_10}) {
-        Press(1);
-        process(op);
-    }
-    for (auto op: {SAMPLE_PROCESS_DSS1_16K,
-                   SAMPLE_PROCESS_DSS1_24K,
-                   SAMPLE_PROCESS_DSS1,
-                   SAMPLE_PROCESS_DSS1_48K}) {
-        Press(1);
-        process(op);
-    }
-    for (auto op: {SAMPLE_PROCESS_EMAX_42K,
-                   SAMPLE_PROCESS_EMAX_31K,
-                   SAMPLE_PROCESS_EMAX,
-                   SAMPLE_PROCESS_EMAX_20K,
-                   SAMPLE_PROCESS_EMAX_15K,
-                   SAMPLE_PROCESS_EMAX_10K}) {
-        Press(1);
-        process(op);
-    }
-    Press(1);
-    process(SAMPLE_PROCESS_EII);
-    Press(2);
-    process(SAMPLE_PROCESS_EMAX_10K);
-    for (int i = 0; i < 15; ++i)  // five more Emax rates, DSS-1 x8, Mirage, then wrap
-        Press(2);  // Forward wrap must return to Normalize, never a control operation.
+    Turn(-1);  // already at the top: stays on Normalize
     process(SAMPLE_PROCESS_NORMALIZE);
+    for (auto op: {SAMPLE_PROCESS_REVERSE,  SAMPLE_PROCESS_TRIM,     SAMPLE_PROCESS_GAIN,
+                   SAMPLE_PROCESS_FADES,    SAMPLE_PROCESS_MIRAGE,   SAMPLE_PROCESS_EII,
+                   SAMPLE_PROCESS_EMAX_10K, SAMPLE_PROCESS_EMAX_15K, SAMPLE_PROCESS_EMAX_20K,
+                   SAMPLE_PROCESS_EMAX,     SAMPLE_PROCESS_EMAX_31K, SAMPLE_PROCESS_EMAX_42K,
+                   SAMPLE_PROCESS_DSS1_48K, SAMPLE_PROCESS_DSS1,     SAMPLE_PROCESS_DSS1_24K,
+                   SAMPLE_PROCESS_DSS1_16K, SAMPLE_PROCESS_DSS1_10,  SAMPLE_PROCESS_DSS1_8,
+                   SAMPLE_PROCESS_DSS1_7,   SAMPLE_PROCESS_DSS1_6}) {
+        Turn(1);
+        process(op);
+    }
+    Preview("WAVEX_SAMPLE_CAPTURE_PREVIEW");
+    Turn(1);  // the bottom: stays on DSS-1 6-bit
+    process(SAMPLE_PROCESS_DSS1_6);
+    Turn(-14);
+    EXPECT_TRUE(Shows(lv_screen_active(), "Pair with Osc > Use EII"));
+    // The encoder's click runs the selection, like Process.
+    page->onInput({wavex_ui::InputType::EncoderClick});
+    Advance(1);
+    EXPECT_EQ(mutations.back().op, SAMPLE_PROCESS_EII);
+    for (const auto slot: {1u, 2u})  // the list replaced the < / > pair
+        EXPECT_TRUE(page->getSoftkeys()[slot].label.empty());
+}
+
+// A running job shows a spinner, a bar and the Daisy's percentage; the
+// progress row disappears when the job ends.
+TEST_F(SampleProcessPageTest, ARunningJobShowsItsProgress) {
+    EXPECT_FALSE(Shows(lv_screen_active(), "%"));
+    Turn(5);  // Mirage
+    Press(3);
+    status.busy = 1;
+    status.progress = 40;
+    status.active_request_id = mutations.back().request_id;
+    Advance(5);
+    Preview("WAVEX_SAMPLE_PROGRESS_PREVIEW");
+    EXPECT_TRUE(Shows(lv_screen_active(), "40%"));
+    EXPECT_TRUE(Shows(lv_screen_active(), "Processing Mirage-inspired"));
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Cancel process");
+    status.progress = 85;
+    Advance(5);
+    EXPECT_TRUE(Shows(lv_screen_active(), "85%"));
+    status.busy = 0;
+    status.progress = 100;
+    status.active_request_id = 0;
+    status.completed_request_id = mutations.back().request_id;
+    Advance(5);
+    EXPECT_FALSE(Shows(lv_screen_active(), "85%"));
+    EXPECT_FALSE(Shows(lv_screen_active(), "100%"));
+    EXPECT_TRUE(Ready());
 }
 
 TEST_F(SampleProcessPageTest, LostCommandWithHealthyReadsRecoversWithoutReplay) {
     deliver = false;
     Press(3);
     ASSERT_EQ(mutations.size(), 1u);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(Ready());
     Advance(60);
-    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+    EXPECT_TRUE(Ready());
     EXPECT_EQ(mutations.size(), 1u);
 }
 TEST_F(SampleProcessPageTest, ReentryKeepsActiveMutationBeyondAdmissionTimeout) {
@@ -248,28 +278,28 @@ TEST_F(SampleProcessPageTest, ReentryKeepsActiveMutationBeyondAdmissionTimeout) 
     wavex_ui::UINavigator::instance().push(page);
     Advance(120);
     EXPECT_EQ(mutations.size(), 1u);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(Ready());
     status.busy = 0;
     status.active_request_id = 0;
     status.completed_request_id = mutation;
     status.completed_op = SAMPLE_PROCESS_NORMALIZE;
     status.revision++;
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+    EXPECT_TRUE(Ready());
 }
 TEST_F(SampleProcessPageTest, LostCommandAcrossDisconnectNeedsFreshReadAfterReconnect) {
     deliver = false;
     Press(3);
     alive = false;
     Advance(60);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(Ready());
     alive = true;
     respond = false;
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(Ready());
     respond = true;
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+    EXPECT_TRUE(Ready());
     EXPECT_EQ(mutations.size(), 1u);
 }
 

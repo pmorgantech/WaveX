@@ -139,9 +139,10 @@ remain open in [HV-043](../hardware-validation.md#hv-043--eii-offline-preparatio
 
 ### Resident process workflow (as built, 2026-09-29)
 
-Open a populated **Key Map / Pad Map → Shift → Process**. Select Normalize,
-Reverse, Trim, Print gain, Print fades, EII prep or an Emax/DSS-1/Mirage capture
-recipe and press Process. The job
+Open a populated **Key Map / Pad Map → Shift → Process**. Turn the encoder or
+tap a row in the operation list: Normalize, Reverse, Trim, Print gain, Print
+fades, or a Mirage/EII/Emax/DSS-1 capture recipe. Then press Process or click
+the encoder. A spinner, a bar and the percentage track the job. The job
 renders a separate PCM16 buffer, then switches only the selected zone. Play keys
 to hear the result; Undo restores the previous binding without an Accept step.
 Shift → Waveform selects the current result in Sample Edit. The existing saved
