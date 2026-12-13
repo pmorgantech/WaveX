@@ -912,8 +912,9 @@ peaking at 2.5 ms, 2.2 ms of it in `sd_refill`. So:
   and spills inside the loop. Estimate (uncertain) 10–20 cycles per voice per
   sample, ~1–1.6% at 8 mono voices. Fix: `__restrict` the output pointers or
   copy coefficients/state to locals per slice; start the loop at
-  `start_offset`. Do not fan templates out by mode: ITCM is nearly full
-  (62,992 B of 64 KiB, profiling image). The 2026-09 fade local-copy trial was
+  `start_offset`. Avoid multiplying templates by mode. The [current ITCM
+  budget](callback-performance-log.md#daisy-review-fixes-and-itcm-usage--2026-12-13)
+  leaves 9,112 bytes in the profiling image. The 2026-09 fade local-copy trial was
   mixed (−1% with fades, +0.4% without), so A/B it.
   **Tried 2026-12-05, regressed, reverted:** `__restrict` mix pointers, a
   block-peak local and starting at `start_offset` together made
@@ -1596,9 +1597,9 @@ read failures at HV-023 before claiming recovery acceptance.
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.
 - The callback-detail profiling image (`WAVEX_PROFILE_CALLBACK_DETAIL=ON`)
-  no longer links: its stage buffers leave the AXI SRAM heap reserve under
-  16 KiB. Free SRAM or shrink the detail buffers before stage attribution is
-  needed again; the ordinary profiling image still builds.
+  misses the 16 KiB AXI SRAM heap reserve by 3,400 bytes at `3ad98058`.
+  Free SRAM or shrink the detail buffers before stage attribution is needed
+  again. Ordinary profiling has 504 bytes above the reserve.
 
 ### UI and frontend maintenance
 

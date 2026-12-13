@@ -1369,6 +1369,13 @@ claimed sequencer retrigger pressure. Their numbers remain valid for that
 narrower scope. The corrected fixture uses note lanes and requires fresh loaded
 qualification; see the [correction and evidence](callback-performance-log.md#fixture-correction-and-sequencer-driven-qualification).
 
+**2026-12-13 partial timing check.** The [Daisy review measurements and
+image hashes](callback-performance-log.md#daisy-review-fixes-and-itcm-usage--2026-12-13)
+cover two simultaneous steps across eight Instrument Tracks with sparse Pan
+locks and a nonmatching held pitch in Erase. The fixed profiling image peaked
+at 138,220 cycles in the complete repeat with zero reported underruns.
+The matching-pad check, full load and soak remain open.
+
 - [ ] **005-erase** Set adjacent steps to +12 and −12 ticks at 120 BPM.
   Hold the same pad through both in Erase under full load.
   **Pass:** Both hits disappear before playback, with no callback overrun.

@@ -11173,6 +11173,106 @@ windows 144–260 in `logs/s3-clear-burst-daisy.log`, bench output
 `logs/s3-clear-burst-rowsync.txt`; image
 `logs/s3-seq-context-profile.bin`.
 
+## Daisy review fixes and ITCM usage — 2026-12-13
+
+[Phase 2.S S3](roadmap.md#2s--sequencer-out-of-the-audio-callback) remains
+synchronous. Compared clean Stage A UART QSPI builds at `-O2` from
+`44e2111f` and `3ad98058` using `arm-none-eabi-objdump -h`,
+`arm-none-eabi-nm -SnC` and `scripts/elf_layout_diff.py --callees`.
+The fixes change scheduling, Project persistence and UART buffer ownership.
+Linker rules stayed the same.
+
+| Image | Baseline ITCM bytes | Fixed ITCM bytes | Free of 65,536 | AXI bytes above the 16 KiB heap minimum |
+|---|---:|---:|---:|---:|
+| Normal | 56,432 | 55,896 (85.29%) | 9,640 | 2,904 |
+| Profiling | 56,320 | 56,424 (86.10%) | 9,112 | 504 |
+| Release | — | 55,856 (85.23%) | 9,680 | 14,608 |
+| Callback detail, failed link | — | 59,704 (91.10%) | 5,832 | −3,400 |
+
+The last row uses linker diagnostics. The known [AXI reserve issue](roadmap.md)
+still blocks that image. Keep the heap assertion. The 504-byte profiling margin
+is the tightest limit on new static state among the successful builds.
+
+### What occupies ITCM
+
+The normal image copies `.itcm_text` from QSPI `0x90040298` into
+`[0x00000000, 0x0000da58)` before DSP initialization and audio start.
+[Startup](../firmware/daisy/src/memory_sections.cpp) also copies the
+2,384-byte lookup tables into DTCM and the 22,816-byte callback section
+into cacheable D2. Neither counts against ITCM. The 55,896 bytes include
+55,466 bytes of function bodies, 49 eight-byte linker veneers and 38 bytes
+of alignment gaps. The largest three bodies use 22,018 bytes, 39.4% of the
+occupied region.
+
+| Normal image function | Bytes | Change |
+|---|---:|---:|
+| `VoiceManager::RenderAdd` | 8,352 | 0 |
+| `apply_sequencer_block` | 8,270 | +754 |
+| `AudioEngine::Callback` | 5,396 | +12 |
+| `VoiceManager::ApplyLiveParams` | 3,488 | 0 |
+| `SequencerScheduler::AppendRange` | 2,676 | −120 |
+| `AudioHandle::Impl::InternalCallback` | 2,672 | 0 |
+| `EvaluateModMatrix` | 2,476 | 0 |
+| `SequencerTransport::Tick` | 2,180 | −540 |
+| `SequencerScheduler::ProcessEvents` | 784 | +8 |
+| `RenderSequenceSlice` | 580 | −632 |
+
+The normal image saves 536 bytes. The profiler adds 104 bytes versus its
+own baseline because `RenderSequenceSlice` stays at 656 bytes there and
+`apply_sequencer_block` grows by 744. Each comparison changes 12 ITCM
+function alignments relative to the eight-byte fetch width and moves cached
+code. Section size alone cannot predict the cycle change.
+
+`PrepareSequencerBlock` remains in QSPI (5,988 bytes normal, 6,092 profiled).
+The new 278-byte erase handler and 354-byte `NoteRecorder::Erase` also
+execute from QSPI on the armed Track. Keep the present placement through S4.
+Moving the whole preparation function would leave about 3 KiB in ordinary
+profiling before new veneers and padding. Revisit specific functions if a
+loaded trace identifies a deadline problem as the context moves to PendSV.
+
+### Short DWT check on the Daisy Seed
+
+Used USB debug commands with the paired frontend unchanged. In RAM, retain
+Init Saw on Track 1, create seven default Instruments on Tracks 2–8 and
+set master to −34 dB. Loop two sixteenths at 120 BPM with +12 and −12
+ticks so both land together. On each Track set lane 1 to MIDI 60 through
+67 respectively, velocity 90 and gate 96 ticks on both steps. Put Pan
+20,000 then 30,000 in slot 3 only. Arm Track 1 for Live Erase and hold
+MIDI 48 through capture. The unmatched pitch exercises the erase scan
+without removing the load. No SD streaming or file writes were requested.
+
+Each row covers four complete five-second reports at 480 MHz, 48 kHz,
+48 frames per block. The outer profiler counted 20,006 calls per row.
+The inner and context counters each covered 20,000 blocks per row.
+Window numbers identify the reports within each boot. All values are cycles.
+
+| Image and windows | Outer mean | Outer peak | Inner peak | `seq_tick` peak | Context peak | Combined period peak |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline 20–23 | 93,487 | 129,658 (27.01%) | 106,236 | 35,069 | 43,757 | 128,324 (26.73%) |
+| Fixed 10–13 | 98,104 | 138,220 (28.80%) | 111,754 | 41,305 | 52,353 | 136,189 (28.37%) |
+
+Outer maxima in window order were 127,954 / 129,658 / 127,960 / 128,731
+and 138,220 / 135,660 / 135,905 / 136,581. Each context window published
+and consumed 5,000 blocks with zero late, skipped or feedback overflow
+counts. Both runs ended with zero reported underruns and console drops.
+Two readers shared the serial log. Repeated the baseline after a split line
+and the fixed run after a damaged outer report. The first fixed capture
+(windows 4–7) still had a complete combined period peak of 136,217 cycles
+and a largest intact outer report of 138,417 cycles.
+
+The complete runs show an increase of 8,562 cycles at the outer peak.
+The fixed image applies previously skipped Pan locks and visits both
+steps during erase. Code layout also changed, so this comparison cannot
+attribute the increase to any one cause. It does not qualify the full-load
+soak, matching-note erasure, audible Pan, storage recovery or UART fault
+injection.
+
+QSPI binary SHA-256 values for this check
+
+- Baseline profiling `9af4e2949a186361ef626cf3793f238e22d2abd76edd2d3a33d522597ec92c19`
+- Fixed profiling `06daa3e8db6ab1833c49cfd45d0b0e275d9bc5ff748dd4bb52df0b21a9d44210`
+- Fixed normal `4f703cd009ac56d6e8939e49d2fe964ae3b89d3b3ca4b7be83f2950861c641d5`
+
 ## HV-019 allocation and capacity experiments (moved 2026-11-27)
 
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
