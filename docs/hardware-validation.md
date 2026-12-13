@@ -5533,6 +5533,10 @@ open, including the separate standalone Save As browse/reload failure.
   **2026-12-12 DWT screen — fails:** eight EII voices at +7 semitones
   (about 1.5 edges per frame) overran the callback, peaking at 120%. See the
   [EII and DSS-1 screen](callback-performance-log.md#eii-and-dss-1-playback-screen--2026-12-12).
+  **2026-12-13 — capped:** EII notes now take half the shared EII/DSS-1
+  voice cap each (two at once). Re-screen eight requested EII notes at +7
+  and at the two-edge bound with the cap; **pass:** peak under 70%, no
+  underruns, and only EII notes stolen.
 - [ ] **043k — DSS-1 playback (2026-12-12):** select Voice → Osc → Shift →
   Use DSS-1, then step Shift's resolution key through 12/10/8/7/6 bits.
   Confirm next-note application, Revert and .wxv/Project recall of each
@@ -5547,6 +5551,9 @@ open, including the separate standalone Save As browse/reload failure.
   **2026-12-12 DWT screen — fails the gate:** eight DSS-1 voices at the
   64 kHz clamp peaked at 89.1%, against 45.1% for Held on the same workload.
   See the [EII and DSS-1 screen](callback-performance-log.md#eii-and-dss-1-playback-screen--2026-12-12).
+  **2026-12-13 — capped:** four DSS-1 notes at once under the shared cap.
+  Re-screen eight requested DSS-1 notes at the 64 kHz clamp, and a mix of
+  one EII and two DSS-1; **pass:** peak under 70%, no underruns.
 
 
 **2026-09-30 DOC32 timing/reference validation — partial:** three matched

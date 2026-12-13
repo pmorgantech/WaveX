@@ -40,6 +40,7 @@ struct Group {
     // Every remaining layer releases, or will be choked if this request admits.
     bool releasing = false;
     Pad pad;
+    uint8_t clocked = 0;  // variable-clock budget units held, including release tails
 };
 struct Request {
     Owner owner;
@@ -47,6 +48,7 @@ struct Request {
     uint8_t slots = 0, channels = 0;  // cost of the entire resolved note/hit
     Pad pad;
     uint8_t pad_limit = 0;  // 0 = Inherit (no pad cap), else 1..8 groups for this pad
+    uint8_t clocked = 0;    // variable-clock budget units of the whole note
 };
 enum class Result : uint8_t { Accepted, InvalidRequest, InvalidSnapshot, NoCapacity };
 struct Plan {
@@ -59,10 +61,16 @@ struct Plan {
 // Pure bounded planning used by the callback-owned VoiceManager. The caller
 // must plan/commit without changing this snapshot
 // in between. Rejection publishes no victims, slot assignments or choke effects.
-template <size_t Slots = WAVEX_NUM_VOICE_INSTANCES, size_t Channels = WAVEX_AUDIO_CHANNEL_BUDGET>
+//
+// The variable-clock budget (EII, DSS-1) is a third global resource. Only
+// groups that hold some of it can relieve it, so while it is over, victims
+// come from those groups alone: a capped mode never silences another mode.
+template <size_t Slots = WAVEX_NUM_VOICE_INSTANCES,
+          size_t Channels = WAVEX_AUDIO_CHANNEL_BUDGET,
+          size_t Clocked = WAVEX_CLOCKED_VOICE_BUDGET>
 class Admission {
    public:
-    static_assert(Slots > 0 && Slots <= 64 && Channels > 0 && Channels <= 64);
+    static_assert(Slots > 0 && Slots <= 64 && Channels > 0 && Channels <= 64 && Clocked <= 255);
     using Snapshot = std::array<Group, Slots>;
 
     // Keep planning in the caller's execution region. On the M7 that is the
@@ -78,11 +86,11 @@ class Admission {
             !request.slots || request.channels < request.slots ||
             request.channels > 2u * request.slots)
             return {};
-        if (request.slots > Slots || request.channels > Channels)
+        if (request.slots > Slots || request.channels > Channels || request.clocked > Clocked)
             return {Result::NoCapacity};
 
         uint64_t occupied = 0;
-        unsigned used_channels = 0, own_groups = 0, pad_groups = 0;
+        unsigned used_channels = 0, used_clocked = 0, own_groups = 0, pad_groups = 0;
         const auto pad_id = request.pad.id;
         for (size_t i = 0; i < Slots; ++i) {
             const auto& g = groups[i];
@@ -97,6 +105,7 @@ class Admission {
                     return {Result::InvalidSnapshot};
             occupied |= g.slots;
             used_channels += g.channels;
+            used_clocked += g.clocked;
             own_groups += g.owner == request.owner;
             pad_groups += pad_id && g.owner == request.owner && g.pad.id == pad_id;
         }
@@ -110,6 +119,7 @@ class Admission {
             plan.retire_slots |= g.slots;
             occupied &= ~g.slots;
             used_channels -= g.channels;
+            used_clocked -= g.clocked;
             own_groups -= g.owner == request.owner;
             pad_groups -= pad_id && g.owner == request.owner && g.pad.id == pad_id;
         };
@@ -123,8 +133,9 @@ class Admission {
         for (size_t n = 0; n < Slots; ++n) {
             const bool pad_over = pad_cap && pad_groups >= pad_cap;
             const bool cap_over = cap && own_groups >= cap;
+            const bool clocked_over = request.clocked && used_clocked + request.clocked > Clocked;
             const bool pressure = Count(occupied) + request.slots > Slots ||
-                                  used_channels + request.channels > Channels;
+                                  used_channels + request.channels > Channels || clocked_over;
             if (!pad_over && !cap_over && !pressure)
                 break;
             // One search site keeps the inlined planner small: pass 0 looks
@@ -139,15 +150,17 @@ class Admission {
                               request.owner,
                               local || (!pass && policy.steal != StealFrom::Any),
                               pad_over ? 0 : request.pad.steal,
-                              pad_over ? pad_id : 0);
+                              pad_over ? pad_id : 0,
+                              !local && clocked_over);
             }
             if (victim == Slots)
                 return {Result::NoCapacity};
             retire(victim);
         }
         if (Count(occupied) + request.slots > Slots ||
-            used_channels + request.channels > Channels || (cap && own_groups >= cap) ||
-            (pad_cap && pad_groups >= pad_cap))
+            used_channels + request.channels > Channels ||
+            (request.clocked && used_clocked + request.clocked > Clocked) ||
+            (cap && own_groups >= cap) || (pad_cap && pad_groups >= pad_cap))
             return {Result::NoCapacity};
 
         unsigned assigned = 0;
@@ -186,19 +199,21 @@ class Admission {
     // Victim ranking: same steal group (own groups only), then releasing, then
     // oldest. Protected groups are never chosen unless `pad` names the
     // requester's own pad, which restricts candidates to that pad's groups.
+    // `clocked` restricts candidates to groups holding variable-clock budget.
     [[gnu::always_inline]] static inline size_t Best(const Snapshot& groups,
                                                      uint64_t victims,
                                                      Owner owner,
                                                      bool own_only,
                                                      uint8_t steal,
-                                                     uint8_t pad) {
+                                                     uint8_t pad,
+                                                     bool clocked) {
         size_t best = Slots;
         bool best_steal = false;
         for (size_t i = 0; i < Slots; ++i) {
             const auto& g = groups[i];
             const bool own = g.owner == owner;
             if (!g.slots || (victims & (uint64_t{1} << i)) || (own_only && !own) ||
-                (pad ? !(own && g.pad.id == pad) : g.pad.protect))
+                (pad ? !(own && g.pad.id == pad) : g.pad.protect) || (clocked && !g.clocked))
                 continue;
             const bool same_steal = steal && own && g.pad.steal == steal;
             if (best == Slots || (same_steal && !best_steal)) {

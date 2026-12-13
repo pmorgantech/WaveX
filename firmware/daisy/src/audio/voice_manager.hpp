@@ -638,7 +638,7 @@ class VoiceManager {
         const auto note = [](const VoiceTriggerParams& p) {
             return p.trigger_note == 0xFF ? p.note : p.trigger_note;
         };
-        uint8_t channels = 0;
+        uint8_t channels = 0, clocked = 0;
         bool has_choke = false;
         // Kit pad allocation is a property of the note: pad identity is the
         // trigger note of a drum Voice; limit and steal group follow the first
@@ -656,6 +656,7 @@ class VoiceManager {
                 p.start_offset_frames != layers[0].start_offset_frames)
                 return 0;
             channels += TriggerChannels(p);
+            clocked += ClockedUnits(p);
             has_choke = has_choke || p.choke_group != 0;
         }
         typename Allocation::Admission<>::Snapshot groups{};
@@ -675,6 +676,7 @@ class VoiceManager {
             }
             g.slots |= uint64_t{1} << i;
             g.channels += v.render_channels;
+            g.clocked += ClockedUnits(v);
             bool releasing = v.envelope.IsReleasing();
             // Preserve choke-before-steal priority without mutating envelopes
             // until admission succeeds. A partly choked group remains held.
@@ -683,14 +685,15 @@ class VoiceManager {
                     releasing = releasing || layers[layer].choke_group == v.choked_by;
             g.releasing = g.releasing && releasing;
         }
-        const auto plan = Allocation::Admission<>::Build(
-            groups,
-            {{track_bindings_[track], track},
-             policy,
-             count,
-             channels,
-             pad,
-             static_cast<uint8_t>(pad.id ? layers[0].pad_limit : 0)});
+        const auto plan =
+            Allocation::Admission<>::Build(groups,
+                                           {{track_bindings_[track], track},
+                                            policy,
+                                            count,
+                                            channels,
+                                            pad,
+                                            static_cast<uint8_t>(pad.id ? layers[0].pad_limit : 0),
+                                            clocked});
         if (plan.result != Allocation::Result::Accepted)
             return 0;
         for (size_t i = 0; i < voices_.size(); ++i)
@@ -739,7 +742,8 @@ class VoiceManager {
                                v.render_channels,
                                v.choked_by,
                                v.envelope.IsReleasing(),
-                               v.pad});
+                               v.pad,
+                               ClockedUnits(v)});
         }
         uint64_t last_id = 0;
         for (uint16_t request = 0; request < count; ++request) {
@@ -1951,6 +1955,15 @@ class VoiceManager {
     const WaveX::Mix::TrackMixer* track_mixer_ = nullptr;
     static uint8_t TriggerChannels(const VoiceTriggerParams& params) {
         return SourceChannels(params) == 2 ? 2 : 1;
+    }
+    // Variable-clock budget units (hardware_config.h) a note's layer holds
+    // until it is idle, release tail included: its mode's cost per lane.
+    [[gnu::always_inline]] static inline uint8_t ClockedUnits(const VoiceTriggerParams& params) {
+        const uint8_t mode = Audio::Playback::Valid(params.playback) ? params.playback : 0;
+        return static_cast<uint8_t>(Audio::Playback::ClockedCost(mode) * TriggerChannels(params));
+    }
+    [[gnu::always_inline]] static inline uint8_t ClockedUnits(const VoiceInstance& v) {
+        return static_cast<uint8_t>(Audio::Playback::ClockedCost(v.playback) * v.render_channels);
     }
     static uint8_t SourceChannels(const VoiceSampleParams& source) {
         return source.sample && source.sample_frames >= 2 && source.channels == 2 && !source.mono &&

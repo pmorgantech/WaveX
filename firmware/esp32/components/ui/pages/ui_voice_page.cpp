@@ -5,6 +5,7 @@
 #include <esp_random.h>
 
 #include "../styles/ui_theme.h"
+#include "config/hardware_config.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/current_cursor.h"
@@ -1344,13 +1345,19 @@ void UIVoicePage::refreshOscillator() {
                           : state.zones == 0
                               ? "Empty map: assign samples in Sample Map"
                               : "Sound controls update held notes. Save a WXV copy from Pad Map.";
+    // EII and DSS-1 share a callback budget; past it a new note steals the
+    // oldest one in those modes. Mono notes; a stereo note costs twice.
+    char limit[40] = "";
+    if (const uint8_t cost = WaveX::Audio::Playback::ClockedCost(state.playback))
+        snprintf(limit, sizeof(limit), ", up to %u notes", WAVEX_CLOCKED_VOICE_BUDGET / cost);
     char status[256];
     snprintf(status,
              sizeof(status),
-             "%u zone%s / %s (next note)\n\n%s",
+             "%u zone%s / %s%s (next note)\n\n%s",
              state.zones,
              state.zones == 1 ? "" : "s",
              WaveX::Audio::Playback::Name(state.playback),
+             limit,
              message);
     if (oscillator_status_ && strcmp(lv_label_get_text(oscillator_status_), status))
         lv_label_set_text(oscillator_status_, status);

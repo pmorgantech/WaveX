@@ -33,6 +33,13 @@ constexpr uint8_t Dss1Bits(uint8_t mode) {
 constexpr bool Clocked(uint8_t mode) {
     return mode == MirageDoc32 || mode == Eii || IsDss1(mode);
 }
+// Callback cost of one render lane, in WAVEX_CLOCKED_VOICE_BUDGET units
+// (hardware_config.h); zero is unbudgeted. From the 2026-12-12 screen: about
+// 570 extra cycles per frame for DSS-1 at its 64 kHz clamp, and 900 for EII
+// at 1.5 edges per frame, scaled to its two-edge bound.
+constexpr uint8_t ClockedCost(uint8_t mode) {
+    return mode == Eii ? 4 : IsDss1(mode) ? 2 : 0;
+}
 constexpr const char* Name(uint8_t mode) {
     constexpr const char* kDss1[Dss1Playback::ResolutionCount] = {
         "DSS-1 12-bit", "DSS-1 10-bit", "DSS-1 8-bit", "DSS-1 7-bit", "DSS-1 6-bit"};

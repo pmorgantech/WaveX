@@ -20,6 +20,7 @@ struct SequencerVoiceMap {
         uint8_t key_lo = 0, key_hi = 0, vel_lo = 1, vel_hi = 127, flags = 0;
         bool drum = false;
         uint8_t channels = 1, choke = 0;
+        uint8_t clocked = 0;  // variable-clock budget units (VoiceManager::ClockedUnits)
         // Kit pad allocation (drum Voices only).
         uint8_t pad_limit = 0, steal = 0;
         bool kit = false, protect = false;
@@ -176,6 +177,10 @@ struct SequencerVoiceMap {
                                        trigger.channel_mode == Protocol::SAMPLE_CH_AS_RECORDED
                                    ? 2
                                    : 1;
+                key.clocked = static_cast<uint8_t>(
+                    Audio::Playback::ClockedCost(
+                        Audio::Playback::Valid(trigger.playback) ? trigger.playback : 0) *
+                    key.channels);
                 key.choke = trigger.choke_group;
                 key.kit = trigger.drum;
                 key.pad_limit = trigger.pad_limit;
@@ -334,6 +339,7 @@ struct SequencerVoiceMap {
             const auto& key = tracks[selected.track].keys[selected.zones[i]];
             auto& layer = result.layers[i];
             layer.channels = key.channels;
+            layer.clocked = key.clocked;
             layer.choke = key.choke;
             layer.choked_by = key.choked_by;
             result.pad.protect = result.pad.protect || key.protect;

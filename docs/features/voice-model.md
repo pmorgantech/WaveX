@@ -441,6 +441,16 @@ count until finished or stolen. Stealing remains release-first then oldest,
 and may retire two mono notes for one stereo note. No allocation occurs in the
 callback. Raising capacity requires target DWT and linker-memory validation.
 
+EII and DSS-1 notes also hold units of a separate variable-clock budget,
+`WAVEX_CLOCKED_VOICE_BUDGET` in `hardware_config.h`, at
+`Audio::Playback::ClockedCost` per render lane (EII costs twice DSS-1).
+While a new note would exceed it, admission retires groups that hold some of
+the budget, release-first then oldest, within the note's steal scope; groups
+in other modes are never chosen for it, and a note with no such group in
+scope is refused. The budget was sized from the 2026-12-12 DWT screen (see
+callback-performance-log.md, "EII and DSS-1 playback screen"); raise it only
+after a new screen.
+
 Mono belongs to the oscillator, defaults Off and downmixes `(L+R)/2` when On.
 It changes the next prepared trigger, never a held voice instance's channel cost.
 Apply/Revert and WXV retain the setting. The OSC header appends one byte;

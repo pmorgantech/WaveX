@@ -10975,6 +10975,17 @@ candidates are:
 Remedies the roadmap names are an 8-tap step table or a voice cap; a
 per-edge profile should come first.
 
+**Cap sizing (2026-12-13).** The cap was taken first. The budget is the
+gate minus the Held peak: 336,000 − 216,574 ≈ 119,400 cycles per 48-frame
+block, in units of 300 cycles per frame (14,400 per block), so 8 units.
+A mono DSS-1 lane costs 2 (570 measured, at its 64 kHz worst case). A mono
+EII lane costs 4: 900 at 1.5 edges per frame, scaled to its two-edge bound
+(1,200). Stereo lanes count twice, which is conservative and unmeasured.
+These are estimates from the screen above; the re-screens are HV-043j/k.
+Release build after the change: ITCM 56,304 / 65,536 (85.9%), AXI SRAM
+505,000 / 524,288 (96.3%); the cost helpers inline into TriggerGroup and
+TriggerBatch (no new symbols or veneers).
+
 Evidence:
 - the Held capture is `logs/stereo-0-ladder-20261212-155114` (`.log`/`.json`);
 - the screen windows are in `logs/variable-clock-screen-20261212.log`

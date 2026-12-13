@@ -114,6 +114,37 @@ TEST(NoteGroupAdmission, RenderSlotAndChannelBudgetsAreIndependent) {
     EXPECT_EQ(plan.victims, 1u);  // free slots do not provide free channels
 }
 
+TEST(NoteGroupAdmission, ClockedBudgetRetiresOnlyClockedGroupsOldestFirst) {
+    using Clocked = Admission<4, 4, 8>;
+    auto held = Note(1, 1), old_eii = Note(2, 2, other), new_eii = Note(3, 4, other);
+    old_eii.clocked = new_eii.clocked = 4;
+    Clocked::Snapshot groups{held, old_eii, new_eii, {}};
+    auto request = Hit();
+    request.clocked = 4;
+    auto plan = Clocked::Build(groups, request);
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 2u);  // not the older unbudgeted group
+    EXPECT_EQ(plan.retire_slots, 2u);
+    EXPECT_EQ(plan.new_slots, 2u);
+    // Unbudgeted notes ignore a full budget and take the free slot.
+    plan = Clocked::Build(groups, Hit());
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 0u);
+    EXPECT_EQ(plan.new_slots, 8u);
+    // Releasing clocked groups go first, as everywhere else.
+    groups[2].releasing = true;
+    plan = Clocked::Build(groups, request);
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 4u);
+    // A scope with no clocked group cannot relieve the budget.
+    request.policy.steal = StealFrom::OwnOnly;
+    Rejected(Clocked::Build(groups, request), Result::NoCapacity);
+    // A note larger than the whole budget never plays.
+    request = Hit(2, 2);
+    request.clocked = 9;
+    Rejected(Clocked::Build(Clocked::Snapshot{}, request), Result::NoCapacity);
+}
+
 TEST(NoteGroupAdmission, RejectsInvalidRequestsAndInconsistentSnapshots) {
     Planner::Snapshot groups{};
     for (const auto request: {Hit(0, 0), Hit(2, 1), Hit(1, 3), Hit(1, 1, 9)})

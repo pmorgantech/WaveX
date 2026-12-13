@@ -3317,6 +3317,51 @@ TEST(VoiceDss1, ClockRunsFrom64HzTo64kHzInIntegerDivisorSteps) {
     EXPECT_EQ(source.doc.period, 500000u * 3);  // 64 Hz
 }
 
+TEST(VoiceClockedBudget, CapsEiiAndDss1VoicesAndStealsOnlyWithinThem) {
+    // Budget 8: a mono EII lane costs 4 and a DSS-1 lane 2. Over the budget,
+    // the oldest variable-clock note goes, never an older note in another mode.
+    static_assert(WAVEX_CLOCKED_VOICE_BUDGET == 8, "test assumes the Daisy budget");
+    std::vector<int16_t> pcm(48000, 1000);
+    const auto note = [&](uint8_t key, uint8_t playback) {
+        auto p = FlatParams(pcm.data(), pcm.size(), key, 100, .5f);
+        p.playback = playback;
+        return p;
+    };
+    const auto playing = [](VoiceManager& vm, uint8_t key) {
+        for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+            if (!vm.GetVoiceInstance(i).IsFree() && vm.GetVoiceInstance(i).note == key)
+                return true;
+        return false;
+    };
+    using namespace WaveX::Audio::Playback;
+    VoiceManager vm;
+    vm.Init(48000);
+    vm.Trigger(note(40, Held));
+    vm.Trigger(note(41, Eii));
+    vm.Trigger(note(42, Eii));
+    vm.Trigger(note(43, Eii));
+    EXPECT_TRUE(playing(vm, 40));
+    EXPECT_FALSE(playing(vm, 41));
+    EXPECT_TRUE(playing(vm, 42));
+    EXPECT_TRUE(playing(vm, 43));
+    EXPECT_EQ(vm.ActiveVoiceCount(), 3);
+
+    VoiceManager dss;
+    dss.Init(48000);
+    for (uint8_t key = 50; key < 55; ++key)
+        dss.Trigger(note(key, Dss1 + key % 5));
+    EXPECT_FALSE(playing(dss, 50));
+    for (uint8_t key = 51; key < 55; ++key)
+        EXPECT_TRUE(playing(dss, key)) << int(key);
+    dss.Trigger(note(60, Eii));  // two DSS-1 lanes make room for one EII lane
+    EXPECT_FALSE(playing(dss, 51));
+    EXPECT_FALSE(playing(dss, 52));
+    EXPECT_TRUE(playing(dss, 60));
+    dss.Trigger(note(61, MirageDoc32));  // unbudgeted modes take free slots
+    EXPECT_TRUE(playing(dss, 61));
+    EXPECT_EQ(dss.ActiveVoiceCount(), 4);
+}
+
 TEST(VoiceDss1, ResolutionTruncatesTheHeldDacLevel) {
     // A constant sample settles to its truncated level: floor, not round.
     for (int16_t value: {int16_t(1500), int16_t(-1500)}) {

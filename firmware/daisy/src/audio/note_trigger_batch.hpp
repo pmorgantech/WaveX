@@ -14,6 +14,7 @@ struct TriggerDescription {
         // choke: the group this layer's trigger chokes; choked_by: the group
         // that chokes the voice it starts (resolved, 0 = never).
         uint8_t channels = 1, choke = 0, choked_by = 0;
+        uint8_t clocked = 0;  // variable-clock budget units (see Admission)
     };
     std::array<Layer, WAVEX_NUM_VOICE_INSTANCES> layers{};
     Allocation::Policy policy;
@@ -31,6 +32,7 @@ class NoteTriggerBatch {
         uint8_t layer = 0, channels = 0, choked_by = 0;  // see Layer
         bool releasing = false;
         Allocation::Pad pad;
+        uint8_t clocked = 0;
     };
     // Slot writes invalidate the derived groups. A const view is the only
     // escaping reference, so admissions can maintain the grouping incrementally.
@@ -54,11 +56,15 @@ class NoteTriggerBatch {
         if (!id || request == kExisting || !note.count || note.count > slots_.size())
             return {};
         uint8_t channels = 0;
+        unsigned clocked = 0;
         for (uint8_t i = 0; i < note.count; ++i) {
             if (note.layers[i].channels < 1 || note.layers[i].channels > 2)
                 return {};
             channels += note.layers[i].channels;
+            clocked += note.layers[i].clocked;
         }
+        if (clocked > UINT8_MAX)
+            return {Allocation::Result::NoCapacity};
         const auto chokes = [&](const Slot& slot) {
             if (!slot.choked_by || slot.owner.track != note.track)
                 return false;
@@ -76,14 +82,15 @@ class NoteTriggerBatch {
             if (slot.id)
                 groups_[slot_groups_[i]].releasing &= slot.releasing || chokes(slot);
         }
-        const auto plan = Allocation::Admission<>::Build(
-            groups_,
-            {{binding, note.track},
-             note.policy,
-             note.count,
-             channels,
-             note.pad,
-             static_cast<uint8_t>(note.pad.id ? note.pad_limit : 0)});
+        const auto plan =
+            Allocation::Admission<>::Build(groups_,
+                                           {{binding, note.track},
+                                            note.policy,
+                                            note.count,
+                                            channels,
+                                            note.pad,
+                                            static_cast<uint8_t>(note.pad.id ? note.pad_limit : 0),
+                                            static_cast<uint8_t>(clocked)});
         if (plan.result != Allocation::Result::Accepted)
             return plan;
         for (size_t i = 0; i < groups_.size(); ++i)
@@ -107,11 +114,18 @@ class NoteTriggerBatch {
                         note.layers[layer].channels,
                         note.layers[layer].choked_by,
                         false,
-                        note.pad};
+                        note.pad,
+                        note.layers[layer].clocked};
                 ++layer;
             }
         }
-        groups_[first_new] = {id, plan.new_slots, {binding, note.track}, channels, false, note.pad};
+        groups_[first_new] = {id,
+                              plan.new_slots,
+                              {binding, note.track},
+                              channels,
+                              false,
+                              note.pad,
+                              static_cast<uint8_t>(clocked)};
         return plan;
     }
 
@@ -134,6 +148,7 @@ class NoteTriggerBatch {
             }
             g.slots |= uint64_t{1} << i;
             g.channels += slot.channels;
+            g.clocked += slot.clocked;
         }
         grouped_ = true;
     }

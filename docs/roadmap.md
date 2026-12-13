@@ -525,12 +525,18 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     [DSS-1 playback](features/vintage-sampler-math.md#dss-1-playback-as-built-2026-12-12).
     Measure eight DSS-1 voices at the 64 kHz worst case against the 70% gate
     at HV-043k; if they cross it, plan an 8-tap step table or a voice cap.
-    **Variable-clock cost (open, 2026-12-12).** The screen shows that both
-    modes cross the gate. Per edge they cost several times DOC32's 166
-    cycles: about 600 for EII and 430 for DSS-1. Profile one edge first. Then
-    choose among a cheaper step (8 taps, or an exact table), moving
-    ReadClocked to ITCM, and a cap on clocked voices. Until then these modes
-    are not safe at full polyphony.
+    **Variable-clock cost (2026-12-12, capped 2026-12-13).** The screen
+    shows that both modes cross the gate. Per edge they cost several times
+    DOC32's 166 cycles: about 600 for EII and 430 for DSS-1. The user chose
+    accurate rendering over a cheaper Held-plus-steps approximation (the
+    listening A/B in `logs/listening-ab-20261213/`), so admission now caps
+    these notes with a shared budget, `WAVEX_CLOCKED_VOICE_BUDGET`: two EII,
+    four DSS-1, or one EII and two DSS-1 (see
+    [voice model](features/voice-model.md#render-channel-reservation-and-mono-persistence)).
+    The cap is estimated from the screen, not yet measured: HV-043j/k must
+    re-screen eight requested voices at the worst case with the cap in
+    place. Profiling one edge and a cheaper step remain open; a faster
+    backend (RT1170) may lift the cap.
 Stages 14 (Mirage paired oscillators) and 15 (Mirage mic-mode compressor
 and input cutoff) were declined on 2026-12-12; the research for them stays in
 [hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).
