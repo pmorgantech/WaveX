@@ -826,7 +826,43 @@ class Daisy(Target):
             ),
         )
 
+    PROJECT_LOAD = 2
     PROJECT_NEW = 3
+    MSG_SEQ_FILE_OP = 0x5A
+    SEQ_FILE_LOAD = 2
+
+    def project_load(self, name, discard=True):
+        """Sends PROJECT_LOAD for `name`; returns its request id.
+
+        The Load list only offers files that exist, so a missing-file
+        refusal is exercised by sending the op straight to the Daisy.
+        The ESP32's Projects page reads the outcome (`projecterror`).
+        """
+        request_id = next(self._clear_ids)
+        flags = self.PROJECT_DISCARD_CHANGES if discard else 0
+        payload = struct.pack(
+            "<IBB2s24s",
+            request_id,
+            self.PROJECT_LOAD,
+            flags,
+            b"",
+            name.encode(),
+        )
+        self.msg(self.MSG_PROJECT_OP, payload)
+        return request_id
+
+    def seq_file_load(self, name):
+        """Sends a pattern-file Load for `name`; returns its request id."""
+        request_id = next(self._clear_ids)
+        payload = struct.pack(
+            "<IB3s24s",
+            request_id,
+            self.SEQ_FILE_LOAD,
+            b"",
+            name.encode(),
+        )
+        self.msg(self.MSG_SEQ_FILE_OP, payload)
+        return request_id
 
     def project_new(self, discard=True):
         """Sends PROJECT_NEW (sounds kept); returns its request id."""

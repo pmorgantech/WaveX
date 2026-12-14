@@ -104,6 +104,52 @@ TEST_F(FsBrowseTest, BankFilterKeepsPortableFoldersOutOfTheFileLimit) {
     EXPECT_STREQ(entries[19].name, "Bank499.wxb");
 }
 
+TEST_F(FsBrowseTest, ProjectFilterListsOnlyWxpFilesNotSoundsFolders) {
+    CreateTestDirectory("/wavex/projects",
+                        {
+                            MockFileEntry("Alpha", true),
+                            MockFileEntry("Alpha.wxp", false, 100),
+                            MockFileEntry("beta.WXP", false, 100),
+                            MockFileEntry("Alpha.wxp.old", false, 100),
+                            MockFileEntry("pat.wxpat", false, 100),
+                            MockFileEntry("kick.wav", false, 100),
+                        });
+    FileEntry entries[20]{};
+    size_t total = 0, written = 0;
+    ASSERT_TRUE(ListDir("/wavex/projects",
+                        entries,
+                        20,
+                        total,
+                        0,
+                        written,
+                        WaveX::Protocol::BrowseFilter::Projects));
+    ASSERT_EQ(total, 2u);
+    ASSERT_EQ(written, 2u);
+    EXPECT_STREQ(entries[0].name, "Alpha.wxp");
+    EXPECT_STREQ(entries[1].name, "beta.WXP");
+}
+TEST_F(FsBrowseTest, PatternFilterListsOnlyWxpatFiles) {
+    CreateTestDirectory("/wavex/patterns",
+                        {
+                            MockFileEntry("one.wxpat", false, 100),
+                            MockFileEntry("two.WXPAT", false, 100),
+                            MockFileEntry("proj.wxp", false, 100),
+                            MockFileEntry("sub", true),
+                        });
+    FileEntry entries[20]{};
+    size_t total = 0, written = 0;
+    ASSERT_TRUE(ListDir("/wavex/patterns",
+                        entries,
+                        20,
+                        total,
+                        0,
+                        written,
+                        WaveX::Protocol::BrowseFilter::Patterns));
+    ASSERT_EQ(written, 2u);
+    EXPECT_STREQ(entries[0].name, "one.wxpat");
+    EXPECT_STREQ(entries[1].name, "two.WXPAT");
+}
+
 // Test: A subdirectory contains real files only.
 TEST_F(FsBrowseTest, SubdirectoryWithParentEntry) {
     CreateTestDirectory("/SOUNDS",

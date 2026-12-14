@@ -1002,14 +1002,16 @@ enum class BrowseFilter : uint8_t {
     Fx,
     Vocal,
     Loop,
-    Banks
+    Banks,
+    Projects,
+    Patterns
 };
 inline uint8_t BrowseTagMask(BrowseFilter filter) {
     const auto value = static_cast<uint8_t>(filter);
     return value >= 3 && value <= 10 ? VoiceTags::Mask(value - 3) : 0;
 }
 inline bool BrowseFilterValid(BrowseFilter filter) {
-    return static_cast<uint8_t>(filter) <= static_cast<uint8_t>(BrowseFilter::Banks);
+    return static_cast<uint8_t>(filter) <= static_cast<uint8_t>(BrowseFilter::Patterns);
 }
 inline bool BrowseExtensionEquals(const char* name, const char* suffix) {
     if (!name || !suffix)
@@ -1029,14 +1031,43 @@ inline bool BrowseExtensionEquals(const char* name, const char* suffix) {
     }
     return !*dot && !*suffix;
 }
+// Copies `name` without the trailing `suffix` (".wxp") into `out`, the way
+// saved files are shown and loaded by name. False when the extension does not
+// match, the stem is empty, or it does not fit with its terminator.
+inline bool BrowseStemOf(const char* name, const char* suffix, char* out, size_t capacity) {
+    if (!out || !capacity || !BrowseExtensionEquals(name, suffix))
+        return false;
+    size_t n = 0, ext = 0;
+    while (name[n])
+        ++n;
+    while (suffix[ext])
+        ++ext;
+    n -= ext;
+    if (!n || n >= capacity)
+        return false;
+    for (size_t i = 0; i < n; ++i)
+        out[i] = name[i];
+    out[n] = '\0';
+    return true;
+}
 inline bool IsVoiceFileName(const char* name) {
     return BrowseExtensionEquals(name, ".wxv") || BrowseExtensionEquals(name, ".sfz");
+}
+// Saved-file listings (Banks, Projects, Patterns) show files only: a Project's
+// same-named sounds folder is not a choice and must not use the listing budget.
+inline bool BrowseFilterListsFilesOnly(BrowseFilter filter) {
+    return filter == BrowseFilter::Banks || filter == BrowseFilter::Projects ||
+           filter == BrowseFilter::Patterns;
 }
 inline bool BrowseFileMatches(const char* name, BrowseFilter filter) {
     if (!BrowseFilterValid(filter))
         return false;
     if (filter == BrowseFilter::Banks)
         return BrowseExtensionEquals(name, ".wxb");
+    if (filter == BrowseFilter::Projects)
+        return BrowseExtensionEquals(name, ".wxp");
+    if (filter == BrowseFilter::Patterns)
+        return BrowseExtensionEquals(name, ".wxpat");
     return (static_cast<uint8_t>(filter) < 2 && BrowseExtensionEquals(name, ".wav")) ||
            (filter != BrowseFilter::Samples && IsVoiceFileName(name));
 }

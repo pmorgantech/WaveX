@@ -1656,8 +1656,10 @@ read failures at HV-023 before claiming recovery acceptance.
     encoder reorder); the Voices > Import browser mode still has Previous 20
     / Next 20 and tag keys; Sample Edit has no pinch zoom (zoom is a
     parameter).
-  - **Follow-up:** Load Projects and Pattern Files from a list (needs the
-    browse protocol to list .wxp/.wxpat).
+  - **Follow-up:** Load Projects and Pattern Files from a list. Done
+    2026-12-14 pending HIL: `BrowseFilter::Projects` / `Patterns` list the
+    saved `.wxp` / `.wxpat` files, and Load on both pages pushes a list page
+    instead of taking a typed name.
 
   Each stage updates its widget tests and the HIL label lookups.
 

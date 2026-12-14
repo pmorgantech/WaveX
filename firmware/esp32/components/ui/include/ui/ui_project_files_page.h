@@ -8,7 +8,7 @@ namespace wavex_ui {
 class UIProjectFilesPage : public UIPage {
    public:
     const char* name() const override { return "Project Files"; }
-    const char* contextLine() const override { return "Save / load the complete Project"; }
+    const char* contextLine() const override { return "Save, or load a saved Project from a list"; }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onInput(const InputEvent& event) override;
@@ -29,6 +29,7 @@ class UIProjectFilesPage : public UIPage {
     void answer(WaveX::Protocol::UnsavedChoice choice);
     void cancel();
     void openNameSheet();
+    void browseLoad();
     lv_obj_t* field_ = nullptr;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* last_ = nullptr;
@@ -43,6 +44,11 @@ class UIProjectFilesPage : public UIPage {
     // Load / New to send once the Save it waited for has finished.
     uint8_t confirm_ = 0, unsaved_ = 0, after_save_ = 0;
     bool naming_for_save_ = false;
+    // Load: the file chosen on the saved-Project list page, waiting for a fresh status read
+    // before the usual unsaved-changes / confirm question. Survives this page's exit.
+    bool picked_ = false;
+    uint32_t picked_at_ = 0, list_index_ = 0;
+    char picked_name_[24]{};
     char name_[24]{}, name_save_[24]{}, field_text_[24]{}, message_[192]{};
 };
 std::shared_ptr<UIPage> createProjectFilesPage();

@@ -39,9 +39,29 @@ def _asked(esp, operation, timeout=10.0):
         time.sleep(0.1)
 
 
-def _confirmed(esp, label, operation, error=0):
-    """Load / New, discarding unsaved changes if the page asks."""
-    esp.softkey(label)
+def _load_pick(esp, name):
+    """Load opens the saved-Project list; choose `name` and push it.
+
+    The choice returns to Project Files, which then asks its question.
+    """
+    esp.softkey("Load")
+    esp.wait_state(listready=1, timeout=15)
+    esp.page("SELECT", name)
+    esp.wait_state(listsel=name.replace(" ", "_"))
+    esp.key("NAV_A_PUSH")
+    esp.wait_state(page="Project_Files", projectready=1, timeout=15)
+
+
+def _confirmed(esp, label, operation, error=0, name=None):
+    """Load / New, discarding unsaved changes if the page asks.
+
+    Load takes the saved Project's `name` from the list.
+    """
+    if label == "Load":
+        assert name, "Load chooses a saved Project by name"
+        _load_pick(esp, name)
+    else:
+        esp.softkey(label)
     if _asked(esp, operation) == "unsaved":
         esp.softkey("Discard")
     else:
@@ -175,7 +195,10 @@ def test_project_round_trip_and_failed_load_preserves_session(
     esp.wait_state(projectready=1, projecterror=4, timeout=45)
 
     for label, operation in (("New", 3), ("Load", 2)):
-        esp.softkey(label)
+        if label == "Load":
+            _load_pick(esp, name)
+        else:
+            esp.softkey(label)
         _asked(esp, operation)
         esp.softkey("Cancel")
         esp.wait_state(projectready=1, projectconfirm=0, projectunsaved=0)
@@ -186,8 +209,7 @@ def test_project_round_trip_and_failed_load_preserves_session(
     assert all(value == "empty" for value in daisy.tracks().values())
     _track(esp, 1, trackloaded=0, midiin=1, mixmute=0)
     _files(esp)
-    esp.page("NAME", name)
-    _confirmed(esp, "Load", 2)
+    _confirmed(esp, "Load", 2, name=name)
     _track(esp, 1, trackloaded=1, mixgain=3900, mixpan=12000, mixmute=1)  # noqa: E501
     restored = daisy.cmd("LFO", 0, 0)
     for key in (
@@ -211,8 +233,10 @@ def test_project_round_trip_and_failed_load_preserves_session(
 
     bindings = daisy.tracks()
     _files(esp)
-    esp.page("NAME", "Missing " + str(time.time_ns())[-14:])
-    _confirmed(esp, "Load", 2, error=3)
+    # The list only offers files that exist: a missing one is refused by
+    # the Daisy when the Load is sent straight to it.
+    daisy.project_load("Missing " + str(time.time_ns())[-14:])
+    esp.wait_state(projectready=1, projecterror=3, timeout=45)
     assert daisy.tracks() == bindings
     _track(
         esp, 1, trackloaded=1, midiin=3, mixgain=3900, mixpan=12000, mixmute=1
@@ -254,9 +278,8 @@ def test_unsaved_changes_ask_save_discard_or_cancel(
     esp.page_retry("MIDI", 5)
     esp.wait_state(trackready=1, midiin=5)
     _files(esp)
-    esp.page("NAME", name)
     esp.wait_state(projectready=1, projectdirty=2)
-    esp.softkey("Load")
+    _load_pick(esp, name)
     _asked(esp, 2)
     esp.softkey("Cancel")
     esp.wait_state(projectready=1, projectunsaved=0, projectconfirm=0)
@@ -264,8 +287,7 @@ def test_unsaved_changes_ask_save_discard_or_cancel(
 
     # Discard loads the saved Project: MIDI in is back to its saved value.
     _files(esp)
-    esp.page("NAME", name)
-    esp.softkey("Load")
+    _load_pick(esp, name)
     assert _asked(esp, 2) == "unsaved"
     esp.softkey("Discard")
     esp.wait_state(projectready=1, projecterror=0, projectdirty=0, timeout=45)
@@ -285,6 +307,5 @@ def test_unsaved_changes_ask_save_discard_or_cancel(
         projectname="",
         timeout=60,
     )
-    esp.page("NAME", name)
-    _confirmed(esp, "Load", 2)
+    _confirmed(esp, "Load", 2, name=name)
     _track(esp, 1, trackloaded=1, midiin=7)

@@ -8,7 +8,7 @@ import time
 
 import pytest
 from test_key_map import load_saved_voice, map_action, open_map
-from test_pattern_files import _back, _files, _new
+from test_pattern_files import _back, _files, _load, _new
 from test_project_files import empty_project  # noqa: F401
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
@@ -99,8 +99,7 @@ def test_full_kit_and_pad_pattern_round_trip(
         fileready=1, fileerror=0, filename=name.replace(" ", "_"), timeout=20
     )
     _new(esp)
-    esp.page("NAME", name)
-    esp.softkey("Load")
+    _load(esp, name)
     esp.wait_state(fileconfirm=2)
     esp.softkey("Confirm")
     esp.wait_state(fileready=1, fileconfirm=0, fileerror=0, timeout=20)

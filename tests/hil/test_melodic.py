@@ -4,7 +4,9 @@ import struct
 import time
 
 import pytest
-from test_pattern_files import _back, _files, _new
+from test_pattern_files import _back, _files
+from test_pattern_files import _load as _load_pattern
+from test_pattern_files import _new
 from test_project_files import empty_project as empty_project_fixture  # noqa: F401,E501
 from test_sequencer_tracks import _loop, _op, _transport
 from wavex_target import reset_sounds
@@ -134,8 +136,7 @@ def test_chords_gates_recording_and_pattern_recall(
         fileready=1, fileerror=0, filename=name.replace(" ", "_"), timeout=20
     )
     _new(esp)
-    esp.page("NAME", name)
-    esp.softkey("Load")
+    _load_pattern(esp, name)
     esp.wait_state(fileconfirm=2)
     esp.softkey("Confirm")
     esp.wait_state(

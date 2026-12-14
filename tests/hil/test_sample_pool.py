@@ -226,8 +226,7 @@ def test_project_round_trip_retains_an_unassigned_voice(  # noqa: E501
     reset_sounds(esp32, daisy)
     assert daisy.samples() == []
     _files(esp32)
-    esp32.page("NAME", name)
-    _confirmed(esp32, "Load", 2)
+    _confirmed(esp32, "Load", 2, name=name)
     deadline = time.monotonic() + 30
     while len(daisy.samples()) < len(before):  # the Bank's samples load next
         assert time.monotonic() < deadline, daisy.samples()

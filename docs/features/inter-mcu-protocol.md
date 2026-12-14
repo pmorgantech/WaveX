@@ -554,7 +554,12 @@ Protocol 10 raises the listing limit to 500 entries, including the parent entry.
 The correlated payload version 2 uses 16-bit start cursors in both directions.
 The frontend retains one 20-entry page; the Daisy index cache retains the bounded
 listing so index-based audition resolves the same entries. The Banks filter
-selects `.wxb` files while retaining directories. Legacy requests retain their
+selects `.wxb` files; the Projects and Patterns filters select `.wxp` and
+`.wxpat` files (case-insensitive, exact extension). The three saved-file
+filters (Banks, Projects, Patterns) list files only: directories, including a
+Project's same-named sounds folder, are dropped before counting so they cannot
+use the 500-entry budget. The two new values follow Banks in `BrowseFilter`;
+no compatibility shim is kept for a Daisy that predates them. Legacy requests retain their
 8-bit cursor and cannot address starts above 255. Both MCUs must be updated.
 Protocol 9 adds the eight Voice category filters. Metadata scanning keeps
 folders and matching WXV entries from the bounded cache, then paginates the

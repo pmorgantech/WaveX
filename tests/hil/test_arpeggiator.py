@@ -74,8 +74,7 @@ def test_arp_edits_and_generated_voices(
     esp.open_mode("Play", "Arp")
     esp.wait_state(arpready=1, arpenabled=0)
     _files(esp)
-    esp.page("NAME", name)
-    _confirmed(esp, "Load", 2)
+    _confirmed(esp, "Load", 2, name=name)
     esp.open_mode("Play", "Arp")
     esp.wait_state(
         arpready=1,

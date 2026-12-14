@@ -110,6 +110,12 @@ versioning and release process.
 
 ### Changed
 
+- Load on Project Files and Pattern Files now opens a list of the saved
+  files (Cancel / Load, `NAV_A` one file, `NAV_B` a page) instead of asking for
+  a typed name; the usual unsaved-changes or confirm question follows the
+  choice. The browse protocol gains `Projects` (`.wxp`) and `Patterns`
+  (`.wxpat`) filters, which list files only.
+
 - Sample Record, Samples (Memory and Card), the sample picker, Sample Edit,
   Review, Patterns, Songs, Tracks, Polyphony and Preset Edit follow the
   navigation conventions (stage G, the last page stage). Sample Record,

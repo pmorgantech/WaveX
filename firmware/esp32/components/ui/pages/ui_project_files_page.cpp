@@ -6,6 +6,7 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_saved_file_list_page.h"
 
 #include "spi_protocol/project_flow.hpp"
 #include "wxcf/pattern_file.hpp"
@@ -36,7 +37,7 @@ const char* errorText(uint8_t error) {
         case PROJECT_BAD_NAME:
             return "Use 1-23 letters/numbers, spaces, hyphens or underscores; no outer spaces.";
         case PROJECT_NOT_FOUND:
-            return "Project not found. Enter the saved name without its extension.";
+            return "Project not found. Choose one from the Load list.";
         case PROJECT_EXISTS:
             return "That name already exists. Choose a new name for this copy.";
         case PROJECT_BAD_FILE:
@@ -206,6 +207,15 @@ void UIProjectFilesPage::service() {
                       "Operation not confirmed. Check the last file before retrying.");
         UINavigator::instance().refreshSoftkeys();
     }
+    if (picked_ && ready()) {
+        // Back from the list with a fresh status: ask about unsaved changes, then load.
+        picked_ = false;
+        choose(PROJECT_LOAD);
+    } else if (picked_ && static_cast<uint32_t>(lv_tick_get() - picked_at_) > 5000) {
+        picked_ = false;
+        std::snprintf(message_, sizeof(message_), "Load not started. Choose the Project again.");
+        UINavigator::instance().refreshSoftkeys();
+    }
     if (alive_ && static_cast<uint32_t>(lv_tick_get() - requested_at_) >= 300)
         read();
     render();
@@ -256,7 +266,10 @@ void UIProjectFilesPage::choose(uint8_t op) {
         send(op, 0);
         return;
     }
-    if (op != PROJECT_NEW) {
+    if (op == PROJECT_LOAD) {
+        // Load takes the name the saved-Project list gave, not the typed field.
+        std::snprintf(name_, sizeof(name_), "%s", picked_name_);
+    } else if (op != PROJECT_NEW) {
         const auto* name = field_text_;
         if (!WaveX::PatternFile::ValidName(name)) {
             std::snprintf(message_, sizeof(message_), "%s", errorText(PROJECT_BAD_NAME));
@@ -368,6 +381,24 @@ void UIProjectFilesPage::send(uint8_t op, uint8_t flags) {
     render();
     UINavigator::instance().refreshSoftkeys();
 }
+void UIProjectFilesPage::browseLoad() {
+    if (!ready())
+        return;
+    static const SavedFileListConfig config = {"Load Project",
+                                               "Choose a saved Project to load",
+                                               "No saved Projects yet. Use Save as...",
+                                               "/wavex/projects",
+                                               ".wxp",
+                                               BrowseFilter::Projects};
+    UINavigator::instance().push(createSavedFileListPage(
+        config,
+        [this](const char* name) {
+            std::snprintf(picked_name_, sizeof(picked_name_), "%s", name);
+            picked_ = true;
+            picked_at_ = lv_tick_get();
+        },
+        list_index_));
+}
 void UIProjectFilesPage::cancel() {
     confirm_ = unsaved_ = after_save_ = 0;
     std::snprintf(message_, sizeof(message_), "Cancelled. The current Project is unchanged.");
@@ -462,8 +493,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIProjectFilesPage::getSoftkeys() {
                    [this] { choose(PROJECT_SAVE_COPY); },
                    ready(),
                    "Waiting for the audio engine"};
-        keys[2] = {
-            "Load", [this] { choose(PROJECT_LOAD); }, ready(), "Waiting for the audio engine"};
+        keys[2] = {"Load", [this] { browseLoad(); }, ready(), "Waiting for the audio engine"};
         keys[3] = {"New", [this] { choose(PROJECT_NEW); }, ready(), "Waiting for the audio engine"};
         keys[5] = {"Save",
                    [this] { choose(PROJECT_SAVE); },
@@ -488,8 +518,8 @@ size_t UIProjectFilesPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvText(out, cap, len, "projectmsg", message_);
     return AppendKvText(out, cap, len, "projectname", valid_ ? status_.name : "");
 }
-// NAME <text> fills the file name (or an open name sheet); SAVE / DISCARD / CANCEL answer the
-// unsaved-changes question a Load or New raised.
+// NAME <text> fills the file name for Save as (or an open name sheet); SAVE / DISCARD / CANCEL
+// answer the unsaved-changes question a Load or New raised.
 bool UIProjectFilesPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || !root_)
         return false;

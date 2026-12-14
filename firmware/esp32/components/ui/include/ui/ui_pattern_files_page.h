@@ -6,7 +6,7 @@ namespace wavex_ui {
 class UIPatternFilesPage : public UIPage {
    public:
     const char* name() const override { return "Pattern Files"; }
-    const char* contextLine() const override { return "Save / load the working pattern"; }
+    const char* contextLine() const override { return "Save, or load a saved pattern from a list"; }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onInput(const InputEvent& event) override;
@@ -25,6 +25,7 @@ class UIPatternFilesPage : public UIPage {
     void send(uint8_t op);
     void cancel();
     void openNameSheet();
+    void browseLoad();
     lv_obj_t* field_ = nullptr;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* last_ = nullptr;
@@ -34,6 +35,11 @@ class UIPatternFilesPage : public UIPage {
     uint32_t read_id_ = 0, pending_id_ = 0, requested_at_ = 0, pending_at_ = 0;
     bool alive_ = false, valid_ = false;
     uint8_t confirm_ = 0;
+    // Load: the file chosen on the saved-Pattern list page, waiting for a fresh status read
+    // before the confirm question. Survives this page's exit.
+    bool picked_ = false;
+    uint32_t picked_at_ = 0, list_index_ = 0;
+    char picked_name_[24]{};
     char name_[24]{}, field_text_[24]{}, message_[192]{};
 };
 std::shared_ptr<UIPage> createPatternFilesPage();

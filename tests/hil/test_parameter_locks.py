@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_pattern_files import _back, _files, _new
+from test_pattern_files import _back, _files, _load, _new
 
 
 @pytest.mark.both
@@ -61,8 +61,7 @@ def test_parameter_locks_edit_clear_and_survive_pattern_recall(esp32, daisy):
         fileready=1, fileerror=0, filename=name.replace(" ", "_"), timeout=10
     )
     _new(esp)
-    esp.page("NAME", name)
-    esp.softkey("Load")
+    _load(esp, name)
     esp.wait_state(fileconfirm=2)
     esp.softkey("Confirm")
     esp.wait_state(

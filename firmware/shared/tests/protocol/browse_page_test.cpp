@@ -72,3 +72,38 @@ TEST(BrowsePageProtocol, AcceptsWideCursorsAndRejectsPastDirectoryBound) {
     EXPECT_FALSE(BrowseFileMatches("Saved.WXV", BrowseFilter::Banks));
     EXPECT_FALSE(BrowseFileMatches("Saved.WXB", BrowseFilter::Voices));
 }
+
+TEST(BrowsePageProtocol, ProjectAndPatternFiltersMatchOnlyTheirExtension) {
+    EXPECT_TRUE(BrowseFilterValid(BrowseFilter::Projects));
+    EXPECT_TRUE(BrowseFilterValid(BrowseFilter::Patterns));
+    EXPECT_FALSE(BrowseFilterValid(
+        static_cast<BrowseFilter>(static_cast<uint8_t>(BrowseFilter::Patterns) + 1)));
+    EXPECT_TRUE(BrowseFileMatches("Song.WXP", BrowseFilter::Projects));
+    EXPECT_FALSE(BrowseFileMatches("Song.wxpat", BrowseFilter::Projects));
+    EXPECT_FALSE(BrowseFileMatches("Song.wxp.old", BrowseFilter::Projects));
+    EXPECT_FALSE(BrowseFileMatches("Song.wxb", BrowseFilter::Projects));
+    EXPECT_TRUE(BrowseFileMatches("Beat.WxPat", BrowseFilter::Patterns));
+    EXPECT_FALSE(BrowseFileMatches("Beat.wxp", BrowseFilter::Patterns));
+    EXPECT_FALSE(BrowseFileMatches("Beat.wav", BrowseFilter::Patterns));
+    EXPECT_TRUE(BrowseFilterListsFilesOnly(BrowseFilter::Projects));
+    EXPECT_TRUE(BrowseFilterListsFilesOnly(BrowseFilter::Patterns));
+    EXPECT_FALSE(BrowseFilterListsFilesOnly(BrowseFilter::Voices));
+    char stem[24];
+    ASSERT_TRUE(BrowseStemOf("Night Set.WXP", ".wxp", stem, sizeof(stem)));
+    EXPECT_STREQ(stem, "Night Set");
+    ASSERT_TRUE(BrowseStemOf("a.wxpat", ".wxpat", stem, sizeof(stem)));
+    EXPECT_STREQ(stem, "a");
+    EXPECT_FALSE(BrowseStemOf(".wxp", ".wxp", stem, sizeof(stem)));
+    EXPECT_FALSE(BrowseStemOf("a.wxpat", ".wxp", stem, sizeof(stem)));
+    EXPECT_FALSE(BrowseStemOf("abcd.wxp", ".wxp", stem, 4));  // no room for the NUL
+    EXPECT_TRUE(BrowseStemOf("abc.wxp", ".wxp", stem, 4));
+    uint8_t payload[BROWSE_DIRECTORY_PATH_MAX + 3];
+    for (BrowseFilter f: {BrowseFilter::Projects, BrowseFilter::Patterns}) {
+        const auto n = EncodeBrowseRequest(payload, sizeof(payload), "/wavex/x", 0, f);
+        uint8_t start = 1;
+        char path[BROWSE_DIRECTORY_PATH_MAX];
+        BrowseFilter decoded = BrowseFilter::All;
+        ASSERT_TRUE(DecodeBrowseRequest(payload, n, start, path, decoded));
+        EXPECT_EQ(decoded, f);
+    }
+}

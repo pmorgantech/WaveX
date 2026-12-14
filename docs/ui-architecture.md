@@ -289,13 +289,23 @@ runs the selection.
 - **Bank Files.** `NAV_A` walks one Bank, `NAV_B` a page of 20, a push opens.
   Saved / Retry is slot 0 and Open slot 5; the typed-name Open name key is gone.
 - **Projects and Pattern Files.** The name field is the one selectable item: a
-  push of either encoder opens its keyboard. Projects: Save as... · Load · New ·
-  Save (5); Pattern Files: Load · New · Save copy (5). Their Shift rows, which
-  repeated the normal row, are empty. Every prompt (Confirm Load / New, the
-  unsaved-changes question) is Cancel in slot 0 and its commit in slot 5.
-  Load still takes a typed name: the browse protocol lists only Samples, Voices
-  and Banks, so listing saved Projects or Patterns would need a new
-  `BrowseFilter` and a Daisy change.
+  push of either encoder opens its keyboard, which now names only a Save as /
+  Save copy. Projects: Save as... · Load · New · Save (5); Pattern Files:
+  Load · New · Save copy (5). Their Shift rows, which repeated the normal row,
+  are empty. Every prompt (Confirm Load / New, the unsaved-changes question) is
+  Cancel in slot 0 and its commit in slot 5.
+- **Load lists the saved files (2026-12-14).** Load pushes a list page (Load
+  Project, Load Pattern) of the files in the Projects or Patterns folder, shown
+  without their extension: `NAV_A` walks one file, `NAV_B` a page of 20, a push
+  or Load (5) chooses it and Cancel (0) leaves; Shift is empty. It shows
+  "Loading..." while the listing arrives and says so when the folder holds
+  none. The choice returns to the page, which reads its status afresh and then
+  asks the usual question (Projects: Save / Discard / Cancel when there are
+  unsaved changes, else Confirm; Patterns: Confirm) before the existing Load
+  runs. The page is `ui_saved_file_list_page.*`, driven by the `Projects` and
+  `Patterns` `BrowseFilter` values (files only: a Project's same-named sounds
+  folder is not listed); console `SELECT name`, state keys `listready`,
+  `listfailed`, `listcount`, `listsel`.
 - **Every prompt** on these pages (Remove, Replace, Replace all, Save copy,
   Clear all, name sheets) has an empty Shift row.
 
@@ -385,8 +395,7 @@ Stage G of the menu navigation redesign, the last page stage. Rows list slots
   moves to the next Voice ref. Normal: Add Voice... (1) · Change Voice... (2) ·
   Edit Voice (5). Shift: Remove ref (1).
 - **Every prompt and name sheet** here has Cancel in slot 0, the commit in slot
-  5 and an empty Shift row. Loading Projects and Pattern Files from a list
-  needs the browse protocol to list `.wxp` / `.wxpat` files.
+  5 and an empty Shift row.
 
 ### Back and softkeys
 
@@ -1174,7 +1183,9 @@ System → Projects opens named Save / Save as... / Load / New (Stage 7c, Projec
 A Project is the sequence plus its sounds Bank (`sounds.wxb`, in the Project's
 folder). **Save** (key 6, the main commit) overwrites the Project the session is, by its own name, and
 is disabled until it has one; **Save as...** (key 2) saves under the typed name, never
-over an existing one. Load and New replace what is in memory. When the Daisy reports
+over an existing one. **Load** opens a list of the saved Projects (see
+[Browser and file keys](#browser-and-file-keys-2026-12-13)); Load and New
+replace what is in memory. When the Daisy reports
 unsaved changes (`ProjectStatusMessage::dirty`: sounds, sequence or both) they ask
 **Save / Discard / Cancel** instead of the plain confirmation: Cancel (key 1) changes
 nothing, Discard (key 2) sends the request with the discard flag, Save (key 6) saves
@@ -1190,7 +1201,7 @@ happened: a missing `sounds.wxb`, a sounds Bank that is damaged or from an older
 WaveX version, or a Load that replaced the sounds but could not restore every Voice or
 sample edit. Successful recall clears transient Solo through an atomic UI-domain reset
 intent and invalidates sample metadata caches; neither comm callbacks nor storage jobs
-call LVGL. Console: `NAME text`, and `SAVE`, `DISCARD`, `CANCEL` to answer the
+call LVGL. Console: `NAME text` (for Save as), and `SAVE`, `DISCARD`, `CANCEL` to answer the
 question; state keys `projectready`, `projectbusy`, `projectpending`, `projecterror`,
 `projectconfirm`, `projectunsaved`, `projectdirty`, `projectmsg`, `projectname`. See
 [Project persistence](features/project-persistence.md) and

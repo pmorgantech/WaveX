@@ -28,6 +28,19 @@ def _back(esp):
     esp.wait_state(seqready=1)
 
 
+def _load(esp, name):
+    """Load opens the saved-Pattern list; choose `name` and push it.
+
+    The choice returns to Pattern Files, which then asks to confirm.
+    """
+    esp.softkey("Load")
+    esp.wait_state(listready=1, timeout=15)
+    esp.page("SELECT", name)
+    esp.wait_state(listsel=name.replace(" ", "_"))
+    esp.key("NAV_A_PUSH")
+    esp.wait_state(page="Pattern_Files", fileready=1)
+
+
 def _new(esp):
     esp.softkey("New")
     esp.wait_state(fileconfirm=3)
@@ -90,14 +103,13 @@ def test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments(
     esp.wait_state(seqtempo=15100, seqready=1)
     _files(esp)
     _new(esp)
-    esp.page("NAME", name)
-    esp.softkey("Load")
+    _load(esp, name)
     esp.wait_state(fileconfirm=2)
     esp.softkey("Cancel")
     esp.wait_state(fileconfirm=0, fileready=1)
     daisy.msg(0x4B, struct.pack("<H", sequence_samples[0]))
     daisy.wait_state(streaming=1)
-    esp.softkey("Load")
+    _load(esp, name)
     esp.wait_state(fileconfirm=2)
     esp.softkey("Confirm")
     esp.wait_state(
@@ -105,10 +117,9 @@ def test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments(
     )
     daisy.wait_state(streaming=0, voices=1)
     assert daisy.tracks() == bindings
-    esp.page("NAME", "Missing " + str(int(time.time())))
-    esp.softkey("Load")
-    esp.wait_state(fileconfirm=2)
-    esp.softkey("Confirm")
+    # The list only offers files that exist: a missing one is refused by
+    # the Daisy when the Load is sent straight to it.
+    daisy.seq_file_load("Missing " + str(int(time.time())))
     esp.wait_state(fileready=1, fileerror=3, timeout=10)
     _back(esp)
     esp.wait_state(

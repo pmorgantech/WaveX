@@ -56,10 +56,11 @@ bool DirScan::Step(size_t budget) {
             continue;
 
         const bool is_dir = (fno.fattrib & AM_DIR) != 0;
-        // Portable Banks keep WAVs in same-named folders beside their .wxb.
-        // Those folders are not Bank choices and must not consume the 500-file
-        // listing budget or hide the final saved Banks.
-        if ((is_dir && filter_ != Protocol::BrowseFilter::Banks) ||
+        // Portable Banks keep WAVs in same-named folders beside their .wxb, and
+        // Projects keep sounds in same-named folders beside their .wxp. Those
+        // folders are not saved-file choices and must not consume the 500-file
+        // listing budget or hide the final saved files.
+        if ((is_dir && !Protocol::BrowseFilterListsFilesOnly(filter_)) ||
             (!is_dir && Protocol::BrowseFileMatches(name, filter_))) {
             // Count up to the shared bound while retaining only the
             // requested window: no second full-directory array.

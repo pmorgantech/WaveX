@@ -13,7 +13,7 @@ import time
 import pytest
 from test_bank_files import _as_loaded
 from test_project_files import empty_project  # noqa: F401
-from test_project_files import _asked, _confirmed, _files, _track
+from test_project_files import _asked, _confirmed, _files, _load_pick, _track
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -55,8 +55,7 @@ def test_project_load_replaces_the_sounds_with_its_folder_bank(
     # Load brings the sounds back from the folder Bank, and the Tracks
     # play the same Preset slot numbers they did when saved.
     _files(esp)
-    esp.page("NAME", name)
-    _confirmed(esp, "Load", 2)
+    _confirmed(esp, "Load", 2, name=name)
     assert _as_loaded(daisy.tracks()) == saved_tracks
     _track(esp, 1, trackloaded=1)
 
@@ -70,7 +69,7 @@ def test_project_load_replaces_the_sounds_with_its_folder_bank(
         projectdirty=lambda v: int(v) & 1 == 1,
         timeout=10,
     )
-    esp.softkey("Load")
+    _load_pick(esp, name)
     assert _asked(esp, 2) == "unsaved"
     esp.softkey("Save")
     esp.wait_state(

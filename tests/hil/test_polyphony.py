@@ -99,7 +99,6 @@ def test_mono_fallback_policy_undo_and_project_restore(
         timeout=45,  # noqa: E501
     )
     _confirmed(esp, "New", 3)
-    esp.page("NAME", name)
-    _confirmed(esp, "Load", 2)
+    _confirmed(esp, "Load", 2, name=name)
     _poly(esp, 1, allocinherit=0, allocmode=0, alloclimit=2, allocsteal=0)
     _poly(esp, 0, allocmode=1, alloclimit=0, allocsteal=1)

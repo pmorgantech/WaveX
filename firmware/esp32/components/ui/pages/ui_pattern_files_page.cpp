@@ -6,6 +6,7 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_saved_file_list_page.h"
 
 #include "wxcf/pattern_file.hpp"
 #include <cstdio>
@@ -35,7 +36,7 @@ const char* errorText(uint8_t error) {
         case SEQ_FILE_BAD_NAME:
             return "Use 1-23 letters/numbers, spaces, hyphens or underscores; no outer spaces.";
         case SEQ_FILE_NOT_FOUND:
-            return "Pattern not found. Enter the saved name without its extension.";
+            return "Pattern not found. Choose one from the Load list.";
         case SEQ_FILE_EXISTS:
             return "That name already exists. Choose a new name for this copy.";
         case SEQ_FILE_BAD_FILE:
@@ -153,6 +154,15 @@ void UIPatternFilesPage::service() {
                       "Operation not confirmed. Check the last file before retrying.");
         UINavigator::instance().refreshSoftkeys();
     }
+    if (picked_ && ready()) {
+        // Back from the list with a fresh status: ask to confirm, then load.
+        picked_ = false;
+        choose(SEQ_FILE_LOAD);
+    } else if (picked_ && static_cast<uint32_t>(lv_tick_get() - picked_at_) > 5000) {
+        picked_ = false;
+        std::snprintf(message_, sizeof(message_), "Load not started. Choose the pattern again.");
+        UINavigator::instance().refreshSoftkeys();
+    }
     if (alive_ && static_cast<uint32_t>(lv_tick_get() - requested_at_) >= 300)
         read();
     render();
@@ -175,7 +185,10 @@ void UIPatternFilesPage::render() {
 void UIPatternFilesPage::choose(uint8_t op) {
     if (!ready())
         return;
-    if (op != SEQ_FILE_NEW) {
+    if (op == SEQ_FILE_LOAD) {
+        // Load takes the name the saved-Pattern list gave, not the typed field.
+        std::snprintf(name_, sizeof(name_), "%s", picked_name_);
+    } else if (op != SEQ_FILE_NEW) {
         const auto* name = field_text_;
         if (!WaveX::PatternFile::ValidName(name)) {
             std::snprintf(message_, sizeof(message_), "%s", errorText(SEQ_FILE_BAD_NAME));
@@ -220,6 +233,24 @@ void UIPatternFilesPage::send(uint8_t op) {
     }
     render();
     UINavigator::instance().refreshSoftkeys();
+}
+void UIPatternFilesPage::browseLoad() {
+    if (!ready())
+        return;
+    static const SavedFileListConfig config = {"Load Pattern",
+                                               "Choose a saved pattern to load",
+                                               "No saved patterns yet. Use Save copy.",
+                                               "/wavex/patterns",
+                                               ".wxpat",
+                                               BrowseFilter::Patterns};
+    UINavigator::instance().push(createSavedFileListPage(
+        config,
+        [this](const char* name) {
+            std::snprintf(picked_name_, sizeof(picked_name_), "%s", name);
+            picked_ = true;
+            picked_at_ = lv_tick_get();
+        },
+        list_index_));
 }
 void UIPatternFilesPage::cancel() {
     confirm_ = 0;
@@ -282,8 +313,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternFilesPage::getSoftkeys() {
                    SoftkeyRole::Primary};
     } else {
         // Save copy is the main commit (slot 5). The Shift row is empty: nothing here is rare.
-        keys[1] = {
-            "Load", [this] { choose(SEQ_FILE_LOAD); }, ready(), "Waiting for the audio engine"};
+        keys[1] = {"Load", [this] { browseLoad(); }, ready(), "Waiting for the audio engine"};
         keys[2] = {
             "New", [this] { choose(SEQ_FILE_NEW); }, ready(), "Waiting for the audio engine"};
         keys[5] = {"Save copy",
