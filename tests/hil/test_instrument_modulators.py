@@ -195,7 +195,6 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp.page("CUTOFF", 24000)
     esp.wait_state(editdirty=1, editpending=0, instcutoff=24000)
     assert daisy.cmd("EDIT", 0)["cutoff"] != baseline_cutoff
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(editdirty=0, editpending=0, instgain=1000, instpan=500)
     assert daisy.cmd("EDIT", 0)["cutoff"] == baseline_cutoff

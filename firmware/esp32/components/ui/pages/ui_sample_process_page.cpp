@@ -9,6 +9,7 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_sample_edit_page.h"
 #include "ui_name_sheet.h"
+#include "ui_pick_list.h"
 #include "ui_theme.h"
 
 #include <array>
@@ -202,9 +203,9 @@ class SampleProcessPage : public UIPage {
         nameSheetClose(sheet_);
         if (root_)
             lv_obj_delete(root_);
-        root_ = list_ = title_ = detail_ = state_ = memory_ = progress_ = bar_ = percent_ =
-            spinner_ = nullptr;
-        rows_.fill(nullptr);
+        pick_.forget();
+        root_ = title_ = detail_ = state_ = memory_ = progress_ = bar_ = percent_ = spinner_ =
+            nullptr;
         valid_ = false;
     }
     // The encoder walks the list; its click (or Select) runs the selection.
@@ -387,46 +388,15 @@ class SampleProcessPage : public UIPage {
         lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
         lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
-        list_ = lv_obj_create(root_);
-        ui_theme_apply_container_style(list_, true);
-        lv_obj_set_pos(list_, UI_PAGE_PAD, UI_PAGE_PAD);
-        lv_obj_set_size(list_, kListW, kBodyH);
-        lv_obj_set_style_pad_all(list_, 8, LV_PART_MAIN);
-        lv_obj_set_style_pad_row(list_, 4, LV_PART_MAIN);
-        lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_scroll_dir(list_, LV_DIR_VER);
-        for (int i = 0; i < kEntryCount; ++i) {
-            if (kEntries[i].group) {
-                lv_obj_t* header = lv_label_create(list_);
-                lv_label_set_text(header, kEntries[i].group);
-                lv_obj_set_style_text_font(header, UI_FONT_LABEL, LV_PART_MAIN);
-                lv_obj_set_style_text_color(header, UI_COLOR_DIM, LV_PART_MAIN);
-                lv_obj_set_style_pad_top(header, i ? 12 : 2, LV_PART_MAIN);
-            }
-            lv_obj_t* row = lv_obj_create(list_);
-            lv_obj_set_size(row, lv_pct(100), 64);
-            lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_style_radius(row, 8, LV_PART_MAIN);
-            lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-            lv_obj_set_style_border_color(row, UI_COLOR_LINE, LV_PART_MAIN);
-            lv_obj_set_user_data(row, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
-            lv_obj_add_event_cb(
-                row,
-                [](lv_event_t* e) {
-                    auto* page = static_cast<SampleProcessPage*>(lv_event_get_user_data(e));
-                    auto* target = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
-                    page->select(
-                        static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(target))));
-                },
-                LV_EVENT_CLICKED,
-                this);
-            lv_obj_t* text = lv_label_create(row);
-            lv_label_set_text(text, kEntries[i].label);
-            lv_obj_set_style_text_font(text, UI_FONT_BODY, LV_PART_MAIN);
-            lv_obj_align(text, LV_ALIGN_LEFT_MID, 8, 0);
-            rows_[static_cast<size_t>(i)] = row;
-            paintRow(i, false);
-        }
+        pick_.create(
+            root_,
+            UI_PAGE_PAD,
+            UI_PAGE_PAD,
+            kListW,
+            kBodyH,
+            kEntryCount,
+            [](int i) { return PickListEntry{kEntries[i].group, kEntries[i].label}; },
+            nullptr);
 
         const int32_t x = UI_PAGE_PAD * 2 + kListW, w = UI_CONTENT_WIDTH - x - UI_PAGE_PAD;
         const auto text = [&](const lv_font_t* font, lv_color_t color, int32_t y) {
@@ -484,25 +454,11 @@ class SampleProcessPage : public UIPage {
                           "Hear processed compare; Undo drops the copy.");
         select(entry_);
     }
-    void paintRow(int i, bool selected) {
-        lv_obj_t* row = rows_[static_cast<size_t>(i)];
-        if (!row)
-            return;
-        lv_obj_set_style_bg_color(row, selected ? UI_COLOR_ACCENT : UI_COLOR_CARD, LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_text_color(
-            lv_obj_get_child(row, 0), selected ? UI_COLOR_ACCENT_FG : UI_COLOR_FG, LV_PART_MAIN);
-    }
     // Lists stop at their ends rather than wrapping.
     void select(int entry) {
-        entry = entry < 0 ? 0 : entry >= kEntryCount ? kEntryCount - 1 : entry;
-        if (entry != entry_)
-            paintRow(entry_, false);
-        entry_ = entry;
-        op_ = kEntries[entry].op;
-        paintRow(entry_, true);
-        if (lv_obj_t* row = rows_[static_cast<size_t>(entry_)])
-            lv_obj_scroll_to_view(row, LV_ANIM_ON);
+        pick_.select(entry);
+        entry_ = pick_.selected();
+        op_ = kEntries[entry_].op;
         render();
     }
     static void setText(lv_obj_t* label, const char* text) {
@@ -617,10 +573,10 @@ class SampleProcessPage : public UIPage {
             });
         render();
     }
-    lv_obj_t *list_ = nullptr, *title_ = nullptr, *detail_ = nullptr, *state_ = nullptr;
+    lv_obj_t *title_ = nullptr, *detail_ = nullptr, *state_ = nullptr;
     lv_obj_t *memory_ = nullptr, *progress_ = nullptr, *bar_ = nullptr, *percent_ = nullptr;
     lv_obj_t* spinner_ = nullptr;
-    std::array<lv_obj_t*, kEntryCount> rows_{};
+    PickList pick_;
     lv_timer_t* timer_ = nullptr;
     NameSheet sheet_;
     SampleProcessOpMessage address_;

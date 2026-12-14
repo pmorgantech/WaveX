@@ -47,7 +47,6 @@ def test_arp_edits_and_generated_voices(
     esp.wait_state(editready=1)
     esp.page("CUTOFF", 32000)
     esp.wait_state(editdirty=1, editpending=0)
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(editdirty=0, editpending=0)
     esp.open_mode("Play", "Arp")

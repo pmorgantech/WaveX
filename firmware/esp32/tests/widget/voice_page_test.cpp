@@ -8,6 +8,7 @@
 #include "ui/ui_voice_page.h"
 
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,10 @@ std::vector<VoiceLfoOpMessage> lfo_requests;
 std::vector<VoiceModOpMessage> mod_requests;
 // Every Track reports one Preset whose only Voice is slot 3, id 30.
 bool bound = true;
+// When set, the Voice edit read is answered with a loaded Voice (default sound).
+bool serve_edit = false;
+int pickers_opened = 0;
+uint8_t picker_current = 0xFF;
 
 uint32_t Tick() {
     return ticks;
@@ -51,6 +56,8 @@ class VoicePageTest : public ::testing::Test {
         }
         link_alive = true;
         bound = true;
+        serve_edit = false;
+        pickers_opened = 0;
         Clear();
         wavex_ui::setCurrentTrack(0);
         wavex_ui::followCurrentTrack();
@@ -98,6 +105,11 @@ std::shared_ptr<UIPage> createGlobalLfoPage() {
 std::shared_ptr<UIPage> createAllocationPage(uint8_t) {
     return nullptr;
 }
+std::shared_ptr<UIPage> createPlaybackPickerPage(uint8_t current, std::function<bool(uint8_t)>) {
+    ++pickers_opened;
+    picker_current = current;
+    return std::make_shared<EmptyPage>();
+}
 std::shared_ptr<UIPage> createVoiceTagsPage() {
     return std::make_shared<EmptyPage>();
 }
@@ -136,8 +148,17 @@ esp_err_t inter_mcu_send_modulator(const VoiceModOpMessage& request) {
     mod_requests.push_back(request);
     return ESP_OK;
 }
-bool inter_mcu_get_voice_edit(VoiceEditSyncMessage*) {
-    return false;
+bool inter_mcu_get_voice_edit(VoiceEditSyncMessage* out) {
+    if (!serve_edit || edit_requests.empty())
+        return false;
+    const auto& last = edit_requests.back();
+    *out = VoiceEditSyncMessage{};
+    out->request_id = last.request_id;
+    out->revision = 1;
+    out->voice = last.voice;
+    out->voice_id = last.voice_id;
+    out->valid = 1;
+    return true;
 }
 bool inter_mcu_get_oscillator(VoiceOscSyncMessage*) {
     return false;
@@ -294,15 +315,103 @@ TEST_F(VoicePageTest, EachStagePageShowsItsOwnStage) {
     }
 }
 
-// The second encoder walked the stages; with the stages now tabs it walks the parameters.
-TEST_F(VoicePageTest, SecondEncoderWalksParametersNotStages) {
-    Open(wavex_ui::UIVoicePage::Stage::Filter);
-    char before[512] = "", after[512] = "";
-    page->consoleState(before, sizeof(before), 0);
-    page->onInput({wavex_ui::InputType::EncoderDown});
+// NAV_A (Left/Right) walks the parameters and NAV_B (Up/Down) changes the focused value;
+// neither moves between stages and there is no Edit key.
+TEST_F(VoicePageTest, NavAWalksParametersAndNavBChangesTheFocusedValue) {
+    serve_edit = true;
+    Open(wavex_ui::UIVoicePage::Stage::Amp);
+    Draw(3);
+    char out[512] = "";
+    page->consoleState(out, sizeof(out), 0);
+    ASSERT_NE(std::strstr(out, "editready=1"), nullptr) << out;
+    ASSERT_NE(std::strstr(out, "instgain=1000"), nullptr) << out;
+    ASSERT_NE(std::strstr(out, "instpan=500"), nullptr) << out;
+    // The focus starts on LEVEL; NAV_B changes it.
     page->onInput({wavex_ui::InputType::EncoderUp});
-    page->consoleState(after, sizeof(after), 0);
-    EXPECT_NE(std::strstr(after, "stage=Filter"), nullptr) << after;
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "instgain=1010"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, "instpan=500"), nullptr) << out;
+    // NAV_A moves to PAN; a NAV_B turn then changes PAN and leaves LEVEL alone.
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    page->onInput({wavex_ui::InputType::EncoderDown});
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "instgain=1010"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, "instpan=490"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, "stage=Amp"), nullptr) << out;
+}
+
+// NAV_A reaches the ENV row and NAV_B changes the envelope; the pane says which.
+TEST_F(VoicePageTest, TheEnvRowSelectsTheEnvelopeWithNavB) {
+    Open(wavex_ui::UIVoicePage::Stage::Envelopes);
+    char out[512] = "";
+    page->consoleState(out, sizeof(out), 0);
+    ASSERT_NE(std::strstr(out, "env=1"), nullptr) << out;
+    size_t visited = 0;
+    EXPECT_EQ(CountLabels(lv_screen_active(), "ENV 1 OF 3", visited), 1u);
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "env=2"), nullptr) << out;
+    visited = 0;
+    EXPECT_EQ(CountLabels(lv_screen_active(), "ENV 2 OF 3", visited), 1u);
+    // The list stops at its ends.
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "env=3"), nullptr) << out;
+    // NAV_A leaves the selector for ATTACK; NAV_B then no longer changes the envelope.
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    page->onInput({wavex_ui::InputType::EncoderDown});
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "env=3"), nullptr) << out;
+}
+
+// Slot 0 Key Map, 4 Revert, 5 Apply on every stage; slots 1-3 are the stage's actions.
+// Nothing is left for the Shift row.
+TEST_F(VoicePageTest, TheNormalRowIsUniformAndTheShiftedRowIsEmpty) {
+    using Stage = wavex_ui::UIVoicePage::Stage;
+    struct Case {
+        Stage stage;
+        const char* keys[6];
+    };
+    const Case cases[] = {
+        {Stage::Oscillator,
+         {"Key Map", "Sample Map", "Playback...", "Polyphony", "Revert", "Apply"}},
+        {Stage::Envelopes, {"Key Map", "Polyphony", "", "Mod", "Revert", "Apply"}},
+        {Stage::Amp, {"Key Map", "Polyphony", "", "", "Revert", "Apply"}},
+        {Stage::Filter, {"Key Map", "Polyphony", "", "", "Revert", "Apply"}},
+        {Stage::Mod, {"Key Map", "Polyphony", "", "Clear", "Revert", "Apply"}},
+        {Stage::Lfo, {"Key Map", "Polyphony", "", "Global LFO", "Revert", "Apply"}},
+    };
+    for (const auto& c: cases) {
+        Open(c.stage);
+        Draw(3);
+        const auto keys = page->getSoftkeys();
+        for (size_t i = 0; i < keys.size(); ++i)
+            EXPECT_EQ(keys[i].label, c.keys[i]) << int(c.stage) << " slot " << i;
+        for (const auto& key: page->getShiftedSoftkeys())
+            EXPECT_TRUE(key.label.empty()) << int(c.stage) << " " << key.label;
+        wavex_ui::UINavigator::instance().pop();
+        page.reset();
+    }
+}
+
+// Playback... needs an editable oscillator; with nothing read yet it is disabled, and a
+// push on the Osc stage opens nothing.
+TEST_F(VoicePageTest, PlaybackIsDisabledUntilTheOscillatorIsReadAndPushOpensNothingElsewhere) {
+    Open();
+    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    page->onInput({wavex_ui::InputType::EncoderClick});
+    EXPECT_EQ(pickers_opened, 0);
+    wavex_ui::UINavigator::instance().pop();
+    page.reset();
+    Open(wavex_ui::UIVoicePage::Stage::Amp);
+    page->onInput({wavex_ui::InputType::EncoderClick});
+    EXPECT_EQ(pickers_opened, 0);
 }
 
 // HIL bug 5: the tab host keeps the LFO page across tab visits and re-enters it; the selected

@@ -145,20 +145,23 @@ def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
-    esp.key("SHIFT")
-    esp.softkey("Revert", esp.wait_state(shift=1, editdirty=1))
+    esp.softkey("Revert", esp.wait_state(editdirty=1))
     esp.wait_state(oscready=1, oscplayback=0, editdirty=0, editpending=0)
 
 
-def _shifted(esp):
-    if str(esp.state().get("shift")) != "1":
-        esp.key("SHIFT")
-    return esp.wait_state(shift=1)
+def _pick_playback(esp, current, target):
+    """Opens the Playback picker, turns to `target` and pushes to use it."""
+    esp.softkey("Playback...")
+    esp.wait_state(page="Playback", pick=current, pickcur=current)
+    esp.enc(target - current)
+    esp.wait_state(pick=target, pickcur=current)
+    esp.key("NAV_A_PUSH")
+    esp.wait_state(oscready=1, oscplayback=target, editpending=0)
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_dss1_resolution_softkey_steps_playback(process_source, daisy):
+def test_dss1_resolution_via_the_picker(process_source, daisy):
     # DSS-1's DAC resolution shares the playback byte: 4..8 = 12..6 bits.
     esp, _ = process_source
     esp.track(0)
@@ -166,10 +169,9 @@ def test_dss1_resolution_softkey_steps_playback(process_source, daisy):
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", 4)
     esp.wait_state(oscready=1, oscplayback=4, editpending=0)
-    for mode, label in [(5, "10"), (6, "8"), (7, "7"), (8, "6"), (4, "12")]:
-        esp.softkey(f"Use {label}-bit", _shifted(esp))
-        esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
-    esp.softkey("Revert", _shifted(esp))
+    for current, mode in [(4, 5), (5, 6), (6, 7), (7, 8), (8, 4)]:
+        _pick_playback(esp, current, mode)
+    esp.softkey("Revert")
     esp.wait_state(oscready=1, oscplayback=0, editdirty=0, editpending=0)
 
 

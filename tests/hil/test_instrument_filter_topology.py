@@ -53,7 +53,6 @@ def test_filter_topology_preview_revert_apply_and_save(
     esp.track(0)
     esp.open_mode("Voice", "Filter")
     esp.wait_state(editready=1, filtertopology=0)
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, editpending=0)
     daisy.note(0, 60, 127)
@@ -64,7 +63,6 @@ def test_filter_topology_preview_revert_apply_and_save(
     assert daisy.cmd("EDIT", 0)["topology"] == "1"
     assert daisy.cmd("EDIT", 0)["mode"] == "0"
     assert min(_peak(daisy)) > 100
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(filtertopology=0, editdirty=0, editpending=0)
     assert daisy.cmd("EDIT", 0)["topology"] == "0"
@@ -83,7 +81,6 @@ def test_filter_topology_preview_revert_apply_and_save(
     state = daisy.cmd("EDIT", 0)
     assert state["slope"] == "1" and state["drive"] == "500", state
     assert _peak(daisy) == [0, 0]
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, editpending=0)
     name = "HIL topology " + str(int(time.time()))

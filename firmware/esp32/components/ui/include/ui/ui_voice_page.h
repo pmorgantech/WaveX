@@ -85,6 +85,8 @@ class UIVoicePage : public UIPage {
     static constexpr int kEnvCurvePoints = 5;
     static constexpr int kFilterCurvePoints = 33;
     lv_obj_t* env_curve_ = nullptr;
+    lv_obj_t* env_card_ = nullptr;   // the envelope pane: border = ENV selector focus, tap = next
+    lv_obj_t* env_right_ = nullptr;  // its right-hand label: "ENV n OF 3"
     lv_obj_t* filter_curve_ = nullptr;
     lv_point_precise_t env_pts_[kEnvCurvePoints] = {};
     lv_point_precise_t filter_pts_[kFilterCurvePoints] = {};
@@ -158,7 +160,6 @@ class UIVoicePage : public UIPage {
     static void tick(lv_timer_t* timer);
     int stage_ = 0;  ///< index into Stage, and the active tab index
     int param_ = 0;  ///< index into the focused stage's parameters
-    bool editing_ = false;
 
     void buildStageRows(int stage);
     lv_obj_t* buildCurvePane(lv_obj_t* parent,
@@ -169,7 +170,9 @@ class UIVoicePage : public UIPage {
                              const char* title,
                              const char* right,
                              lv_point_precise_t* pts,
-                             int count);
+                             int count,
+                             lv_obj_t** card_out = nullptr,
+                             lv_obj_t** right_out = nullptr);
     void refreshEnvCurve();
     void refreshFilterCurve();
     void refreshHeader();
@@ -177,6 +180,8 @@ class UIVoicePage : public UIPage {
     void refreshStatus(const char* text);
     void stepParam(int steps, int divisor = 1);
     void moveParam(int delta);
+    void openPlaybackPicker();
+    bool canPickPlayback() const;
     void sendParam(const Param& p);
     void seedValues();
 

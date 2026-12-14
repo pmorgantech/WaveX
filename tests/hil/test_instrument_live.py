@@ -65,7 +65,6 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
     esp.page("LEVEL", 0)
     esp.wait_state(editdirty=1, editpending=0, instgain=0)
     assert _peak(daisy) == [0, 0]
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(editdirty=0, editpending=0, instgain=1000)
     assert min(_peak(daisy)) > 100
@@ -73,7 +72,6 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
     esp.wait_state(editdirty=1, editpending=0, instpan=1000)
     left, right = _peak(daisy)
     assert left == 0 and right > 100
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(editdirty=0, editpending=0, instpan=500)
     assert min(_peak(daisy)) > 100
@@ -82,19 +80,16 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
     esp.page("LEVEL", 0)
     esp.wait_state(oscdirty=0, editdirty=1, editpending=0, osclevel=0)
     assert _peak(daisy) == [0, 0]
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, editpending=0)
     esp.page("LEVEL", 1000)
     esp.wait_state(oscdirty=0, editdirty=1, editpending=0, osclevel=1000)
     assert min(_peak(daisy)) > 100
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(oscdirty=0, editdirty=0, editpending=0, osclevel=0)
     assert _peak(daisy) == [0, 0]
     esp.page("LEVEL", 1000)
     esp.wait_state(oscdirty=0, editdirty=1, editpending=0)
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, editpending=0)
     for env, source in [(2, 3), (3, 16)]:

@@ -5506,7 +5506,7 @@ open, including the separate standalone Save As browse/reload failure.
 - [ ] **043i — Mirage DOC32 digital playback:** use matching normal/profiling
   images, expendable SD and the [selected DOC32 profile](features/vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30).
   Load mono/stereo quiet, bright and near-full-scale PCM at known actual rates;
-  select Voice → Osc → Shift → Use Mirage.
+  select Voice → Osc → Playback... → Mirage DOC32.
   Verify next-note application, unchanged held notes, capture independence,
   sound Revert and .wxv/Project/reboot recall. Audition root ±octaves, fine pitch,
   live modulation, short loops, long regions, fades, channel selection and seam
@@ -5521,7 +5521,7 @@ open, including the separate standalone Save As browse/reload failure.
   capacity limit. **Blockers:** factory scan configuration, analog matching,
   physical listening, complete load breadth and Project/reboot recovery are open.
 - [ ] **043j — EII variable-clock playback (2026-12-12):** select Voice → Osc →
-  Shift → Use EII on an EII-prepared (27,778 Hz) sample and on a 48 kHz one.
+  Playback... → EII on an EII-prepared (27,778 Hz) sample and on a 48 kHz one.
   Confirm next-note application, Revert and .wxv/Project recall. Audition root
   ±octaves and a slow pitch bend: pitch must move in divisor steps (about
   5 cents near the root), and notes below the root keep audible images under
@@ -5537,8 +5537,8 @@ open, including the separate standalone Save As browse/reload failure.
   voice cap each (two at once). Re-screen eight requested EII notes at +7
   and at the two-edge bound with the cap; **pass:** peak under 70%, no
   underruns, and only EII notes stolen.
-- [ ] **043k — DSS-1 playback (2026-12-12):** select Voice → Osc → Shift →
-  Use DSS-1, then step Shift's resolution key through 12/10/8/7/6 bits.
+- [ ] **043k — DSS-1 playback (2026-12-12):** select Voice → Osc →
+  Playback... → each DSS-1 row, 12/10/8/7/6 bits.
   Confirm next-note application, Revert and .wxv/Project recall of each
   resolution. Audition a quiet decaying note at 6 bits: the tail must step
   into coarse truncation noise and settle half a step negative (floor), not

@@ -234,12 +234,11 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
     esp.track(0)
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=0)
-    esp.key("SHIFT")
     # The wire edit above left the sound dirty; Apply enables once the page
     # has read that back (softkeys refresh after the readback, not the tap).
-    esp.wait_state(shift=1, editdirty=1)
+    esp.wait_state(editdirty=1)
     esp.softkey("Apply")
-    esp.wait_state(editdirty=0, shift=0)
+    esp.wait_state(editdirty=0)
     daisy.note(0, 60)
     daisy.wait_state(voices=1)
     esp.open_mode("Play", "Mixer")
@@ -281,7 +280,6 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         left, right = _peak(daisy)
         assert min(left, right) > 100
         assert abs(left - right) <= max(3, max(left, right) * 0.0001)
-        esp.key("SHIFT")
         esp.softkey("Revert")
         esp.wait_state(oscmono=0, editdirty=0, editpending=0)
     finally:
@@ -309,7 +307,6 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     esp.wait_state(oscready=1, oscmono=0)
     esp.page("MONO", 1)
     esp.wait_state(oscmono=1, editpending=0)
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0)
     name = "HIL mono " + str(int(time.time()))
@@ -322,7 +319,6 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     esp.wait_state(oscready=1, oscmono=1)
     esp.page("MONO", 0)
     esp.wait_state(oscmono=0, editpending=0)
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0)
     esp.perform()

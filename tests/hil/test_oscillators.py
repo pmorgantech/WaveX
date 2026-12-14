@@ -157,14 +157,10 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
         osccoarse=-12,
         oscfine=17,
     )
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
     esp.softkey("Revert")
     esp.wait_state(oscdirty=0, editdirty=0, editpending=0, osccoarse=0)
     esp.page("COARSE", -12)
     esp.page("FINE", 17)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
     esp.wait_state(editdirty=1, editpending=0)
     esp.softkey("Apply")
     esp.wait_state(

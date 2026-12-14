@@ -173,7 +173,20 @@ mode's fallback. Cross-mode softkeys use the same API instead of pushing
 duplicate list pages: Presets -> Voices, Presets Import -> Banks, Banks ->
 Presets, Song -> Patterns/Projects, Steps -> Patterns, Patterns -> Songs, Mixer
 -> Tracks, MIDI receive channel -> Tracks, Preset Edit's Edit Voice -> Voice ->
-Osc, Mod -> Global LFO.
+Osc, LFO -> Global LFO.
+
+### Voice editor keys (2026-12-13)
+
+On every Voice stage except Tags, `NAV_A` walks the parameters and `NAV_B`
+changes the focused one; there is no Edit mode. Env, Mod and LFO lead with a
+selector row (ENV, SLOT, LFO) that `NAV_B` turns; on Env the envelope pane
+shows "ENV n OF 3", lights when that row has focus, and a tap moves to the
+next envelope. The normal row is **Key Map** (0), the stage's actions (1–3)
+and **Revert** (4), **Apply** (5): Osc has Sample Map, Playback... and
+Polyphony; Env has Polyphony and Mod; Amp and Filter have Polyphony; Mod has
+Polyphony and Clear; LFO has Polyphony and Global LFO. The Shift row is empty
+on every stage. Tags: either encoder walks the categories, a push or
+**Toggle** (3) flips one, then Revert (4) / Apply (5).
 
 ### Back and softkeys
 
@@ -1320,10 +1333,14 @@ forwarded to a page. REC is global as well since Stage 7b (above).
 
 ### Oscillator playback selection
 
-Voice → Osc → Shift cycles **Use Held → Use Mirage → Use EII → Use DSS-1 → Use Interp**;
-the status displays current reconstruction and “next note”. In DSS-1, Shift's
-first softkey steps the DAC resolution (**Use 10-bit → … → Use 12-bit**); outside
-DSS-1 it is disabled with "DSS-1 playback only". Selection is independent of
+Voice → Osc → **Playback...** (or an encoder push on Osc) opens the Playback
+picker: one scrolling list grouped Smooth, Held, Ensoniq Mirage, E-mu
+Emulator II and Korg DSS-1, whose rows are the nine playback values
+(Interpolated, Held, Mirage DOC32, EII, DSS-1 12/10/8/7/6-bit). The right
+panel describes the mode and, for EII and DSS-1, the shared note limit.
+Either encoder turns the selection; a push or **Use** applies it, **Cancel**
+or Back leaves. The Osc status displays the current reconstruction and
+"next note". Selection is independent of
 sample ownership. It follows authoritative oscillator readback, revision,
 pending/reconnect handling and sound Revert. Console `PLAYBACK 0..8` and
 `oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample

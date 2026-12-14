@@ -14,6 +14,7 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
 #include "ui/ui_palette.h"
+#include "ui/ui_playback_picker_page.h"
 #include "ui/ui_tab_group.h"
 #include "ui/ui_voice_tags_page.h"
 
@@ -171,6 +172,7 @@ int UIVoicePage::paramsForStage(Stage s, Param* out, int max) const {
             add("MONO", kParamOscillator, 0, "Next note");
             break;
         case Stage::Envelopes:
+            add("ENV", kParamModulator, selected_env_ + 1, "");
             for (uint8_t i = 0; i < 4; ++i)
                 add(envelopeFields[i], kParamModulator, modulator_.Value(i), i == 2 ? "%" : "ms");
             break;
@@ -317,7 +319,6 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     cursor_change_pending_ = false;
     stage_ = static_cast<int>(fixed_stage_);
     param_ = 0;
-    editing_ = false;
     status_[0] = 0;
     for (auto& b: stage_built_) {
         b = false;
@@ -331,6 +332,8 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
         d = Dial{};
     }
     env_curve_ = nullptr;
+    env_card_ = nullptr;
+    env_right_ = nullptr;
     filter_curve_ = nullptr;
 
     root_ = lv_obj_create(parent);
@@ -408,6 +411,8 @@ void UIVoicePage::onExit() {
         root_ = nullptr;
         tabview_ = nullptr;
         env_curve_ = nullptr;
+        env_card_ = nullptr;
+        env_right_ = nullptr;
         filter_curve_ = nullptr;
         // The widget handles point into the tree just deleted; clearing them
         // is what stops refreshParams() writing styles into freed objects if
@@ -438,7 +443,9 @@ lv_obj_t* UIVoicePage::buildCurvePane(lv_obj_t* parent,
                                       const char* title,
                                       const char* right,
                                       lv_point_precise_t* pts,
-                                      int count) {
+                                      int count,
+                                      lv_obj_t** card_out,
+                                      lv_obj_t** right_out) {
     lv_obj_t* card = lv_obj_create(parent);
     lv_obj_remove_style_all(card);
     lv_obj_set_pos(card, x, y);
@@ -463,6 +470,8 @@ lv_obj_t* UIVoicePage::buildCurvePane(lv_obj_t* parent,
         lv_obj_set_style_text_font(r, UI_FONT_MONO_MICRO, 0);
         lv_obj_set_style_text_color(r, UI_COLOR_DIM, 0);
         lv_obj_align(r, LV_ALIGN_TOP_RIGHT, -kPanePadX, 20);
+        if (right_out)
+            *right_out = r;
     }
 
     // The plot well. A flat inset rather than the grid the design draws over
@@ -476,13 +485,18 @@ lv_obj_t* UIVoicePage::buildCurvePane(lv_obj_t* parent,
     lv_obj_set_style_bg_opa(well, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(well, UI_RADIUS_BADGE, 0);
     lv_obj_remove_flag(well, LV_OBJ_FLAG_SCROLLABLE);
+    // Taps land on the card, so a pane can be a touch target as a whole.
+    lv_obj_remove_flag(well, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t* line = lv_line_create(well);
     lv_obj_set_pos(line, 0, 0);
     lv_obj_set_style_line_color(line, UI_COLOR_ACCENT, 0);
     lv_obj_set_style_line_width(line, 4, 0);
     lv_obj_set_style_line_rounded(line, true, 0);
+    lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
     lv_line_set_points(line, pts, static_cast<uint32_t>(count));
+    if (card_out)
+        *card_out = card;
     return line;
 }
 
@@ -506,7 +520,7 @@ void UIVoicePage::buildStageRows(int stage) {
 
     if (stage == static_cast<int>(Stage::Envelopes)) {
         // Four dials, 2x2, with the envelope they describe drawn beside them.
-        for (int i = 0; i < n && i < 4; ++i) {
+        for (int i = 0; i < 4 && i + 1 < n; ++i) {
             const int col = i % 2;
             const int row = i / 2;
             dials_[i] = dialCreate(body,
@@ -514,12 +528,12 @@ void UIVoicePage::buildStageRows(int stage) {
                                    kBodyPadTop + row * (kDialH + kDialGap),
                                    kDialW,
                                    kDialH,
-                                   params[i].label);
+                                   params[i + 1].label);
             // Dragging a dial focuses it and then takes exactly the encoder's
             // path, so touch and encoder cannot produce different results from
-            // the same movement.
+            // the same movement. Param 0 is the ENV selector; dial i is param i + 1.
             dialSetOnAdjust(dials_[i], [this, i](int steps) {
-                param_ = i;
+                param_ = i + 1;
                 stepParam(steps);
                 refreshParams();
             });
@@ -530,9 +544,23 @@ void UIVoicePage::buildStageRows(int stage) {
                                     kEnvCurveW,
                                     kPaneH,
                                     "ENVELOPE",
-                                    "ADSR",
+                                    "ENV 1 OF 3",
                                     env_pts_,
-                                    kEnvCurvePoints);
+                                    kEnvCurvePoints,
+                                    &env_card_,
+                                    &env_right_);
+        // A tap on the pane is the touch way to the next envelope (wrapping); the
+        // encoder walks to the ENV row and turns without wrapping.
+        lv_obj_add_event_cb(
+            env_card_,
+            [](lv_event_t* e) {
+                auto* page = static_cast<UIVoicePage*>(lv_event_get_user_data(e));
+                if (!page->alive_ || page->modulator_.Dirty() || page->modulator_.Pending())
+                    return;
+                page->selectModulator((page->selected_env_ + 1) % 3);
+            },
+            LV_EVENT_CLICKED,
+            this);
     } else if (stage == static_cast<int>(Stage::Filter)) {
         filter_curve_ = buildCurvePane(body,
                                        UI_MARGIN_X,
@@ -628,7 +656,7 @@ void UIVoicePage::refreshEnvCurve() {
     }
     Param params[kMaxParams];
     const int n = paramsForStage(Stage::Envelopes, params, kMaxParams);
-    if (n < 4) {
+    if (n < 5) {
         return;
     }
     const int32_t w = lv_obj_get_width(lv_obj_get_parent(env_curve_));
@@ -640,10 +668,11 @@ void UIVoicePage::refreshEnvCurve() {
     const int32_t top = pad;
     const int32_t bottom = h - pad;
 
-    const float a = static_cast<float>(params[0].value) / 1000.0f;
-    const float d = static_cast<float>(params[1].value) / 1000.0f;
-    const float sus = static_cast<float>(params[2].value) / 1000.0f;
-    const float r = static_cast<float>(params[3].value) / 1000.0f;
+    // params[0] is the ENV selector; ADSR follow it.
+    const float a = static_cast<float>(params[1].value) / 1000.0f;
+    const float d = static_cast<float>(params[2].value) / 1000.0f;
+    const float sus = static_cast<float>(params[3].value) / 1000.0f;
+    const float r = static_cast<float>(params[4].value) / 1000.0f;
 
     // A, D and R share 70% of the width in proportion; the sustain plateau
     // takes the remaining 30%. Scaling them against each other is what makes
@@ -959,12 +988,16 @@ void UIVoicePage::stepParam(int steps, int divisor) {
     if (modStage()) {
         if (!alive_)
             return;
-        if (!modulator_.Envelope() && param_ == 0) {
-            selectModulator(static_cast<int>(
-                std::clamp<int64_t>(static_cast<int64_t>(selected_slot_) + steps, 0, 7)));
+        if (param_ == 0) {
+            // The ENV / SLOT selector row: the turn picks the envelope or slot.
+            const bool envelope = modulator_.Envelope();
+            selectModulator(static_cast<int>(std::clamp<int64_t>(
+                static_cast<int64_t>(envelope ? selected_env_ : selected_slot_) + steps,
+                0,
+                envelope ? 2 : 7)));
             return;
         }
-        const uint8_t field = static_cast<uint8_t>(modulator_.Envelope() ? param_ : param_ - 1);
+        const uint8_t field = static_cast<uint8_t>(param_ - 1);
         int value = modulator_.Value(field);
         if (!modulator_.Envelope() && field == 0) {
             int pos = 0;
@@ -1035,46 +1068,52 @@ void UIVoicePage::moveParam(int delta) {
     refreshParams();
 }
 
+bool UIVoicePage::canPickPlayback() const {
+    return alive_ && oscillator_.Editable() && !oscillator_.Dirty() && !oscillator_.Pending();
+}
+
+// The nine playback modes are a pick list on their own page. The page's `use` runs the
+// same guarded path as the console's PLAYBACK command.
+void UIVoicePage::openPlaybackPicker() {
+    if (!canPickPlayback())
+        return;
+    UINavigator::instance().push(
+        createPlaybackPickerPage(oscillator_.Snapshot().playback, [this](uint8_t value) {
+            if (!alive_ || !oscillator_.Editable() || draftActive())
+                return false;
+            if (value == oscillator_.Snapshot().playback)
+                return true;
+            if (!oscillator_.Ready())
+                return false;
+            applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK, value);
+            return true;
+        }));
+}
+
+// NAV_A (Left/Right) chooses the parameter and NAV_B (Up/Down) changes its value; there
+// is no edit mode. Pushing either encoder opens what the stage offers (Osc: Playback).
 void UIVoicePage::onInput(const InputEvent& evt) {
     if (tagsStage() && tags_page_) {
         tags_page_->onInput(evt);
         return;
     }
     switch (evt.type) {
-        // steps() carries the direction, so neither case negates anything.
-        // Negating `delta` here used to invert the value: the rotary encoder
-        // posted a signed count, so counter-clockwise arrived negative and
-        // `-delta` made it an increase.
         case InputType::EncoderRight:
         case InputType::EncoderLeft:
-            if (editing_) {
-                stepParam(evt.steps());
-            } else {
-                // Walking the list stays one entry per event however fast the
-                // knob is turned; only the value follows the magnitude.
-                moveParam(evt.steps() > 0 ? +1 : -1);
-            }
-            break;
-        case InputType::EncoderUp:
-        case InputType::EncoderDown:
-            // The stage is a tab of Voice mode now (TAB_PREV / TAB_NEXT), so the second
-            // encoder walks the parameters instead. Clockwise (positive steps()) is the
-            // next one; direction is set once per encoder in hardware_config.h
+            // Walking the list stays one entry per event however fast the knob is
+            // turned; only the value follows the magnitude. Clockwise (positive steps())
+            // is the next one; direction is set once per encoder in hardware_config.h
             // (WAVEX_*_DIRECTION), never in a page.
             moveParam(evt.steps() > 0 ? +1 : -1);
             break;
-        case InputType::ButtonPress:
-            if (!evt.isPush())
-                break;
-            [[fallthrough]];
-        case InputType::EncoderClick:
-            // Click toggles between walking the list and changing the value, so
-            // one encoder covers both without a modifier.
-            editing_ = !editing_;
-            refreshStatus(editing_ ? "Editing value - click again to move between parameters" : "");
-            refreshParams();
+        case InputType::EncoderUp:
+        case InputType::EncoderDown:
+            // steps() carries the direction and the magnitude.
+            stepParam(evt.steps());
             break;
         default:
+            if (evt.isPush() && stage_ == static_cast<int>(Stage::Oscillator))
+                openPlaybackPicker();
             break;
     }
 }
@@ -1083,133 +1122,66 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
     if (tagsStage() && tags_page_)
         return tags_page_->getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    // Moving BETWEEN PARAMS has no touch equivalent - unlike stage, which the
-    // tab bar already exposes to touch, so it moved to the shifted bank
-    // below. Without this, reaching anything past the first param in a stage
-    // (e.g. SLOT, the second row on Sample) was encoder-only and easy to
-    // miss entirely - which is exactly the gap a bench session hit.
-    keys[1] = {"< Param", [this]() { moveParam(-1); }};
-    keys[2] = {"Param >", [this]() { moveParam(+1); }};
-    keys[3] = {"Value -", [this]() { stepParam(-1); }};
-    keys[4] = {"Value +", [this]() { stepParam(+1); }};
-    keys[5] = {editing_ ? "Done" : "Edit", [this]() {
-                   editing_ = !editing_;
-                   refreshParams();
-                   UINavigator::instance().refreshSoftkeys();
-               }};
-    if (stage_ == static_cast<int>(Stage::Oscillator))
-        keys[5] = {"Sample Map",
-                   [this] { UINavigator::instance().push(createSampleMapPage()); },
+    // Slot 0 is the view (Key Map), 5 the commit (Apply), 4 its Revert; 1-3 are the
+    // stage's actions. The encoders walk and change values, so no key repeats them.
+    keys[0] = {"Key Map",
+               [] { UINavigator::instance().push(createKeyMapPage()); },
+               !draftActive() && hasVoice(),
+               hasVoice() ? "Updating sound..." : "No Voice selected"};
+    keys[4] = {"Revert",
+               [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
+               alive_ && sound_.Dirty() && !draftActive(),
+               "No edits"};
+    keys[5] = {"Apply",
+               [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
+               alive_ && sound_.Dirty() && !draftActive(),
+               "No edits"};
+    const Softkey polyphony{
+        "Polyphony",
+        [] { UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_SOUND)); },
+        !draftActive(),
+        "Updating sound..."};
+    if (stage_ == static_cast<int>(Stage::Oscillator)) {
+        keys[1] = {"Sample Map",
+                   [] { UINavigator::instance().push(createSampleMapPage()); },
                    !oscillator_.Dirty() && !oscillator_.Pending() && hasVoice(),
                    hasVoice() ? "Updating sound..." : "No Voice selected"};
-    if (modStage()) {
-        const bool env = modulator_.Envelope();
-        const bool navigating = !modulator_.Dirty() && !modulator_.Pending();
-        keys[1] = {env ? "< Env" : "< Slot",
-                   [this] { selectModulator(modulator_.Index() - 1); },
-                   navigating && modulator_.Index() > 0,
+        keys[2] = {"Playback...",
+                   [this] { openPlaybackPicker(); },
+                   canPickPlayback(),
                    "Updating sound..."};
-        keys[2] = {env ? "Env >" : "Slot >",
-                   [this] { selectModulator(modulator_.Index() + 1); },
-                   navigating && modulator_.Index() < (env ? 2 : 7),
-                   "Updating sound..."};
-        keys[3] = {"Apply",
-                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
-                   alive_ && sound_.Dirty() && !draftActive(),
-                   "No edits"};
-        keys[4] = {"Revert",
-                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
-                   alive_ && sound_.Dirty() && !draftActive(),
-                   "No edits"};
-        keys[5] = env ? Softkey{"Mod",
-                                [] {
-                                    UINavigator::instance().openModeTab(UiMode::Voice,
-                                                                        modetab::kVoiceMod);
-                                },
-                                navigating,
-                                "Updating sound..."}
-                      : Softkey{"Clear",
-                                [this] {
-                                    modulator_.Clear();
-                                    refreshModulator();
-                                    UINavigator::instance().refreshSoftkeys();
-                                },
-                                alive_ && modulator_.Editable(),
-                                "Voice is busy"};
+        keys[3] = polyphony;
+        return keys;
     }
-    if (lfoStage()) {
-        const bool navigating = !draftActive();
-        keys[1] = {"< LFO",
-                   [this] { selectLfo(lfo_.Index() - 1); },
-                   navigating && lfo_.Index() > 0,
+    keys[1] = polyphony;
+    if (stage_ == static_cast<int>(Stage::Envelopes)) {
+        keys[3] = {"Mod",
+                   [] { UINavigator::instance().openModeTab(UiMode::Voice, modetab::kVoiceMod); },
+                   !modulator_.Dirty() && !modulator_.Pending(),
                    "Updating sound..."};
-        keys[2] = {"LFO >",
-                   [this] { selectLfo(lfo_.Index() + 1); },
-                   navigating && lfo_.Index() < 1,
-                   "Updating sound..."};
-        keys[3] = {"Apply",
-                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
-                   alive_ && sound_.Dirty() && navigating,
-                   "No edits"};
-        keys[4] = {"Revert",
-                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
-                   alive_ && sound_.Dirty() && navigating,
-                   "No edits"};
-        keys[5] = {
+    } else if (stage_ == static_cast<int>(Stage::Mod)) {
+        keys[3] = {"Clear",
+                   [this] {
+                       modulator_.Clear();
+                       refreshModulator();
+                       UINavigator::instance().refreshSoftkeys();
+                   },
+                   alive_ && modulator_.Editable(),
+                   "Voice is busy"};
+    } else if (lfoStage()) {
+        keys[3] = {
             "Global LFO",
             [] { UINavigator::instance().openModeTab(UiMode::Play, modetab::kPlayGlobalLfo); },
-            navigating,
+            !draftActive(),
             "Updating sound..."};
     }
     return keys;
 }
 
+// Nothing on any stage, Tags included, is rare or destructive enough for a Shift
+// row, and a copy of the normal row is not allowed (ui-design-constraints.md).
 std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
-    if (tagsStage() && tags_page_)
-        return tags_page_->getSoftkeys();
-    std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[3] = {"Key Map", [this] { UINavigator::instance().push(createKeyMapPage()); }};
-    keys[3].enabled = !draftActive() && hasVoice();
-    keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
-    if (stage_ == static_cast<int>(Stage::Oscillator)) {
-        const bool ready = alive_ && oscillator_.Editable();
-        const bool navigating = !oscillator_.Dirty() && !oscillator_.Pending();
-        keys[3].enabled = navigating && hasVoice();
-        keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
-        namespace Playback = WaveX::Audio::Playback;
-        const uint8_t playback = oscillator_.Snapshot().playback;
-        static constexpr const char* kUse[] = {
-            "Use Interp", "Use Held", "Use Mirage", "Use EII", "Use DSS-1"};
-        keys[4] = {kUse[Playback::Next(playback)],
-                   [this] { applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK); },
-                   ready && navigating,
-                   "Updating sound..."};
-        // DSS-1's DAC resolution shares the playback byte: 12/10/8/7/6 bits.
-        static constexpr const char* kBits[] = {
-            "Use 12-bit", "Use 10-bit", "Use 8-bit", "Use 7-bit", "Use 6-bit"};
-        const bool dss1 = Playback::IsDss1(playback);
-        keys[0] = {kBits[Playback::NextResolution(playback) - Playback::Dss1],
-                   [this, playback] {
-                       applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK,
-                                       Playback::NextResolution(playback));
-                   },
-                   ready && navigating && dss1,
-                   dss1 ? "Updating sound..." : "DSS-1 playback only"};
-    }
-    keys[1] = {"Apply",
-               [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
-               alive_ && sound_.Dirty() && !draftActive(),
-               "No edits"};
-    keys[2] = {"Revert",
-               [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
-               alive_ && sound_.Dirty() && !draftActive(),
-               "No edits"};
-    keys[5] = {
-        "Polyphony",
-        [] { UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_SOUND)); },
-        !draftActive(),
-        "Updating sound..."};
-    return keys;
+    return {};
 }
 
 // The cursor follows the Track, so a Track change just means it may have moved.
@@ -1715,7 +1687,7 @@ void UIVoicePage::refreshModulator() {
             if (!dials_[i].card)
                 continue;
             dialSetValue(dials_[i], fill, value, i == 2 ? "%" : "ms");
-            dialSetFocus(dials_[i], i == param_);
+            dialSetFocus(dials_[i], i + 1 == param_);
         } else {
             auto& tile = tiles_[static_cast<int>(Stage::Mod)][i];
             if (!tile.card)
@@ -1725,8 +1697,18 @@ void UIVoicePage::refreshModulator() {
             valueTileSetFocus(tile, i == param_);
         }
     }
-    if (env)
+    if (env) {
         refreshEnvCurve();
+        if (env_right_) {
+            char label[16];
+            snprintf(label, sizeof(label), "ENV %u OF 3", modulator_.Index() + 1);
+            if (strcmp(lv_label_get_text(env_right_), label))
+                lv_label_set_text(env_right_, label);
+        }
+        if (env_card_)
+            lv_obj_set_style_border_color(
+                env_card_, param_ == 0 ? UI_COLOR_ACCENT : UI_COLOR_LINE, 0);
+    }
     const auto& state = modulator_.Snapshot();
     const char* message = !alive_                          ? "Audio engine disconnected"
                           : modulator_.Pending()           ? "Updating sound..."

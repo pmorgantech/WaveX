@@ -35,7 +35,8 @@ structured, and how to build a page.
 > value gets `-` / `+` (`Value -`, `Oct +`, `Zoom -`), a choice among items
 > such as a field, pad, lane, lock, Track or page gets `<` / `>` with the arrow
 > on the outside (`< Param`, `Param >`, `< Pad`, `Pad >`), and a list walks
-> with `Previous` / `Next` (`Previous 20` when it pages). A key whose press
+> with `Previous` / `Next` (`Previous 20` when it pages). Use a pair only
+> where no encoder does the job (navigation conventions below). A key whose press
 > opens a further step before the action completes (a name sheet, picker or
 > confirmation) ends in `...` (`Rename...`, `Save as...`, `Clear row...`); a
 > destination key (`Files`, `Notes`, `To Voice`) and an immediate action do

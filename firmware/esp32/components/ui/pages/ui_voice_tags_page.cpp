@@ -85,7 +85,8 @@ class TagsPage final : public UIPage {
     }
     bool canLeave() override { return !model_.Pending() || !alive_; }
     void onInput(const InputEvent& e) override {
-        if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
+        if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight ||
+            e.type == InputType::EncoderUp || e.type == InputType::EncoderDown)
             focus_ = static_cast<uint8_t>((int(focus_) + (e.steps() > 0 ? 1 : 7)) % 8);
         else if (e.isPush() && ready())
             model_.Toggle(focus_);
@@ -93,24 +94,9 @@ class TagsPage final : public UIPage {
     }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[1] = {
-            "Apply", [this] { apply(); }, ready() && model_.Dirty(), "No staged tags / reading"};
-        keys[2] = {"Revert",
-                   [this] {
-                       model_.Revert();
-                       render();
-                   },
-                   model_.Dirty() && !model_.Pending(),
-                   "No staged tags"};
-        keys[3] = {"< Tag", [this] {
-                       focus_ = (focus_ + 7) % 8;
-                       render();
-                   }};
-        keys[4] = {"Tag >", [this] {
-                       focus_ = (focus_ + 1) % 8;
-                       render();
-                   }};
-        keys[5] = {"Toggle",
+        // Slot 3 is the touch equivalent of the encoder push; NAV_A and NAV_B turns walk
+        // the tags, so no key repeats them.
+        keys[3] = {"Toggle",
                    [this] {
                        if (ready())
                            model_.Toggle(focus_);
@@ -118,6 +104,15 @@ class TagsPage final : public UIPage {
                    },
                    ready(),
                    "Load a Voice / reading"};
+        keys[4] = {"Revert",
+                   [this] {
+                       model_.Revert();
+                       render();
+                   },
+                   model_.Dirty() && !model_.Pending(),
+                   "No staged tags"};
+        keys[5] = {
+            "Apply", [this] { apply(); }, ready() && model_.Dirty(), "No staged tags / reading"};
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {

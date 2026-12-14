@@ -52,7 +52,6 @@ def test_filter_modes_preview_revert_apply_and_save(
     esp.track(0)
     esp.open_mode("Voice", "Filter")
     esp.wait_state(editready=1, filtermode=0)
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, editpending=0)
     daisy.note(0, 60, 127)
@@ -62,20 +61,17 @@ def test_filter_modes_preview_revert_apply_and_save(
     esp.wait_state(filtermode=1, editdirty=1, editpending=0)
     assert daisy.cmd("EDIT", 0)["mode"] == "1"
     assert _peak(daisy) == [0, 0]
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(filtermode=0, editdirty=0, editpending=0)
     assert min(_peak(daisy)) > 100
     esp.page("TYPE", 2)
     esp.wait_state(filtermode=2, editdirty=1, editpending=0)
     assert _peak(daisy) == [0, 0]
-    esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, editpending=0)
     esp.page("TYPE", 3)
     esp.wait_state(filtermode=3, editdirty=1, editpending=0)
     assert min(_peak(daisy)) > 100
-    esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(filtermode=2, editdirty=0, editpending=0)
     assert _peak(daisy) == [0, 0]

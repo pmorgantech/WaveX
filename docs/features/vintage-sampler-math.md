@@ -495,7 +495,7 @@ DSS-1/Emax/FZ-1 playback topology.
 
 ## EII playback as built (2026-12-12)
 
-Voice → Osc → Shift → **Use EII** plays each note on its own DAC clock, as the
+Voice → Osc → Playback... → **EII** plays each note on its own DAC clock, as the
 EII's per-channel 8254 counter does: 10 MHz divided by an integer N, one
 sample fetched per period. N is the nearest divisor to the wanted rate
 (source rate × pitch), so pitch and bend move in 1/N steps, about 4.8 cents
@@ -537,7 +537,7 @@ root. Hardware cost and listening are HV-043j.
 
 ## DSS-1 playback as built (2026-12-12)
 
-Voice → Osc → Shift → **Use DSS-1** plays each note on its own sample clock,
+Voice → Osc → Playback... → **DSS-1** plays each note on its own sample clock,
 as each DSS-1 oscillator does: one sample is fetched per period and held,
 and every edge is a band-limited step in the same engine as the EII.
 

@@ -37,7 +37,7 @@ versioning and release process.
   `callback_performance.py` now bands the gate on callback + context and
   blocks it on any late or skipped block.
 
-- EII playback (Voice → Osc → Shift → Use EII, `PLAYBACK 3`). Each note runs
+- EII playback (Voice → Osc → Playback... → EII, `PLAYBACK 3`). Each note runs
   on its own 10 MHz / N DAC clock, so pitch and bend step by integer divisors
   (about 5 cents near the root). Every DAC edge is a band-limited step. The
   S3528 reconstruction filter sits at 0.45 of the sample's recorded rate and
@@ -47,10 +47,10 @@ versioning and release process.
   cap (see above); uncapped, eight EII voices played well above their root
   overran the audio callback (screened 2026-12-12, HV-043j).
 
-- DSS-1 playback (Voice → Osc → Shift → Use DSS-1, `PLAYBACK 4`–`8`). Each
+- DSS-1 playback (Voice → Osc → Playback... → DSS-1, `PLAYBACK 4`–`8`). Each
   note runs on its own 32 MHz / N clock, limited to 64 Hz–64 kHz, with no
   reconstruction filter; the Voice's SVF or Ladder stands in for the
-  NJM2069. Shift's first softkey sets the DAC resolution to 12, 10, 8, 7 or
+  NJM2069. The picker's DSS-1 rows set the DAC resolution to 12, 10, 8, 7 or
   6 bits, truncating each level as the DSS-1's HC08 does. The resolution is
   saved with the playback choice and applies at the next note. Notes are
   capped by the shared EII/DSS-1 voice cap; uncapped, eight DSS-1 voices at
@@ -109,6 +109,20 @@ versioning and release process.
   since only a power cycle clears a stuck QSPI erase.
 
 ### Changed
+
+- The Voice editor follows the navigation conventions. `NAV_A` walks the
+  parameters and `NAV_B` changes the focused one on every stage; the Edit
+  mode and the `< Param`, `Param >`, `Value -`, `Value +`, `< Env`,
+  `Env >`, `< Slot`, `Slot >`, `< LFO`, `LFO >`, `< Tag` and `Tag >` keys
+  are gone. Env gains an ENV selector row like Mod's SLOT and LFO's LFO (a
+  tap on the envelope pane also moves to the next one). Every stage's
+  normal row is Key Map, its own actions, Revert and Apply, so Apply,
+  Revert, Key Map and Polyphony no longer need Shift, and the Shift row is
+  empty. Playback is chosen from a Playback picker (Osc → Playback..., or
+  push the encoder on Osc) listing all nine modes with a description and,
+  for EII and DSS-1, the note limit; it replaces the `Use <mode>` and
+  `Use N-bit` cycling keys. The picker shares a new list component with
+  Process.
 
 - Pushing either navigation encoder now works on the Voice editor stages
   (enter or leave value editing), Voice Tags (toggle), Notes and Sample

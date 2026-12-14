@@ -122,7 +122,7 @@ TEST_F(VoiceTagsPageTest, MultipleCategoriesWaitForExplicitApplyAndConfirmedRead
     ASSERT_TRUE(page->consoleCommand("TAG 0", reply, sizeof(reply)));
     ASSERT_TRUE(page->consoleCommand("TAG 7", reply, sizeof(reply)));
     EXPECT_TRUE(mutations.empty());
-    Press(1);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].tags, 0x81);
     EXPECT_EQ(mutations[0].revision, 7u);
@@ -130,17 +130,17 @@ TEST_F(VoiceTagsPageTest, MultipleCategoriesWaitForExplicitApplyAndConfirmedRead
     EXPECT_EQ(mutations[0].voice_id, 77u);
     EXPECT_EQ(mutations[0].op, VOICE_OP_SET_TAGS);
     EXPECT_NE(Label().find("Not on Track 1 - notes play Track 1's Preset"), std::string::npos);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     status.busy = 0;
     status.tags = 0x81;
     status.revision = 8;
     status.completed_request_id = mutations[0].request_id;
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     ASSERT_TRUE(page->consoleCommand("TAG 2", reply, sizeof(reply)));
-    Press(2);
+    Press(4);
     EXPECT_EQ(mutations.size(), 1u);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
 }
 TEST_F(VoiceTagsPageTest, StaleAndDisconnectedStateCannotAuthorizeEdits) {
     respond = false;
@@ -149,7 +149,7 @@ TEST_F(VoiceTagsPageTest, StaleAndDisconnectedStateCannotAuthorizeEdits) {
     EXPECT_FALSE(page->consoleCommand("TAG 0", reply, sizeof(reply)));
     alive = false;
     Advance(3);
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
     EXPECT_TRUE(mutations.empty());
 }
 
@@ -161,16 +161,16 @@ TEST_F(VoiceTagsPageTest, NoCursorVoiceSendsNothingAndSaysSo) {
     EXPECT_EQ(gets, 0u);
     EXPECT_TRUE(mutations.empty());
     EXPECT_EQ(Label(), "No Voice selected");
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
 }
 TEST_F(VoiceTagsPageTest, CursorMoveReReadsTheNewVoiceAndStaleEchoIsRejected) {
     char reply[32];
     ASSERT_TRUE(page->consoleCommand("TAG 0", reply, sizeof(reply)));
     SelectVoice(11, 111);
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);  // staged tags belong to the old Voice
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // staged tags belong to the old Voice
     ASSERT_TRUE(page->consoleCommand("TAG 1", reply, sizeof(reply)));
-    Press(1);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].slot, 11);
     EXPECT_EQ(mutations[0].voice_id, 111u);
@@ -183,4 +183,28 @@ TEST_F(VoiceTagsPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// NAV_A and NAV_B both walk the tags (no < Tag / Tag > keys), and a push toggles the
+// focused one; Toggle is the touch equivalent.
+TEST_F(VoiceTagsPageTest, BothEncodersWalkTheTagsAndNoKeyRepeatsThem) {
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "");
+    EXPECT_EQ(keys[1].label, "");
+    EXPECT_EQ(keys[2].label, "");
+    EXPECT_EQ(keys[3].label, "Toggle");
+    EXPECT_EQ(keys[4].label, "Revert");
+    EXPECT_EQ(keys[5].label, "Apply");
+    page->onInput({wavex_ui::InputType::EncoderRight});  // tag 1
+    page->onInput({wavex_ui::InputType::EncoderDown});   // back to tag 0
+    page->onInput({wavex_ui::InputType::EncoderDown});   // wraps to tag 7
+    page->onInput({wavex_ui::InputType::EncoderClick});
+    char out[256] = "";
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "tags=128"), nullptr) << out;
+    page->onInput({wavex_ui::InputType::EncoderUp});  // tag 0
+    Press(3);
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "tags=129"), nullptr) << out;
 }
