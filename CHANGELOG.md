@@ -110,6 +110,15 @@ versioning and release process.
 
 ### Changed
 
+- Pushing either navigation encoder now works on the Voice editor stages
+  (enter or leave value editing), Voice Tags (toggle), Notes and Sample
+  Record (next field), Bank files (open) and USB import (choose). The panel
+  delivers both pushes as a button press, which these pages ignored. The UI
+  design brief now records the navigation conventions: `NAV_A` chooses,
+  `NAV_B` changes, either push opens or runs, Shift holds only rare actions,
+  and long choices are pick lists. Pages adopt them stage by stage (roadmap,
+  "Menu navigation redesign").
+
 - The Daisy sequencer context now owns the transport (roadmap 2.S S3). It
   drains the sequencer commands, ticks the scheduler and Pattern exchange,
   and prepares each block's triggers, Stop/seek/Pattern-change cleanup, mute

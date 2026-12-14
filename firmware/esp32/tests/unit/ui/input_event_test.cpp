@@ -68,4 +68,23 @@ TEST(InputEventSteps, MostNegativeDeltaDoesNotOverflow) {
     EXPECT_EQ(Encoder(InputType::EncoderRight, INT16_MIN).steps(), 32768);
 }
 
+// Pushing either navigation encoder reaches a page as a ButtonPress from its
+// PanelKey; pages that read only EncoderClick ignored the real panel.
+TEST(InputEventPush, EitherEncoderPushIsAPushButOtherKeysAreNot) {
+    InputEvent evt;
+    evt.type = InputType::ButtonPress;
+    evt.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavAPush);
+    EXPECT_TRUE(evt.isPush());
+    EXPECT_TRUE(evt.isSelect());
+    evt.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush);
+    EXPECT_TRUE(evt.isPush());
+    EXPECT_FALSE(evt.isSelect());
+    evt.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::Shift);
+    EXPECT_FALSE(evt.isPush());
+    evt.type = InputType::ButtonRelease;
+    evt.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush);
+    EXPECT_FALSE(evt.isPush());
+    EXPECT_TRUE(Encoder(InputType::EncoderClick, 0).isPush());
+}
+
 }  // namespace

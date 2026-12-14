@@ -105,9 +105,26 @@ structured, and how to build a page.
 > not need a canvas.
 >
 > **Screens are stack-navigated**: pages push/pop with the header title
-> updating; "Back" is conventionally softkey 1. Widgets are recreated on
-> every page entry, so designs should not depend on preserved off-screen
-> state.
+> updating; Back is the panel BACK key and the header icon, never a
+> softkey. Widgets are recreated on every page entry, so designs should not
+> depend on preserved off-screen state.
+>
+> **Navigation conventions (2026-12-13):** the encoders choose and the
+> softkeys act.
+> - `NAV_A` moves the selection: parameter, step, slot, pad or list row.
+> - `NAV_B` changes the selected value. There is no edit mode.
+> - Pushing either encoder opens or runs the selection.
+> - No softkey pair duplicates an encoder (`< X` / `X >`, `Value -` /
+>   `Value +`).
+> - Softkey slot 0 is the view or context (Hear A/B, Keys/Pads, Grid/Locks),
+>   slot 5 the main commit (Apply, Use, Save, Confirm) and slots 1–4 the
+>   page's actions. In a prompt, Cancel is slot 0 and Confirm slot 5.
+> - Shift lasts one press. Its row holds only rare or destructive actions:
+>   never a copy of the normal row, and nothing used often.
+> - A choice of more than three values is a scrolling pick list, as on
+>   Sample → Process, not a key that cycles.
+>
+> Pages are converting in stages (roadmap, "Menu navigation redesign").
 >
 > **Data freshness:** values from the audio engine (meters, playback state,
 > file lists) arrive asynchronously and update at most at 30 FPS; file

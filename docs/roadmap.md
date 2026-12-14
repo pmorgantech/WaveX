@@ -1609,6 +1609,29 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ### UI and frontend maintenance
 
+- **Menu navigation redesign (2026-12-13).** The user found navigation
+  awkward and button-heavy. A softkey audit found about 50 softkey pairs
+  doing an encoder's job, common actions only on Shift, and encoder pushes
+  ignored on six pages. Decisions (user, 2026-12-13):
+  - `NAV_A` chooses and `NAV_B` changes, with no edit mode.
+  - Shift stays one-press, but holds only rare or destructive actions.
+  - Stage A comes first, then the Voice editor.
+
+  The conventions are in the
+  [design brief](ui-design-constraints.md#the-paste-ready-brief). Stages, one
+  commit each:
+  - **A:** either encoder push works on every page; conventions recorded.
+  - **B:** Voice editor (Osc, Env, Amp, Filter, Mod, LFO, Tags). Apply and
+    Revert move to the normal row. Playback mode becomes a pick list,
+    shared with Process as a common component.
+  - **C:** Map and Pads, Pad Sound, the Samples overlay and the Card picker.
+  - **D:** Steps, Locks and Notes.
+  - **E:** the Voices, Presets and Banks browsers, Projects and Pattern
+    Files. Load picks from a list, not a typed name.
+  - **F:** Perform, Arp, Mixer, the Save page and settings.
+
+  Each stage updates its widget tests and the HIL label lookups.
+
 - Investigate the frontend-only restart that left authoritative Track/Arp
   state unavailable until Daisy reboot (HV-034, 034-fe-restart). Reproduce and
   isolate the UART recovery failure before closing reconnect acceptance.

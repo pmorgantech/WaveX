@@ -308,7 +308,7 @@ std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getShiftedSoftkeys() {
 void UINotesPage::onInput(const InputEvent& e) {
     if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft)
         adjust(focus_, e.steps());
-    else if (e.type == InputType::EncoderClick) {
+    else if (e.isPush()) {
         focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
         render();
     }

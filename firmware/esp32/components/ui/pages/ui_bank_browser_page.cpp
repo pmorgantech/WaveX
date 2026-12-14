@@ -70,7 +70,7 @@ class BankBrowserPage : public UIPage {
                                 : wavex_file_browser_navigate_up_entry(browser_)))
                     break;
             }
-        } else if (event.type == InputType::EncoderClick)
+        } else if (event.isPush())
             openSelected();
         UINavigator::instance().refreshSoftkeys();
     }

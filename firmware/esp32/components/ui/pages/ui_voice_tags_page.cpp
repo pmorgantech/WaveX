@@ -87,7 +87,7 @@ class TagsPage final : public UIPage {
     void onInput(const InputEvent& e) override {
         if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
             focus_ = static_cast<uint8_t>((int(focus_) + (e.steps() > 0 ? 1 : 7)) % 8);
-        else if (e.type == InputType::EncoderClick && ready())
+        else if (e.isPush() && ready())
             model_.Toggle(focus_);
         render();
     }

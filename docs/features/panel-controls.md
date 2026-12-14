@@ -57,8 +57,10 @@ quadrature encoder is the feel of a *selector*: one click, one item. WaveX
 wants both, in the places each is right:
 
 - **Nav encoders (2, PCNT)** — `NAV_A` beside the screen: list/focus
-  movement, value stepping, push = Select. `NAV_B`: secondary axis (zoom in
-  Sample Edit, Track select under Shift per `track-and-patch-model.md` §6).
+  movement, push = Select. `NAV_B`: changes the selected value (on Sample
+  Edit, the focused parameter); Track select under Shift per
+  `track-and-patch-model.md` §6. Either push opens or runs the selection
+  ([navigation conventions](../ui-design-constraints.md#the-paste-ready-brief)).
 - **Parameter pots (4, endless)** — under the screen, one per column of a
   4-wide parameter strip the active page defines (§4.3). Turn to change the
   value shown above the knob. Shift + turn = fine.

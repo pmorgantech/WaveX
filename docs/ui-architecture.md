@@ -269,8 +269,8 @@ header context names the current source before the child page's context.
   **To Voice** opens the cursor Voice's map with the sample ready to assign;
   choose the destination and **Assign sample**. It follows that Voice's actual
   Pads/Keys mode and keeps existing ranges and sound settings. **Edit** and
-  **Audition/Stop** remain visible. **Unload** moves to Shift beside Up, Down
-  and Refresh. Track/session changes cancel pending play intent; a timeout
+  **Audition/Stop** remain visible. **Unload** moves to Shift beside Previous,
+  Next and Refresh. Track/session changes cancel pending play intent; a timeout
   unlocks navigation and reports an unconfirmed result without replaying it.
 - **Card:** the folder browser; files already resident carry a `[loaded]` label.
   The primary softkey (and encoder Select) opens the selected folder or chooses
@@ -347,8 +347,8 @@ of one thing.
 
 The Voice Browser loads WXV/SFZ Voices into a Pool slot (Voice -> Voices ->
 Import). Presets and Banks are the [Presets](#presets-voicepreset-stage-6b-2026-10-09)
-and [Banks](#banks-ui-v3-2026-10-07) tabs; Banks' Shift -> Presets returns to
-Preset -> Presets. The Bank Manager page and its slot tools were retired with
+and [Banks](#banks-ui-v3-2026-10-07) tabs; the Presets tab returns from Banks
+(Banks has no Presets softkey). The Bank Manager page and its slot tools were retired with
 Bank 3.0 (Stage 6c); Open, New and Save copy live on the Banks grid
 ([Bank persistence](features/bank-persistence.md#retired-features)). Further
 Bank, Scene and Song work is tracked in the

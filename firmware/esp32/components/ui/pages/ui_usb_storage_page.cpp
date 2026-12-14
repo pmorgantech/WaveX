@@ -128,7 +128,7 @@ class UsbStoragePage : public UIPage {
                     (selected_ + state_.count + (e.type == InputType::EncoderRight ? 1 : -1)) %
                     state_.count);
             render();
-        } else if (e.type == InputType::EncoderClick)
+        } else if (e.isPush())
             select(selected_);
         else
             UIPage::onInput(e);

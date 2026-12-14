@@ -1063,6 +1063,10 @@ void UIVoicePage::onInput(const InputEvent& evt) {
             // (WAVEX_*_DIRECTION), never in a page.
             moveParam(evt.steps() > 0 ? +1 : -1);
             break;
+        case InputType::ButtonPress:
+            if (!evt.isPush())
+                break;
+            [[fallthrough]];
         case InputType::EncoderClick:
             // Click toggles between walking the list and changing the value, so
             // one encoder covers both without a modifier.

@@ -114,6 +114,15 @@ struct InputEvent {
                (type == InputType::ButtonPress && key() == PanelKey::NavAPush);
     }
 
+    /// A press of either navigation encoder (NAV_A or NAV_B), however the page receives it.
+    /// Pushing an encoder opens or runs the selection on every page (ui-design-constraints.md,
+    /// navigation conventions); only list pages that give EDIT its own meaning use isSelect().
+    bool isPush() const {
+        return type == InputType::EncoderClick ||
+               (type == InputType::ButtonPress &&
+                (key() == PanelKey::NavAPush || key() == PanelKey::NavBPush));
+    }
+
     bool isKeyPress() const {
         return type == InputType::KeyPress || type == InputType::ButtonPress;
     }

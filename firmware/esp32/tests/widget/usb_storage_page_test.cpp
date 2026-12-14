@@ -77,7 +77,12 @@ class UsbStoragePageTest : public ::testing::Test {
         status.entries[1].directory = 1;
         Advance(7);
     }
-    void Select() { page->onInput({wavex_ui::InputType::EncoderClick}); }
+    // The real panel: NAV_B's push arrives as a ButtonPress, not EncoderClick.
+    void Select() {
+        wavex_ui::InputEvent push{wavex_ui::InputType::ButtonPress};
+        push.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush);
+        page->onInput(push);
+    }
 };
 }  // namespace
 esp_err_t inter_mcu_send_usb_storage(const UsbStorageOpMessage& r) {
