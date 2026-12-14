@@ -53,7 +53,7 @@ def test_capture_audition_save_and_assign(at_perform, daisy, source):
     prefix = "key" if source == 3 else "kit"
     # To Voice opens the cursor Voice's map for the take. With no cursor Voice
     # it opens as keys and reads nothing yet (`*ready` stays 0): Use Pads just
-    # switches the view, and Actions > New creates the Voice.
+    # switches the view, and Shift > New creates the Voice.
     esp.wait_state(assigntake=sample)
     if source != 3:
         esp.softkey("Use Pads")
@@ -61,7 +61,7 @@ def test_capture_audition_save_and_assign(at_perform, daisy, source):
         while _is_keys(esp.state()):
             assert time.monotonic() < deadline, esp.state()
             time.sleep(0.05)
-    map_action(esp, "New keys..." if source == 3 else "New kit...")
+    map_action(esp, "New keys..." if source == 3 else "New drum kit...")
     # The tap lands asynchronously; wait for the confirm view (3) the way
     # test_key_map / test_kit_sequence do before pressing its Confirm.
     esp.wait_state(**{prefix + "view": "3"})

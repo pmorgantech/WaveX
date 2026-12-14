@@ -317,7 +317,7 @@ def test_collect_sixteen_samples_without_using_tracks(esp32, daisy):
             names.append(state["sel"])
         if len(names) >= 16 or index + 1 == count:
             break
-        _shift_softkey(esp32, "Next")  # the Card view keeps Next on Shift
+        esp32.enc(1)  # NAV_A walks the Card view's list
         esp32.wait_state(sel=lambda n: n != "-" and n != state["sel"])
     assert len(names) >= 16, "the bench needs sixteen WAV fixtures"
     for name in names[:16]:

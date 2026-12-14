@@ -13,6 +13,7 @@ class UIPadSoundPage : public UIPage {
     void onExit() override;
     void onTrackChanged() override;
     bool canLeave() override { return !model_.Pending(); }  // Back waits for an applying edit
+    void onInput(const InputEvent& event) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     size_t consoleState(char* out, size_t cap, size_t len) override;
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
@@ -24,12 +25,15 @@ class UIPadSoundPage : public UIPage {
     void render();
     void adjust(uint8_t field, int delta);
     void select(int delta);
+    void focus(uint8_t field);
+    void audition();
     static void tick(lv_timer_t* timer);
     PadSoundModel model_;
     ValueTile tiles_[PadSoundModel::kFields]{};
+    ValueTile pad_tile_{};  ///< the eighth grid cell: the pad number
     lv_obj_t* status_ = nullptr;
     lv_timer_t* timer_ = nullptr;
-    uint8_t pad_ = 0;
+    uint8_t pad_ = 0, focus_ = 0;
     uint8_t voice_slot_ = 0xFF;  ///< cursor Voice the model was Reset to
     uint32_t voice_id_ = 0;
     uint32_t read_at_ = 0, pending_at_ = 0;

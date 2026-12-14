@@ -476,6 +476,23 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
+    if(test_name STREQUAL "pad_sound_page_test")
+        file(GLOB PAD_SOUND_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_pad_sound_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${PAD_SOUND_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
     target_link_libraries(${test_name} PRIVATE
         lvgl_host
         Threads::Threads

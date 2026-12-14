@@ -105,7 +105,7 @@ def test_a_probe_never_answered_gives_up_and_can_be_retried(esp32, sfz_path):
     assert state["sk2en"] == "0", state  # no Import on an unread file
     # Selecting the file again starts a fresh probe once replies flow.
     assert esp.drop_next(MSG_VOICE_STATUS, 0) == 0
-    esp.softkey("Next")
+    esp.enc(1)  # NAV_A walks the listing
     time.sleep(0.5)
     esp.select_file(name)
     esp.wait_state(timeout=PROMPT, sel=name, sk2=LABEL, sk2en="1")

@@ -179,9 +179,9 @@ definitions and round-trip tests before consumers.
 Voice's Sample tab opens Pad Map. Its sixteen pads select and audition
 the General MIDI drum notes (`VOICE_PAD_FIRST_NOTE` onward) on the selected Track. Assign opens a paged resident-sample picker;
 load WAVs through Sample → Browse and WXV/SFZ through Voice Browser.
-Choke controls edit the selected pad. Shift exposes Rename, Clear pad,
-Sound and Track navigation. New kit confirms replacement before showing
-the name keyboard. Save copy requires a new filename.
+Choke controls edit the selected pad. Shift exposes Rename, Save copy, Clear
+pad and New drum kit, which confirms replacement before showing
+the name keyboard; Sound and Process are on the normal row. Save copy requires a new filename.
 
 Sound edits cutoff and amp attack/decay/sustain for the selected populated pad.
 The first edit copies the Voice defaults into the zone, then changes

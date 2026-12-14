@@ -54,7 +54,34 @@ void UIPadSoundPage::onEnter(lv_obj_t* parent) {
                                     labels[i],
                                     i == 0 ? "Hz" : (i == 3 ? "%" : (i < 3 ? "ms" : nullptr)));
         valueTileSetOnAdjust(tiles_[i], [this, i](int delta) { adjust(i, delta); });
+        // A tap focuses the card, so NAV_B changes it.
+        lv_obj_add_event_cb(
+            tiles_[i].card,
+            [](lv_event_t* e) {
+                auto* page = static_cast<UIPadSoundPage*>(lv_event_get_user_data(e));
+                const auto* card = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
+                for (uint8_t f = 0; f < kFields; ++f)
+                    if (page->tiles_[f].card == card)
+                        page->focus(f);
+            },
+            LV_EVENT_CLICKED,
+            this);
     }
+    // The eighth cell is the pad chooser: NAV_A turns it, a drag on the card steps it.
+    {
+        const int row = kFields / 4, column = kFields % 4;
+        pad_tile_ = valueTileCreate(root_,
+                                    UI_MARGIN_X + column * (width + UI_GUTTER),
+                                    UI_PADDING_LARGE + row * (height + UI_PADDING_LARGE),
+                                    width,
+                                    height,
+                                    "PAD",
+                                    nullptr);
+        valueTileHideFill(pad_tile_);
+        valueTileSetBadge(pad_tile_, "NAV A");
+        valueTileSetOnAdjust(pad_tile_, [this](int delta) { select(delta); });
+    }
+    focus(focus_);
     status_ = lv_label_create(root_);
     ui_theme_apply_label_style(status_, false);
     lv_obj_set_style_text_font(status_, UI_FONT_SMALL, 0);
@@ -74,6 +101,7 @@ void UIPadSoundPage::onExit() {
     root_ = status_ = nullptr;
     for (auto& tile: tiles_)
         tile = ValueTile{};
+    pad_tile_ = ValueTile{};
     resetModel();
 }
 void UIPadSoundPage::resetModel() {
@@ -165,6 +193,10 @@ void UIPadSoundPage::render() {
             valueTileSetFill(tiles_[i], static_cast<float>(amount) / maxima[i]);
         }
     }
+    char pad_text[8];
+    std::snprintf(pad_text, sizeof(pad_text), "%02u", pad_ + 1u);
+    if (pad_tile_.value && std::strcmp(lv_label_get_text(pad_tile_.value), pad_text))
+        valueTileSetValue(pad_tile_, pad_text);
     char hint[80];
     const bool off_track = formatVoiceNotOnTrackHint(hint, sizeof(hint));
     const char* message = !alive_                    ? "Audio engine disconnected"
@@ -180,7 +212,9 @@ void UIPadSoundPage::render() {
     char status[560];
     std::snprintf(status,
                   sizeof(status),
-                  "%s%s%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
+                  "%s%s%s\n\nNAV A picks the pad, NAV B changes the highlighted value; tap a card "
+                  "to highlight it,\n"
+                  "or drag it to edit. Push auditions. Changes apply to subsequent hits.\n"
                   "Resonance follows the Voice. One-shot pads ignore note-off release.\n"
                   "Inherit restores the sound overrides; limit, steal group and protect stay.\n"
                   "Steal grp pads recycle each other; protected pads are never stolen.\n"
@@ -224,6 +258,25 @@ void UIPadSoundPage::adjust(uint8_t field, int delta) {
         service();
     }
 }
+void UIPadSoundPage::focus(uint8_t field) {
+    focus_ = std::min<uint8_t>(field, kFields - 1);
+    for (uint8_t i = 0; i < kFields; ++i)
+        if (tiles_[i].card)
+            valueTileSetFocus(tiles_[i], i == focus_);
+}
+void UIPadSoundPage::audition() {
+    if (alive_ && model_.Ready() && model_.Snapshot().valid)
+        inter_mcu_audition_note(
+            VOICE_PAD_FIRST_NOTE + pad_, 100, getCurrentTrack(), WaveX::Comm::NoteSource::PadSound);
+}
+void UIPadSoundPage::onInput(const InputEvent& e) {
+    if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
+        select(e.steps() > 0 ? 1 : -1);
+    else if (e.type == InputType::EncoderUp || e.type == InputType::EncoderDown)
+        adjust(focus_, e.steps());
+    else if (e.isPush())
+        audition();
+}
 void UIPadSoundPage::select(int delta) {
     if (model_.Pending())
         return;
@@ -234,12 +287,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
     keys[1] = {"Audition",
-               [this] {
-                   inter_mcu_audition_note(VOICE_PAD_FIRST_NOTE + pad_,
-                                           100,
-                                           getCurrentTrack(),
-                                           WaveX::Comm::NoteSource::PadSound);
-               },
+               [this] { audition(); },
                ready && model_.Snapshot().valid,
                "Assign a sample first"};
     keys[2] = {"Inherit",
@@ -252,8 +300,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
                },
                ready && model_.Snapshot().valid && model_.Snapshot().own,
                "Already inherited"};
-    keys[4] = {"< Pad", [this] { select(-1); }, !model_.Pending() && pad_ > 0, "First pad"};
-    keys[5] = {"Pad >", [this] { select(1); }, !model_.Pending() && pad_ < 15, "Last pad"};
     return keys;
 }
 size_t UIPadSoundPage::consoleState(char* out, size_t cap, size_t len) {
@@ -261,6 +307,7 @@ size_t UIPadSoundPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "soundready", alive_ && model_.Ready());
     len = AppendKvInt(out, cap, len, "soundvalid", model_.Valid() && model_.Snapshot().valid);
     len = AppendKvInt(out, cap, len, "soundpad", pad_ + 1);
+    len = AppendKvInt(out, cap, len, "soundfocus", focus_);
     len = AppendKvInt(out, cap, len, "soundown", model_.Snapshot().own);
     len = AppendKvInt(out, cap, len, "sounderror", model_.Error());
     len = AppendKvInt(out, cap, len, "cutoff", model_.Value(0));

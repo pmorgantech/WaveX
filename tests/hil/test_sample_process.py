@@ -48,8 +48,7 @@ def process_source(daisy, at_perform, sample_path):
 def open_process(esp, source):
     open_keys(esp, 0)
     esp.wait_state(keysample=source)
-    esp.key("SHIFT")
-    esp.softkey("Process", esp.wait_state(shift=1))
+    esp.softkey("Process")
     return esp.wait_state(
         page="Process_sample", processsample=source, processbusy=0, sk3en=1
     )

@@ -47,7 +47,7 @@ class UIPadMapPage : public UIPage {
     const uint16_t assign_sample_;
     KeyMapModel key_model_;
     ValueTile key_tiles_[5]{};
-    enum class View { Pads, Names, Samples, ConfirmNew, ConfirmMode, Actions };
+    enum class View { Pads, Names, Samples, ConfirmNew, ConfirmMode };
 
     /// One grid cell: a pad card (Pad Map) or a zone row (Key Map). `label`
     /// is the pad number / zone chip, `label2` the note name / sample name,
@@ -77,6 +77,10 @@ class UIPadMapPage : public UIPage {
     void showSamples(uint16_t first = 0);
     void closeOverlay();
     void changeSample();
+    void newVoice();
+    void auditionSelected();
+    void adjustChoke(int dir);
+    void inputSamples(const InputEvent& event);
     void fillPads();
     void newKit();
     bool quick_kit_ = false, fill_after_new_ = false;
@@ -129,7 +133,7 @@ class UIPadMapPage : public UIPage {
     View view_ = View::Pads;
     uint8_t selected_ = 0, name_op_ = 0;
     bool save_with_samples_ = false;
-    uint16_t sample_first_ = 0, sample_total_ = 0;
+    uint16_t sample_first_ = 0, sample_total_ = 0, sample_cursor_ = 0;
     uint32_t read_id_ = 0, pending_id_ = 0, requested_at_ = 0, pending_at_ = 0;
     bool valid_ = false, alive_ = false, failed_ = false;
     char message_[160]{}, context_[96]{};

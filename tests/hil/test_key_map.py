@@ -19,7 +19,7 @@ def open_map(esp, track, keyboard=True):
 
     A Track with nothing on it has no cursor Voice: the page then reads
     nothing (`*ready` stays 0), Use Keys / Use Pads just switches the view
-    and Actions > New keys... / New kit... creates the Voice.
+    and Shift > New keys... / New drum kit... creates the Voice.
     """
     esp.perform()
     esp.track(track)
@@ -83,21 +83,23 @@ def load_saved_voice(esp, name, track, slot=128):
 
 
 def map_action(esp, label):
-    # A tap on a softkey that is still disabled (the page is reading its
-    # Voice) is dropped, so repeat it until the Actions row is up.
+    """Presses `label` on the Map page's Shift row (rename, save copy,
+    clear and the New Voice actions live there; the Actions overlay is
+    gone). A tap on a key that is still disabled (the page is reading its
+    Voice) is dropped, so drop Shift and retry until the key is enabled.
+    """
     deadline = time.monotonic() + 8.0
     while True:
-        keys = esp.softkeys()
-        if "Cancel" in keys and "Save copy..." in keys:
+        esp.key("SHIFT")
+        state = esp.wait_state(shift=1)
+        entry = esp.softkeys(state).get(label)
+        if entry and entry[1]:
             break
-        if keys.get("Actions", (0, False, 0))[1]:
-            try:
-                esp.softkey("Actions")
-            except Exception:  # noqa: BLE001 - input queue full: retry
-                pass
+        esp.key("SHIFT")
+        esp.wait_state(shift=0)
         assert time.monotonic() < deadline, esp.state()
         time.sleep(0.3)
-    esp.softkey(label)
+    esp.softkey(label, state)
 
 
 def stage(esp, **values):

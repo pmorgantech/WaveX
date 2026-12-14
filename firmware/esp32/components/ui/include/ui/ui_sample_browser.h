@@ -347,7 +347,6 @@ class UISampleBrowser : public UIPage {
     bool auditionSampleByIndex(uint32_t file_index);
     bool stopAudition();
     void refreshSoftkeys();
-    Softkey listKey(int direction);
     void openSelectedFolder();
     void loadSelected();
     void auditionSelected();

@@ -10,7 +10,7 @@ from wavex_target import GM_PAD_FIRST_NOTE
 
 def _new(esp, keyboard):
     prefix = "key" if keyboard else "kit"
-    map_action(esp, "New keys..." if keyboard else "New kit...")
+    map_action(esp, "New keys..." if keyboard else "New drum kit...")
     esp.wait_state(**{prefix + "view": 3})
     esp.softkey("Confirm")
     esp.wait_state(**{prefix + "view": 1})

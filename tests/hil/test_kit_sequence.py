@@ -30,7 +30,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     preserved = daisy.tracks()[1]
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    map_action(esp, "New kit...")
+    map_action(esp, "New drum kit...")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)

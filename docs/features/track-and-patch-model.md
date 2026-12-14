@@ -268,9 +268,9 @@ Akai has two program types — *Drum* (a pad is one fixed-pitch sound with its o
 
 **Voice-level defaults vs. zone overrides.** A Voice owns `filter` (type, cutoff, resonance) and `env`; a zone follows them unless it sets `ZONE_FLAG_OWN_FILTER_ENV`. That is what lets a 16-pad kit be given one envelope instead of sixteen. The Voice page's Filter and Env tabs edit the Voice; the Pad Map overrides per pad (the MPC drum case). SFZ import sets the override on every region, since an `.sfz` always carries its own values, so imported Voices sound exactly as they did before the split. Resonance has no per-zone field and always comes from the Voice.
 
-The touch Pad Map's **Actions → Sound** opens per-pad cutoff and amp
-attack/decay/sustain controls, audition, adjacent-pad navigation, and **Use
-Voice** to clear the shared override. Edits affect subsequent hits and
+The touch Pad Map's **Sound** key opens per-pad cutoff and amp
+attack/decay/sustain controls, audition, pad choice with the first navigation
+encoder, and **Inherit** to clear the shared override. Edits affect subsequent hits and
 are saved by the kit's **Save copy** operation. Sounding overridden voices
 also retain their cutoff/envelope through Voice live edits. Resonance
 remains Voice-owned; one-shot pads ignore note-off, so this page does
@@ -332,7 +332,7 @@ Load: parse, dedupe paths, load Samples through the Pool (§4), bind. Exactly th
 
 Location: `0:/wavex/voices/<name>.wxv`, Samples referenced by absolute card path. **Save with samples** (`VOICE_OP_FLAG_WITH_SAMPLES`) instead copies every referenced WAV into `voices/<name>/` and writes the zones' paths relative to the `.wxv` (`<name>/<file>`), so the file and its folder move between cards as a unit. Zones sharing a sample share one copy; the folder is flat, so a second source with the same file name gets its Pool id as a suffix (`kick-12.wav`). A sample that already sits where its copy would go is not copied over itself. The name, card space for every copy plus the document, and the source files are all checked before the first byte is copied; a failed copy removes its partial file, but files already copied stay in the folder. Card layout, so user data stays apart from everything else:
 
-On Pad Map or Key Map, **Actions → Save copy** opens the name sheet. Its `WAVs: Off/On`
+On Pad Map or Key Map, **Shift → Save copy...** opens the name sheet. Its `WAVs: Off/On`
 softkey defaults to Off on each entry; On sends the save flag with the name.
 The page retains the pending request while readback reports the backend busy,
 and still treats five seconds without that confirmation as an uncertain save.
@@ -530,10 +530,10 @@ The survey's common trait: every groovebox loads a sample straight onto the curr
 
 - **A. Hear a card sample on the keys (4 taps).** Play → pick Track → Browse → **Load**. Load with a Track selected builds a **Quick Instrument** on the Daisy — Init + one Zone at root C4 on the oscillator, Env/Filter at defaults — and binds it to that Track (today: `MSG_SAMPLE_LOAD` + `MSG_SAMPLE_SELECT`, which already does exactly this via `SfzLoader::BindSample`). Keys play it immediately. If the Track is occupied, the §1.3 prompt names what it would replace. Audition remains the non-destructive preview.
 - **B. Build a kit.** Sample → Browse → Import collects WAVs in the Sample Pool.
-  Voice → Osc → Sample Map → Pads → Actions → New kit creates the sound
+  Voice → Osc → Sample Map → Pads → Shift → New drum kit... creates the sound
   on the selected Track. Choose a pad → Choose sample; Single assigns one hit,
   Multiple selects hits in tap order and Apply samples fills consecutive pads.
-  Actions → Save copy exports the Voice. Keys uses the same picker, with
+  Shift → Save copy... exports the Voice. Keys uses the same picker, with
   Spread keys or Keep ranges for multiple samples. See the
   [map authoring contract](../ui-architecture.md#sample-maps-as-built-2026-10-06).
   Separate Voice selection remains migration work. The Track-addressed

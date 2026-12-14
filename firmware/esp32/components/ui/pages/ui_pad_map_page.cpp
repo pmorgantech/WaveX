@@ -352,12 +352,7 @@ void UIPadMapPage::onEnter(lv_obj_t* parent) {
         capsLabelCreate(inspector_, "CHOKE GROUP", kInspectorPad, kChokeLabelY);
         choke_stepper_ =
             stepperCreate(inspector_, kInspectorPad, kChokeRowY, kInspectorInnerW, kChokeRowH);
-        stepperSetOnStep(choke_stepper_, [this](int dir) {
-            if (!editable() || !selectedSample())
-                return;
-            const int next = std::clamp(map_.pads[selected_].choke_group + dir, 0, 15);
-            setPad(selectedSample(), static_cast<uint8_t>(next));
-        });
+        stepperSetOnStep(choke_stepper_, [this](int dir) { adjustChoke(dir); });
     }
 
     hint_ = hintCreate(root_);
@@ -619,9 +614,9 @@ void UIPadMapPage::service() {
                                              "samples across keys."
                                            : "Tap a pad to try it. Choose sample replaces it; "
                                              "Multiple fills consecutive pads.")
-                              : (keyboard_ ? "Actions > New keys creates a keyboard Voice. "
+                              : (keyboard_ ? "Shift > New keys... creates a keyboard Voice. "
                                              "Use Pads switches mode."
-                                           : "Actions > New kit creates a drum Voice. Use "
+                                           : "Shift > New drum kit... creates a drum Voice. Use "
                                              "Keys switches mode."));
         }
         // A following page (the Map tab, To Voice) shows the Voice's own kind: whenever
@@ -812,24 +807,31 @@ void UIPadMapPage::render() {
                 labelSet(b.label, choice);
                 cardSetFocus(b.object, order != 0);
                 setCardEnabled(b.object, b.label, b.sample != 0 && editable());
+                // The encoder cursor: an accent outline, apart from the tap-order fill.
+                const int32_t ring = sample_first_ + i == sample_cursor_ ? 3 : 0;
+                if (lv_obj_get_style_outline_width(b.object, LV_PART_MAIN) != ring) {
+                    lv_obj_set_style_outline_width(b.object, ring, 0);
+                    lv_obj_set_style_outline_color(b.object, UI_COLOR_ACCENT, 0);
+                }
             }
         }
     }
     if (view_ == View::Samples && picker_hint_) {
         if (multiple_)
-            std::snprintf(
-                text,
-                sizeof(text),
-                "%u selected in tap order -> %s %u-%u. Apply replaces these destinations.%s",
-                assignments_.Count(),
-                keyboard_ ? "zones" : "pads",
-                selected_ + 1,
-                selected_ + std::max<uint8_t>(1, assignments_.Count()),
-                keyboard_ && spread_keys_ ? " Spread divides C-1 to G9 evenly." : "");
+            std::snprintf(text,
+                          sizeof(text),
+                          "%u selected in tap order -> %s %u-%u. Push or tap toggles; Apply "
+                          "replaces these destinations.%s",
+                          assignments_.Count(),
+                          keyboard_ ? "zones" : "pads",
+                          selected_ + 1,
+                          selected_ + std::max<uint8_t>(1, assignments_.Count()),
+                          keyboard_ && spread_keys_ ? " Spread divides C-1 to G9 evenly." : "");
         else
             std::snprintf(text,
                           sizeof(text),
-                          "Tap a Pool sample to assign %s %u. Multiple builds a map in one pass.",
+                          "Turn or tap to pick a Pool sample for %s %u; push assigns it. Multiple "
+                          "builds a map in one pass.",
                           keyboard_ ? "zone" : "pad",
                           selected_ + 1);
         labelSet(picker_hint_, text);
@@ -839,7 +841,7 @@ void UIPadMapPage::render() {
             hint_,
             !alive_ ? "Audio engine disconnected"
             : !voice_id_ && !pending_id_ && !failed_
-                ? "No Voice selected. Actions > New kit creates one, or pick one in Voices."
+                ? "No Voice selected. New drum kit... creates one, or pick one in Voices."
             : assign_sample_ && editable() && !failed_
                 ? "Select a pad or key zone, then Assign sample. Its sound settings are preserved."
                 : withHint(message_));
@@ -885,8 +887,31 @@ void UIPadMapPage::changeSample() {
         assignments_ = MapAssignmentModel{};
         multiple_ = false;
         spread_keys_ = true;
+        sample_cursor_ = 0;
         showSamples();
     }
+}
+void UIPadMapPage::newVoice() {
+    if (!canCreate())
+        return;
+    closeOverlay();
+    quick_kit_ = false;
+    view_ = View::ConfirmNew;
+    std::snprintf(message_,
+                  sizeof(message_),
+                  "Replace Track %u's Voice? Confirm to name the replacement.",
+                  trackDisplayNumber(getCurrentTrack()));
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIPadMapPage::auditionSelected() {
+    if (!keyboard_ || !editable() || !selectedSample())
+        return;
+    const auto& z = key_model_.Draft();
+    inter_mcu_audition_note(std::clamp(z.root_note, z.key_lo, z.key_hi),
+                            static_cast<uint8_t>((z.vel_lo + z.vel_hi) / 2),
+                            getCurrentTrack(),
+                            WaveX::Comm::NoteSource::PadMap);
 }
 void UIPadMapPage::newKit() {
     if (!canCreate())
@@ -905,6 +930,7 @@ void UIPadMapPage::fillPads() {
         return;
     assignments_ = MapAssignmentModel{};
     multiple_ = true;
+    sample_cursor_ = 0;
     showSamples();
 }
 void UIPadMapPage::showCardSamples() {
@@ -1106,6 +1132,8 @@ void UIPadMapPage::showSamples(uint16_t first) {
     closeOverlay();
     view_ = View::Samples;
     sample_first_ = first;
+    if (sample_cursor_ < first || sample_cursor_ >= first + 8u)
+        sample_cursor_ = first;
     overlay_ = lv_obj_create(root_);
     ui_theme_apply_container_style(overlay_, false);
     lv_obj_set_pos(overlay_, 0, 0);
@@ -1167,16 +1195,65 @@ void UIPadMapPage::onInput(const InputEvent& e) {
         card_picker_->onInput(e);
         return;
     }
+    if (view_ == View::Samples) {
+        inputSamples(e);
+        return;
+    }
     if (view_ != View::Pads)
         return;
+    // NAV_A walks the pads / zones one at a time. NAV_B changes the selection's value: the
+    // pad's choke group on Pads, and on Keys (whose selection is a 32-zone list) it jumps a
+    // page of 8 zones, keeping the row within the page.
     if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
         select(static_cast<uint8_t>(std::clamp(selected_ + e.steps(), 0, keyboard_ ? 31 : 15)),
                false);
-    else if (e.isSelect()) {
+    else if (e.type == InputType::EncoderUp || e.type == InputType::EncoderDown) {
+        const int dir = e.steps() > 0 ? 1 : -1;
+        if (keyboard_) {
+            const int target = selected_ + 8 * dir;
+            if (target >= 0 && target < VOICE_KEY_ZONE_COUNT)
+                select(static_cast<uint8_t>(target), false);
+        } else
+            adjustChoke(dir);
+    } else if (e.isPush()) {
         if (editable() && !selectedSample())
             changeSample();
         else
             select(selected_, true);
+    }
+}
+void UIPadMapPage::adjustChoke(int dir) {
+    if (view_ != View::Pads || keyboard_ || !editable() || !selectedSample())
+        return;
+    const int next = std::clamp(map_.pads[selected_].choke_group + dir, 0, 15);
+    setPad(selectedSample(), static_cast<uint8_t>(next));
+}
+// The Samples overlay: NAV_A moves the highlight one Pool sample, NAV_B a page of 8; a push
+// (either encoder) toggles the sample in Multiple or assigns it in Single, as a tap does.
+void UIPadMapPage::inputSamples(const InputEvent& e) {
+    int step = 0;
+    if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
+        step = e.steps();
+    else if (e.type == InputType::EncoderUp || e.type == InputType::EncoderDown)
+        step = (e.steps() > 0 ? 1 : -1) * 8;
+    if (step) {
+        if (!sample_total_)
+            return;
+        const int last = static_cast<int>(sample_total_) - 1;
+        const auto next =
+            static_cast<uint16_t>(std::clamp(static_cast<int>(sample_cursor_) + step, 0, last));
+        if (next == sample_cursor_)
+            return;
+        sample_cursor_ = next;
+        const auto first = static_cast<uint16_t>(next / 8 * 8);
+        if (first != sample_first_)
+            showSamples(first);
+        else
+            render();
+    } else if (e.isPush()) {
+        const auto index = sample_cursor_ - sample_first_;
+        if (index >= 0 && index < 8)
+            chooseSample(choices_[index].sample);
     }
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
@@ -1187,18 +1264,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
     const bool idle =
         alive_ && valid_ && !map_.busy && !pending_id_ && !keyDirty() && !assignments_.Active();
     if (view_ != View::Pads) {
+        // Every prompt and overlay: Cancel in slot 0, Confirm / commit in slot 5.
         keys[0] = {"Cancel", [this] { closeOverlay(); }};
         if (view_ == View::Names) {
-            keys[1] = {"Confirm", [this] { acceptName(); }};
+            keys[5] = {"Confirm", [this] { acceptName(); }};
             if (name_op_ == VOICE_OP_SAVE) {
-                keys[2] = {save_with_samples_ ? "Exclude WAVs" : "Include WAVs", [this] {
+                keys[1] = {save_with_samples_ ? "Exclude WAVs" : "Include WAVs", [this] {
                                save_with_samples_ = !save_with_samples_;
                                UINavigator::instance().refreshSoftkeys();
                            }};
-                keys[2].active = save_with_samples_;
+                keys[1].active = save_with_samples_;
             }
         } else if (view_ == View::ConfirmNew)
-            keys[1] = {quick_kit_ ? "Create drum kit" : "Confirm",
+            keys[5] = {quick_kit_ ? "Create drum kit" : "Confirm",
                        [this] {
                            if (!quick_kit_) {
                                showNames(newOp());
@@ -1212,7 +1290,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        canCreate(),
                        "Waiting for the audio engine"};
         else if (view_ == View::ConfirmMode) {
-            keys[1] = {keyboard_ ? "Use Pads" : "Use Keys",
+            keys[5] = {keyboard_ ? "Use Pads" : "Use Keys",
                        [this] {
                            VoiceOpMessage request;
                            request.op = VOICE_OP_SET_MAP_MODE;
@@ -1223,69 +1301,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        },
                        idle,
                        "Waiting for confirmed Voice"};
-            keys[1].role = SoftkeyRole::Primary;
-        } else if (view_ == View::Actions) {
-            keys[1] = {keyboard_ ? "New keys..." : "New kit...",
-                       [this] {
-                           closeOverlay();
-                           quick_kit_ = false;
-                           view_ = View::ConfirmNew;
-                           std::snprintf(
-                               message_,
-                               sizeof(message_),
-                               "Replace Track %u's Voice? Confirm to name the replacement.",
-                               trackDisplayNumber(getCurrentTrack()));
-                           render();
-                           UINavigator::instance().refreshSoftkeys();
-                       },
-                       canCreate(),
-                       "Waiting for the audio engine"};
-            keys[1].role = SoftkeyRole::Destructive;
-            keys[2] = {keyboard_ ? "Rename..." : "Sound",
-                       [this] {
-                           if (keyboard_)
-                               showNames(VOICE_OP_SET_NAME);
-                           else
-                               UINavigator::instance().push(createPadSoundPage(selected_));
-                       },
-                       keyboard_ ? idle && map_.loaded : ready && selectedSample(),
-                       "Choose a populated pad"};
-            keys[3] = {"Save copy...",
-                       [this] { showNames(VOICE_OP_SAVE); },
-                       idle && map_.loaded,
-                       "No Voice to save"};
-            keys[4] = {keyboard_ ? "Clear zone" : "Clear pad",
-                       [this] {
-                           closeOverlay();
-                           setPad(0, 0);
-                       },
-                       ready && selectedSample(),
-                       "Choose a populated destination"};
-            keys[4].role = SoftkeyRole::Destructive;
-            keys[5] = {"Process",
-                       [this] { openProcess(); },
-                       ready && selectedSample(),
-                       "Choose a populated destination"};
         } else {
-            keys[1] = {"Previous",
-                       [this] { showSamples(sample_first_ - 8); },
-                       sample_first_ >= 8,
-                       "First page"};
-            keys[2] = {"Next",
-                       [this] { showSamples(sample_first_ + 8); },
-                       sample_first_ + 8 < sample_total_,
-                       "Last page"};
-            keys[3] = {multiple_ ? "Single" : "Multiple", [this] {
+            // Samples: the encoders walk the Pool list, so there are no page keys.
+            keys[1] = {multiple_ ? "Single" : "Multiple", [this] {
                            multiple_ = !multiple_;
                            assignments_ = MapAssignmentModel{};
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        }};
             if (!multiple_)
-                keys[4] = {
+                keys[2] = {
                     "From card...", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
             if (keyboard_ && multiple_)
-                keys[4] = {spread_keys_ ? "Keep ranges" : "Spread keys", [this] {
+                keys[2] = {spread_keys_ ? "Keep ranges" : "Spread keys", [this] {
                                spread_keys_ = !spread_keys_;
                                render();
                                UINavigator::instance().refreshSoftkeys();
@@ -1296,8 +1324,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                            ready && assignments_.Count() &&
                                assignments_.Count() <= (keyboard_ ? 32 : 16) - selected_,
                            "Choose samples that fit the remaining destinations"};
-            keys[5].role = SoftkeyRole::Primary;
+            else
+                keys[5] = {"Assign",
+                           [this] {
+                               const auto index = sample_cursor_ - sample_first_;
+                               if (index >= 0 && index < 8)
+                                   chooseSample(choices_[index].sample);
+                           },
+                           ready && sample_cursor_ >= sample_first_ &&
+                               sample_cursor_ - sample_first_ < 8 &&
+                               choices_[sample_cursor_ - sample_first_].sample != 0,
+                           "Turn to a sample first"};
         }
+        keys[5].role = SoftkeyRole::Primary;
         return keys;
     }
     // Slot 0 names the requested map type; conversion still asks for confirmation.
@@ -1314,42 +1353,38 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        render();
                        UINavigator::instance().refreshSoftkeys();
                    }};
+    // The encoders pick the pad / zone (NAV_A) and its value or page (NAV_B), so the row
+    // holds actions only. Rare and destructive ones are on Shift.
     keys[1] = {assign_sample_ ? "Assign sample" : "Choose sample",
                [this] { changeSample(); },
                ready,
                "Create a Voice; Apply/Revert edits first"};
     keys[1].role = SoftkeyRole::Primary;
-    keys[2] = {"Previous",
-               [this] { select(selected_ - 1, false); },
-               ready && selected_ > 0,
-               "First destination / Apply edits"};
-    keys[3] = {"Next",
-               [this] { select(selected_ + 1, false); },
-               ready && selected_ < (keyboard_ ? 31 : 15),
-               "Last destination / Apply edits"};
-    keys[4] = {"Actions",
-               [this] {
-                   view_ = View::Actions;
-                   UINavigator::instance().refreshSoftkeys();
-               },
-               idle || canCreate(),
-               "Finish pending edits first"};
-    keys[5] = {keyboard_ ? "Use Pads" : "Use Keys",
-               [this] { requestMode(!keyboard_); },
-               idle || (alive_ && !voice_id_ && !pending_id_),
-               "Finish pending edits first"};
-    if (keyboard_)
-        keys[5] = {
-            "New drum kit...", [this] { newKit(); }, canCreate(), "Finish pending edits first"};
     if (!assign_sample_)
         keys[2] = {"From card...", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
-    if (!keyboard_ && voice_id_)
-        keys[5] = {"Fill pads...", [this] { fillPads(); }, ready, "Waiting for Voice"};
+    if (keyboard_)
+        keys[3] = {"Audition",
+                   [this] { auditionSelected(); },
+                   ready && selectedSample(),
+                   "Assign a sample first"};
+    else
+        keys[3] = {"Sound",
+                   [this] { UINavigator::instance().push(createPadSoundPage(selected_)); },
+                   ready && selectedSample(),
+                   "Choose a populated pad"};
+    keys[4] = {
+        "Process", [this] { openProcess(); }, ready && selectedSample(), "Assign a sample first"};
+    if (!keyboard_) {
+        if (voice_id_)
+            keys[5] = {"Fill pads...", [this] { fillPads(); }, ready, "Waiting for Voice"};
+        else
+            keys[5] = {
+                "New drum kit...", [this] { newKit(); }, canCreate(), "Finish pending edits first"};
+    } else if (!voice_id_)
+        keys[5] = {
+            "New keys...", [this] { newVoice(); }, canCreate(), "Finish pending edits first"};
     if (keyboard_ && keyDirty()) {
-        keys[2] = {"Apply", [this] { applyKeys(); }, editable(), "Updating map"};
-        keys[2].role = SoftkeyRole::Primary;
-        keys[1].role = SoftkeyRole::Normal;
-        keys[3] = {"Revert",
+        keys[4] = {"Revert",
                    [this] {
                        key_model_.Revert();
                        render();
@@ -1357,61 +1392,42 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                    },
                    !pending_id_,
                    "Updating map"};
+        keys[5] = {"Apply", [this] { applyKeys(); }, editable(), "Updating map"};
+        keys[1].role = SoftkeyRole::Normal;
     }
+    if (keys[5].onPress)
+        keys[5].role = SoftkeyRole::Primary;
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
     if (card_picker_)
-        return card_picker_->getSoftkeys();
+        return card_picker_->getShiftedSoftkeys();
     if (view_ != View::Pads)
         return getSoftkeys();
-    if (keyboard_) {
-        std::array<Softkey, NUM_SOFTKEYS> keys{};
-        const bool ready = editable() && !keyDirty();
-        keys[1] = {"Previous 8",
-                   [this] { select(static_cast<uint8_t>(selected_ - 8), false); },
-                   ready && selected_ >= 8,
-                   "First page / Apply edits"};
-        keys[2] = {"Next 8",
-                   [this] { select(static_cast<uint8_t>(selected_ + 8), false); },
-                   ready && selected_ < 24,
-                   "Last page / Apply edits"};
-        keys[3] = {"Clear zone",
-                   [this] { setPad(0, 0); },
-                   ready && selectedSample(),
-                   "Empty zone / Apply edits"};
-        keys[3].role = SoftkeyRole::Destructive;
-        keys[4] = {"Process",
-                   [this] { openProcess(); },
-                   ready && selectedSample(),
-                   "Assign a sample / Apply map edits"};
-        keys[5] = {"Audition",
-                   [this] {
-                       const auto& z = key_model_.Draft();
-                       inter_mcu_audition_note(std::clamp(z.root_note, z.key_lo, z.key_hi),
-                                               static_cast<uint8_t>((z.vel_lo + z.vel_hi) / 2),
-                                               getCurrentTrack(),
-                                               WaveX::Comm::NoteSource::PadMap);
-                   },
-                   ready && selectedSample(),
-                   "Assign a sample first"};
-        return keys;
-    }
+    // Rare and destructive actions only; nothing here is used on every edit.
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[1] = {"Rename...",
-               [this] { showNames(VOICE_OP_SET_NAME); },
-               valid_ && map_.loaded && !map_.busy && !pending_id_,
-               "No Voice"};
-    keys[2] = {"Clear pad", [this] { setPad(0, 0); }, editable(), "Create a kit first"};
-    keys[2].role = SoftkeyRole::Destructive;
-    keys[3] = {"Sound",
-               [this] { UINavigator::instance().push(createPadSoundPage(selected_)); },
-               editable() && selectedSample(),
-               "Choose a populated pad"};
-    keys[4] = {"Process",
-               [this] { openProcess(); },
-               editable() && selectedSample(),
-               "Assign a sample first"};
+    const bool idle =
+        alive_ && valid_ && !map_.busy && !pending_id_ && !keyDirty() && !assignments_.Active();
+    const bool ready = editable() && !keyDirty() && !assignments_.Active();
+    keys[1] = {
+        "Rename...", [this] { showNames(VOICE_OP_SET_NAME); }, idle && map_.loaded, "No Voice"};
+    keys[2] = {"Save copy...",
+               [this] { showNames(VOICE_OP_SAVE); },
+               idle && map_.loaded,
+               "No Voice to save"};
+    keys[3] = {keyboard_ ? "Clear zone" : "Clear pad",
+               [this] { setPad(0, 0); },
+               ready && selectedSample(),
+               "Choose a populated destination"};
+    keys[3].role = SoftkeyRole::Destructive;
+    keys[4] = {keyboard_ ? "New keys..." : "New drum kit...",
+               [this] { newVoice(); },
+               canCreate(),
+               "Waiting for the audio engine"};
+    keys[4].role = SoftkeyRole::Destructive;
+    if (keyboard_)
+        keys[5] = {
+            "New drum kit...", [this] { newKit(); }, canCreate(), "Finish pending edits first"};
     // The Track changes from the header's Track chip (the Track picker) or the panel's
     // TRACK_PREV / TRACK_NEXT, as on every page; this row once had its own "Track +".
     return keys;
@@ -1422,6 +1438,7 @@ size_t UIPadMapPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvInt(out, cap, len, "assigntake", assign_sample_);
     len = AppendKvInt(out, cap, len, "mapmultiple", multiple_);
+    len = AppendKvInt(out, cap, len, "mapcursor", sample_cursor_ + 1);
     len = AppendKvInt(out, cap, len, "mapselected", assignments_.Count());
     len = AppendKvInt(out, cap, len, "mapassigned", assignments_.Done());
     len = AppendKvInt(out, cap, len, "mapbatch", static_cast<int>(assignments_.Status()));
@@ -1580,14 +1597,14 @@ void UIPadMapPage::renderKeys() {
 
     const char* message = !alive_ ? "Audio engine disconnected"
                           : !voice_id_ && !pending_id_ && !failed_ && view_ == View::Pads
-                              ? "No Voice selected. Actions > New keys creates one."
+                              ? "No Voice selected. New keys... creates one."
                           : view_ == View::ConfirmNew ? message_
                           : failed_                   ? message_
                           : key_model_.Conflict()     ? "Voice changed. Staged edits discarded."
                           : pending_id_               ? "Applying..."
                           : keyDirty()                ? "Staged ranges: Apply or Revert."
                           : !valid_                   ? "Reading Voice..."
-                          : !map_.editable ? "Actions > New keys, or Use Pads to switch mode."
+                          : !map_.editable ? "Shift > New keys..., or Use Pads to switch mode."
                           : !selectedSample()
                               ? "Choose sample assigns this zone. Multiple builds a keymap."
                               : withHint(message_);

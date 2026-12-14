@@ -110,6 +110,25 @@ versioning and release process.
 
 ### Changed
 
+- Map, Pad Sound and the card picker follow the navigation conventions. On
+  Pad Map and Key Map `NAV_A` walks the pads or zones; `NAV_B` changes a
+  pad's choke group, or jumps a page of 8 zones on Keys; either push
+  auditions or opens Choose sample. The Previous / Next, Previous 8 / Next
+  8, `< Pad` / `Pad >` keys and the Actions overlay are gone: Sound and
+  Process (Pads), Audition and Process (Keys) are on the normal row, Apply
+  and Revert take slots 5 and 4 while ranges are staged, and Shift holds
+  only Rename..., Save copy..., Clear pad / zone and the New drum kit... /
+  New keys... actions. The Samples overlay is driven by the encoders (`NAV_A`
+  one Pool sample, `NAV_B` a page of 8, push toggles or assigns) and gains
+  **Assign**. Every prompt puts Cancel in slot 0 and Confirm in slot 5
+  (Save copy's name sheet had it in slot 1). Pad Sound chooses the pad with
+  `NAV_A` (a PAD card shows it) and changes the highlighted field with
+  `NAV_B`; a tap on a card moves the highlight. The card picker behind From
+  card is walked by both encoders (`NAV_B` a page of rows); a push is Use
+  sample / Open folder, in slot 5 beside Cancel in slot 0, with an empty
+  Shift row. Samples → Card and Voice import now also walk with `NAV_A`, and
+  lose their Previous / Next keys.
+
 - The Voice editor follows the navigation conventions. `NAV_A` walks the
   parameters and `NAV_B` changes the focused one on every stage; the Edit
   mode and the `< Param`, `Param >`, `Value -`, `Value +`, `< Env`,

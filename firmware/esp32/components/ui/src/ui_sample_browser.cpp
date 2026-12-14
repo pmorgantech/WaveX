@@ -480,14 +480,23 @@ void UISampleBrowser::onExit() {
 
 void UISampleBrowser::onInput(const InputEvent& evt) {
     switch (evt.type) {
+        case InputType::EncoderLeft:
+        case InputType::EncoderRight:
         case InputType::EncoderUp:
         case InputType::EncoderDown: {
             if (!file_browser_)
                 break;
+            // NAV_A (Left/Right) always walks one entry. NAV_B (Up/Down) walks one entry,
+            // except in the Map card picker, which has no Previous 20 / Next 20 keys: there
+            // NAV_B jumps a listing page.
+            const bool nav_b =
+                evt.type == InputType::EncoderUp || evt.type == InputType::EncoderDown;
+            const int unit =
+                nav_b && picked_ ? static_cast<int>(file_browser_->entries_per_page) : 1;
 
             ESP_LOGD(TAG,
                      "Received %s event for file browser scrolling (delta=%d)",
-                     (evt.type == InputType::EncoderUp) ? "EncoderUp" : "EncoderDown",
+                     nav_b ? "NAV_B" : "NAV_A",
                      evt.delta);
 
             uint32_t current_index = wavex_file_browser_get_selected_index(file_browser_);
@@ -500,7 +509,7 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
 
             // Apply the whole accumulated movement once. A per-event cap
             // discarded detents when the UI was busy or the encoder turned fast.
-            wavex_file_browser_move_selection(file_browser_, evt.steps());
+            wavex_file_browser_move_selection(file_browser_, evt.steps() * unit);
 
             uint32_t new_index = wavex_file_browser_get_selected_index(file_browser_);
             ESP_LOGD(TAG,
@@ -511,7 +520,7 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
         }
         case InputType::ButtonPress:
         case InputType::EncoderClick: {
-            if (evt.isSelect() && file_browser_) {
+            if (evt.isPush() && file_browser_) {
                 const auto* entry = wavex_file_browser_get_selected(file_browser_);
                 if (entry && entry->is_directory)
                     openSelectedFolder();
@@ -542,19 +551,11 @@ void UISampleBrowser::changeTagFilter(uint8_t tag) {
         refreshSoftkeys();
     }
 }
-// One list step, for the Card view's Shift row and the Voices / picker rows.
-Softkey UISampleBrowser::listKey(int direction) {
-    return Softkey{direction < 0 ? "Previous" : "Next", [this, direction]() {
-                       if (!file_browser_)
-                           return;
-                       if (direction < 0)
-                           wavex_file_browser_navigate_up_entry(file_browser_);
-                       else
-                           wavex_file_browser_navigate_down_entry(file_browser_);
-                   }};
-}
-
 std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
+    // The Map card picker has nothing on Shift: both encoders walk the list (NAV_B by a page)
+    // and Cancel / Use sample live on the normal row.
+    if (picked_)
+        return {};
     auto keys = getSoftkeys();
     const bool ready = file_browser_ && !wavex_file_browser_loading(file_browser_);
     const Softkey previous_page = {"Previous 20",
@@ -567,11 +568,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
         ready && file_browser_->selected_index + 1 < file_browser_->entry_count,
         "Last page or reading directory"};
     if (!voices_ && !picked_) {
-        // The Card view: list steps first, as on the Memory view's Shift row, then pages.
-        keys[1] = listKey(-1);
-        keys[2] = listKey(+1);
-        keys[3] = previous_page;
-        keys[4] = next_page;
+        // The Card view: the encoders walk entries; Shift pages by a listing page.
+        keys[1] = previous_page;
+        keys[2] = next_page;
+        keys[3] = {};
+        keys[4] = {};
         keys[5] = {};
         return keys;
     }
@@ -699,8 +700,6 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         return keys;
     }
 
-    const Softkey up = listKey(-1);
-    const Softkey down = listKey(+1);
     Softkey audition;
     if (is_playing_) {
         audition = {"Stop", [this]() {
@@ -717,7 +716,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
 
     if (picked_) {
         const bool ready = !persistent_state_.loading() && !pick_finished_ && !picked_sample_;
-        keys[1] = {selected_dir ? "Open folder" : "Use sample",
+        keys[1] = audition;
+        keys[5] = {selected_dir ? "Open folder" : "Use sample",
                    [this, selected_dir] {
                        if (selected_dir)
                            openSelectedFolder();
@@ -726,10 +726,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                    },
                    selected && ready,
                    "Select a sample / wait for load"};
-        keys[1].role = SoftkeyRole::Primary;
-        keys[2] = audition;
-        keys[4] = up;
-        keys[5] = down;
+        keys[5].role = SoftkeyRole::Primary;
         return keys;
     }
     if (!voices_) {
@@ -759,8 +756,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         // Memory/Card toggle yields it); see ui-architecture.md "Back and softkeys".
         if (confirm)
             keys[0] = {"Cancel", [this] { cancelPlay("Track unchanged"); }};
-        // Previous / Next live on the Shift row, as the Memory view's do: the encoder
-        // walks the list, and the normal row keeps its slots for page actions.
+        // Both encoders walk the list; Shift only pages by a listing page.
         return keys;
     }
 
@@ -794,8 +790,6 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         keys[2].enabled = false;
         keys[2].why = "Waiting for the Voice load result";
     }
-    keys[3] = up;
-    keys[4] = down;
     keys[1] = {"Saved", [this] {
                    if (file_browser_)
                        wavex_file_browser_navigate_to(file_browser_, "/wavex/voices");

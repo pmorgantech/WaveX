@@ -188,6 +188,42 @@ Polyphony and Clear; LFO has Polyphony and Global LFO. The Shift row is empty
 on every stage. Tags: either encoder walks the categories, a push or
 **Toggle** (3) flips one, then Revert (4) / Apply (5).
 
+### Map and card picker keys (2026-12-13)
+
+Stage C of the menu navigation redesign. The Actions overlay and the
+Previous / Next, Previous 8 / Next 8, Previous 20 / Next 20 and `< Pad` /
+`Pad >` keys are gone; the encoders choose and the softkeys act.
+
+- **Pad Map.** `NAV_A` walks the sixteen pads; `NAV_B` changes the selected
+  pad's choke group. A push of either encoder auditions a populated pad and
+  opens Choose sample on an empty one. Normal row: Use Keys · Choose sample ·
+  From card... · Sound · Process · Fill pads... (New drum kit... when no Voice
+  is selected). Shift: Rename... · Save copy... · Clear pad · New drum kit...
+- **Key Map.** `NAV_A` walks the 32 zones; `NAV_B` jumps a page of 8 zones,
+  keeping the row within the page. A push auditions. Normal row: Use Pads ·
+  Choose sample · From card... · Audition · Process · (New keys... when no
+  Voice is selected). Staged ranges replace slots 4 and 5 with **Revert** and
+  **Apply**. Shift: Rename... · Save copy... · Clear zone · New keys... · New
+  drum kit...
+- **Prompts.** Names, Confirm New, Confirm Mode and the Samples overlay put
+  **Cancel** in slot 0 and the commit (**Confirm**, **Create drum kit**, **Use
+  Keys** / **Use Pads**, **Apply samples**, **Assign**) in slot 5. The Save copy
+  name sheet's **Include WAVs** toggle is slot 1.
+- **Samples overlay.** `NAV_A` moves a highlighted Pool sample one at a time,
+  crossing the eight-sample pages; `NAV_B` moves a page of 8. A push (either
+  encoder) toggles the sample in Multiple or assigns it in Single, as a tap
+  does. Slots: Cancel · Single / Multiple · From card... (Spread keys / Keep
+  ranges for a Keys batch) · · · Assign / Apply samples.
+- **Pad Sound.** `NAV_A` chooses the pad (the PAD card in the eighth grid cell
+  shows it, and a drag steps it); `NAV_B` changes the highlighted field, which a
+  tap on a card moves. A push auditions. Softkeys: Audition (1), Inherit (2).
+- **Card picker** (From card, also Samples → Card and Voice import). Both
+  encoders walk the list: `NAV_A` one entry. In the Map picker `NAV_B` moves
+  a page of listing rows and a push is **Use sample** / **Open folder**
+  (slot 5), with Cancel in slot 0, Audition in slot 1 and an empty Shift row.
+  In Samples → Card and Voice import `NAV_B` stays one entry, their Previous /
+  Next keys are removed and Shift keeps Previous 20 / Next 20.
+
 ### Back and softkeys
 
 No page has a Back softkey: Back is the BACK key plus the header icon. Softkey
@@ -293,9 +329,8 @@ header context names the current source before the child page's context.
   operation creates a keyboard Voice and Preset with a full-range zone rooted
   at C4 and binds the Track. Confirmed Track readback opens Play -> Perform in
   Keys view. No manual mapping is needed. Other softkeys: Audition and **Load**
-  (memory-only import); the encoder walks the list, and Shift holds Previous /
-  Next and Previous 20 / Next 20, as the Memory view keeps its list keys on
-  Shift. The **LOAD & PLAY** destination card names the
+  (memory-only import); either encoder walks the list one entry at a time, and
+  Shift holds Previous 20 / Next 20 for long folders. The **LOAD & PLAY** destination card names the
   current Track and what it holds (`Track 3 - Init Saw`), so a Replace prompt is
   never a surprise; tapping it opens the [Track picker](#track-picker).
   A Track/session change cancels the pending intent; an unconfirmed bind is not
@@ -821,16 +856,15 @@ See [tag ownership and filtering bounds](features/track-and-patch-model.md#34-ta
 ### Sample maps (as built, 2026-10-06)
 
 Voice → **Map** opens the cursor Voice's current
-Pad Map or Key Map. Softkey 1 offers **Use Keys** or **Use Pads** for the
-other map type, and the normal softkey row exposes **Choose sample**,
-**From card**, Next, Actions and either **New drum kit** (Keys) or **Fill pads**
-(Pads). The map-type key in slot 1
-switches map type, with confirmation for a populated map. Eight of 32 stable
-keyboard slots appear per view; the encoder and Next walk destinations and
-cross pages without Shift. A populated pad or zone tap selects and auditions.
-The Pad Map's Choke stepper stays visible; Actions provides New, Save copy,
-Clear and Process, plus Rename for Keys or Sound for pads.
-Shift shortcuts remain available but are not required for these workflows.
+Pad Map or Key Map. Slot 0 is **Use Keys** or **Use Pads** for the other map
+type (confirmed for a populated map), and the normal softkey row exposes **Choose
+sample**, **From card**, **Sound** (Pads) or **Audition** (Keys), **Process** and
+either **Fill pads** (Pads) or the staged **Revert** / **Apply** (Keys). Eight of
+32 stable keyboard slots appear per view; the encoders walk destinations and
+cross pages (see [Map and card picker keys](#map-and-card-picker-keys-2026-12-13)).
+A populated pad or zone tap selects and auditions. The Pad Map's Choke stepper
+stays visible. There is no Actions overlay: Shift holds Rename, Save copy, Clear
+pad / zone and the New Voice actions.
 
 **New drum kit** confirms creating a kit on the current Track, keeps its previous
 sound in the Pool, names the kit automatically and opens ordered Sample Pool
@@ -838,15 +872,15 @@ selection after creation is confirmed. **Fill pads** opens the same selection
 on an existing kit, starting at the selected pad. Rename stays in the Voice tools.
 
 **From card** embeds the existing sample browser and names the destination Voice
-and pad/zone. Select a WAV, then **Use sample** (or encoder Select) loads and
+and pad/zone. Select a WAV, then **Use sample** (or an encoder push) loads and
 assigns it after correlated completion. It returns to the map without a detour
 through Sample mode. Cancel does not assign; a changed Voice/map rejects the
 pending assignment, retaining any successfully loaded asset in Memory. Browser
 teardown occurs in the map service pass after the result callback returns.
 Bulk selection currently uses resident samples; card/folder batches remain backlog.
 
-Choose sample opens the resident Sample Pool picker (also offering From card). A single tap assigns and
-returns to the map. **Multiple** toggles an ordered selection retained across
+Choose sample opens the resident Sample Pool picker (also offering From card). A single tap, a push
+or **Assign** assigns and returns to the map. **Multiple** toggles an ordered selection retained across
 picker pages; numbered rows show tap order. **Apply samples** fills consecutive
 pads/zones starting at the selected destination, with a visible replacement
 summary. It is disabled if the selection cannot fit. Keyboard batches default to
@@ -880,8 +914,8 @@ Five draggable controls stage key low/high, velocity low/high and root note;
 Apply publishes the ranges and Revert discards them. Inclusive limits stay
 ordered. A replacement revision discards a stale draft.
 
-Actions → New keys confirms replacement before naming an empty keyboard Instrument.
-Actions provides Clear zone and Rename; a populated zone tap auditions. Range edits preserve
+Shift → New keys... confirms replacement before naming an empty keyboard Instrument.
+Shift provides Clear zone and Rename...; a populated zone tap auditions. Range edits preserve
 held voices; assignment/clear stops only the edited Track. Replacing a sample
 resets its zone's sample-specific region/loop markers, retaining key ranges,
 tuning, gain and sound settings. Save copy preserves sparse slots and ranges in

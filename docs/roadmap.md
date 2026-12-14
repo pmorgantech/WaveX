@@ -1625,6 +1625,9 @@ read failures at HV-023 before claiming recovery acceptance.
     Revert move to the normal row. Playback mode becomes a pick list,
     shared with Process as a common component.
   - **C:** Map and Pads, Pad Sound, the Samples overlay and the Card picker.
+    Done 2026-12-13 pending HIL. Known gaps: the Samples overlay pages only by
+    encoder (its Previous / Next keys are gone, so touch-only use cannot reach
+    sample 9 onward); the sample browser page has no widget test.
   - **D:** Steps, Locks and Notes.
   - **E:** the Voices, Presets and Banks browsers, Projects and Pattern
     Files. Load picks from a list, not a typed name.

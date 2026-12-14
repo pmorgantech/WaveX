@@ -22,7 +22,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.wait_state(voices=1)
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    map_action(esp, "New kit...")
+    map_action(esp, "New drum kit...")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -43,8 +43,6 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(kitready=1, kitpad=16, kitsample=a)
     esp.page("CHOKE", 1)
     esp.wait_state(kitready=1, kitchoke=1)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
     esp.softkey("Sound")
     esp.wait_state(
         page="Pad_Sound", soundready=1, soundvalid=1, soundpad=16, soundown=0
@@ -58,9 +56,9 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
         esp.page(field, value)
         esp.wait_state(soundready=1, soundown=1, **{field.lower(): value})
     assert daisy.state()["voices"] == "1"
-    esp.softkey("< Pad")
+    esp.enc(-1)  # NAV_A chooses the pad
     esp.wait_state(soundready=1, soundvalid=0, soundpad=15)
-    esp.softkey("Pad >")
+    esp.enc(1)
     esp.wait_state(
         soundready=1,
         soundvalid=1,
@@ -96,8 +94,6 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     )
     esp.page("PAD", 16)
     esp.wait_state(kitready=1, kitsample=a, kitchoke=1)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
     esp.softkey("Sound")
     esp.wait_state(
         page="Pad_Sound",
