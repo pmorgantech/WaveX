@@ -215,13 +215,13 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     esp.open_mode("Sequence", "Steps")
     esp.page("FOCUS", 3, 1)
     esp.wait_state(seqready=1)
-    esp.softkey("Play")
+    esp.key("PLAY_STOP")
     esp.wait_state(seqplaying=1)
     time.sleep(0.7)
     assert daisy.state()["voices"] == "1"
     _op(daisy, 14, 2, 0, 0, 60 | (63 << 8), 24)  # lane 0: note 60, vel 63
     daisy.wait_state(voices=2)
-    esp.softkey("Stop")
+    esp.key("PLAY_STOP")
     esp.wait_state(seqplaying=0)
     daisy.note(2, 60, on=False)
     daisy.wait_state(voices=1)

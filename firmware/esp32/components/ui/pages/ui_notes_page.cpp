@@ -26,9 +26,11 @@ void text(lv_obj_t* label, const char* value) {
         lv_label_set_text(label, value);
 }
 const char* modes[] = {"Play", "Step rec", "Live rec", "Erase"};
-const char* mode_keys[] = {"Mode: Play", "Mode: Step", "Mode: Live", "Mode: Erase"};
 const char* quantize_names[] = {"off", "step", "half-step"};
-const char* quantize_keys[] = {"Quant: Off", "Quant: Step", "Quant: Half"};
+const char* quantize_labels[] = {"Off", "Step", "Half-step"};
+// The cards NAV_B edits, in focus order; a push of either encoder moves to the next.
+constexpr uint8_t kFields = 6;
+constexpr uint8_t kFieldMode = 4, kFieldQuantize = 5;
 }  // namespace
 void UINotesPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
@@ -36,10 +38,10 @@ void UINotesPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
-    const int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - 3 * UI_GUTTER) / 4;
+    const int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - (kFields - 1) * UI_GUTTER) / kFields;
     const int height = UI_CONTENT_HEIGHT / 2;
-    const char* names[] = {"LANE", "NOTE", "VELOCITY", "GATE TICKS"};
-    for (uint8_t i = 0; i < 4; ++i) {
+    const char* names[] = {"LANE", "NOTE", "VELOCITY", "GATE TICKS", "MODE", "QUANTIZE"};
+    for (uint8_t i = 0; i < kFields; ++i) {
         tiles_[i] = valueTileCreate(root_,
                                     UI_MARGIN_X + i * (width + UI_GUTTER),
                                     UI_PADDING_LARGE,
@@ -150,6 +152,17 @@ void UINotesPage::adjust(uint8_t field, int delta) {
     }
     if (!ready_)
         return;
+    if (field == kFieldMode || field == kFieldQuantize) {
+        // Lists stop at their ends; a drag on the card or NAV_B steps through them.
+        const bool mode = field == kFieldMode;
+        const int current = mode ? state_.input_mode : state_.quantize;
+        const int next = std::clamp(current + delta, 0, mode ? 3 : 2);
+        if (next != current)
+            transport(SEQ_TRANSPORT_CONFIGURE,
+                      mode ? static_cast<uint8_t>(next) : state_.input_mode,
+                      mode ? state_.quantize : static_cast<uint8_t>(next));
+        return;
+    }
     auto n = state_.notes[lane_];
     if (field == 1)
         n.note = static_cast<uint8_t>(std::clamp(static_cast<int>(n.note) + delta, 0, 127));
@@ -183,7 +196,7 @@ void UINotesPage::render() {
         return;
     if (feedback_ && static_cast<uint32_t>(lv_tick_get() - feedback_at_) >= 500)
         feedback_ = false;
-    char values[4][24];
+    char values[kFields][24];
     const auto& n = state_.notes[lane_];
     std::snprintf(values[0], 24, "%u / 4", lane_ + 1);
     std::snprintf(values[1], 24, "%u", n.note);
@@ -192,7 +205,9 @@ void UINotesPage::render() {
         std::snprintf(values[3], 24, "%u", n.gate_ticks);
     else
         std::snprintf(values[3], 24, "Hold");
-    for (uint8_t i = 0; i < 4; ++i) {
+    std::snprintf(values[kFieldMode], 24, "%s", modes[state_.input_mode & 3]);
+    std::snprintf(values[kFieldQuantize], 24, "%s", quantize_labels[state_.quantize % 3]);
+    for (uint8_t i = 0; i < kFields; ++i) {
         text(tiles_[i].value, state_.epoch ? values[i] : "--");
         valueTileSetFocus(tiles_[i], focus_ == i && ready_);
     }
@@ -231,7 +246,8 @@ void UINotesPage::render() {
                   "retrigger or Stop.\n"
                   "Record target: Track %u, Step %u. Step record advances after all keys lift.\n"
                   "Live rec: Play-page controls capture four locks per step on this Track.\n"
-                  "Shift: quantize, clear lane. A kit Track records pad hits; edit them on the "
+                  "Turn NAV_A for the step and NAV_B for the lit card; push moves the lit card. "
+                  "Shift: clear lane. A kit Track records pad hits; edit them on the "
                   "Sequencer grid. Save with Pattern or Project.",
                   getCurrentTrack() + 1,
                   step_ + 1,
@@ -255,61 +271,32 @@ void UINotesPage::render() {
         UINavigator::instance().refreshSoftkeys();
     }
 }
+// The page has no normal-row keys: the step is NAV_A, the lit card (lane, note, velocity,
+// gate, mode, quantize) is NAV_B and a push moves the lit card. Play/Stop is the global
+// PLAY_STOP key. Clear lane is destructive, so it lives on the Shift row.
 std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getSoftkeys() {
-    std::array<Softkey, NUM_SOFTKEYS> k{};
-    const bool enabled = ready_ && !state_.read_only;
-    k[1] = {state_.playing ? "Stop" : "Play",
-            [this] {
-                transport(state_.playing ? SEQ_TRANSPORT_STOP : SEQ_TRANSPORT_PLAY,
-                          state_.input_mode,
-                          state_.quantize);
-            },
-            enabled,
-            "Reading step"};
-    k[2] = {"< Step", [this] { selectStep(-1); }, step_ > 0, "First step"};
-    k[3] = {"Step >", [this] { selectStep(1); }, step_ < 63, "Last step"};
-    k[4] = {"Field >", [this] {
-                focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
-                render();
-            }};
-    k[5] = {mode_keys[(state_.input_mode + 1) % 4],
-            [this] {
-                transport(SEQ_TRANSPORT_CONFIGURE,
-                          static_cast<uint8_t>((state_.input_mode + 1) % 4),
-                          state_.quantize);
-            },
-            enabled,
-            "Reading step"};
-    return k;
+    return {};
 }
 std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getShiftedSoftkeys() {
-    auto k = getSoftkeys();
-    const bool enabled = ready_ && !state_.read_only;
-    k[2] = {quantize_keys[(state_.quantize + 1) % 3],
-            [this] {
-                transport(SEQ_TRANSPORT_CONFIGURE,
-                          state_.input_mode,
-                          static_cast<uint8_t>((state_.quantize + 1) % 3));
-            },
-            enabled,
-            "Reading step"};
-    k[3] = {"Clear lane",
+    std::array<Softkey, NUM_SOFTKEYS> k{};
+    k[1] = {"Clear lane",
             [this] {
                 auto n = state_.notes[lane_];
                 n.velocity = 0;
                 lane(n);
             },
-            enabled,
+            ready_ && !state_.read_only,
             "Reading step"};
-    k[4] = {"< Lane", [this] { adjust(0, -1); }, lane_ > 0, "First lane"};
-    k[5] = {"Lane >", [this] { adjust(0, 1); }, lane_ < 3, "Last lane"};
+    k[1].role = SoftkeyRole::Destructive;
     return k;
 }
 void UINotesPage::onInput(const InputEvent& e) {
     if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft)
+        selectStep(e.steps());
+    else if (e.type == InputType::EncoderUp || e.type == InputType::EncoderDown)
         adjust(focus_, e.steps());
     else if (e.isPush()) {
-        focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
+        focus_ = static_cast<uint8_t>((focus_ + 1) % kFields);
         render();
     }
 }

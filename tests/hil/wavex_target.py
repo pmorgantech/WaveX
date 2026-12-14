@@ -288,6 +288,14 @@ class Esp32(Target):
             out = self.cmd("ENC", unit)
         return out
 
+    def enc_b(self, delta, steps=True):
+        """Turns NAV_B (EncoderUp/Down) by `delta` detents; positive is
+        clockwise. The console posts it through the POT verb, which carries
+        the same event types the second navigation encoder produces. NAV_A
+        is enc().
+        """
+        return self.pot(delta, steps)
+
     def pot(self, delta, steps=True):
         if not steps:
             return self.cmd("POT", delta)

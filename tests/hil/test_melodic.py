@@ -60,33 +60,35 @@ def test_chords_gates_recording_and_pattern_recall(
     _notes(esp)
     esp.page("QUANTIZE", 2)
     esp.wait_state(notesready=1, quantize=2)
-    esp.key("SHIFT")
-    # The cycle key names the next quantize: Off, after Half.
-    esp.wait_state(shift=1, sk2="Quant:_Off")
-    esp.softkey("Quant: Off")
+    # Quantize is the sixth Notes card: four pushes walk the lit card from
+    # Note to it, then NAV_B steps it down, one detent per command.
+    for _ in range(4):
+        esp.key("NAV_A_PUSH")
+    esp.enc_b(-1)
+    esp.wait_state(notesready=1, quantize=1)
+    esp.enc_b(-1)
     esp.wait_state(notesready=1, quantize=0)
-    esp.wait_state(shift=0)
     # The Tracks are bound to keyboard Voices, so their rows play note lanes.
     esp.wait_state(notesready=1, kit=0)
     for lane, note in enumerate((60, 64, 67, 72)):
         _lane(esp, lane, note, gate=0)
     daisy.note(1, 55)
     daisy.wait_state(voices=1)
-    esp.softkey("Play")
+    esp.key("PLAY_STOP")
     esp.wait_state(notesready=1, playing=1)
     daisy.wait_state(voices=5)
-    esp.softkey("Stop")
+    esp.key("PLAY_STOP")
     esp.wait_state(notesready=1, playing=0)
     daisy.wait_state(voices=1)  # live ownership survives sequence Stop
     daisy.note(1, 55, on=False)
     daisy.wait_state(voices=0)
     for lane, note in enumerate((60, 64, 67, 72)):
         _lane(esp, lane, note, gate=48)
-    esp.softkey("Play")
+    esp.key("PLAY_STOP")
     daisy.wait_state(voices=4)
     daisy.wait_state(voices=0, timeout=2)
     esp.wait_state(notesready=1, playing=1)
-    esp.softkey("Stop")
+    esp.key("PLAY_STOP")
     esp.wait_state(notesready=1, playing=0)
 
     # Stopped step record groups held keys and advances after the final release.  # noqa: E501

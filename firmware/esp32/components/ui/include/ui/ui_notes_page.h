@@ -18,7 +18,7 @@ class UINotesPage : public UIPage {
 
    private:
     WaveX::Protocol::SeqNotesMessage state_{};
-    ValueTile tiles_[4]{};
+    ValueTile tiles_[6]{};
     lv_obj_t* status_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     uint32_t expected_ = 0, read_at_ = 0, keys_ = UINT32_MAX, feedback_at_ = 0;

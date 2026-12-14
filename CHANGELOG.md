@@ -110,6 +110,23 @@ versioning and release process.
 
 ### Changed
 
+- Steps, Locks and Notes follow the navigation conventions. On the Steps
+  grid `NAV_A` walks the step and `NAV_B` walks the Track row (the pad row on
+  a kit Track), so the `< Tracks` / `Tracks >` and `< Pads` / `Pads >` keys
+  are gone; either push toggles the step. The normal row is Steps n-m · Mute
+  · Solo · Locks · Patterns · Notes: Mute, Solo and Locks no longer need
+  Shift, and the Play / Stop / Arm key is gone because PLAY_STOP starts and
+  stops the sequencer from every page. Shift holds only Clear row... and the
+  Clock INT / MIDI toggle. The Clear row prompt puts Cancel in slot 0 and
+  Confirm in slot 5 (it was slot 2) and its Shift row is empty. In Locks
+  `NAV_A` still walks the step; `NAV_B` turns the lit card (LOCK SLOT,
+  PARAMETER or VALUE) and a push moves the light. The row is Grid · Clear
+  lock, with no `< Lock` / `Lock >`, Play / Stop or Shift copy. Notes
+  has no normal-row keys: `NAV_A` walks the step, `NAV_B` changes the lit
+  card (Lane, Note, Velocity, Gate, and new Mode and Quantize cards that
+  replace the cycling `Mode:` and `Quant:` keys), and a push moves the
+  light. Clear lane is the Shift row's only key.
+
 - Map, Pad Sound and the card picker follow the navigation conventions. On
   Pad Map and Key Map `NAV_A` walks the pads or zones; `NAV_B` changes a
   pad's choke group, or jumps a page of 8 zones on Keys; either push

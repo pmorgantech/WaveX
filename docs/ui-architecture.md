@@ -224,6 +224,36 @@ Previous / Next, Previous 8 / Next 8, Previous 20 / Next 20 and `< Pad` /
   In Samples → Card and Voice import `NAV_B` stays one entry, their Previous /
   Next keys are removed and Shift keeps Previous 20 / Next 20.
 
+### Sequencer keys (2026-12-13)
+
+Stage D of the menu navigation redesign. The `< Tracks` / `Tracks >`,
+`< Pads` / `Pads >`, `< Lock` / `Lock >`, `< Step` / `Step >`, `< Lane` /
+`Lane >`, `Field >`, `Mode:` and `Quant:` keys and every Play / Stop / Arm key
+on these pages are gone. PLAY_STOP is global and starts or stops the sequencer
+from any page.
+
+- **Steps grid.** `NAV_A` moves the step, crossing step windows as it goes.
+  `NAV_B` moves the Track row, or the pad row on a kit Track, one at a time;
+  it stops at the first and last. A push of either encoder toggles the step
+  under the cursor (the grid is two-dimensional, so `NAV_B` takes the other
+  axis rather than changing a value; values stay on the pots and cards). A tap
+  on a row label or a cell still moves the cursor. Normal row: Steps n-m (0)
+  · Mute · Solo · Locks · Patterns · Notes (5). Shift: Clear row... ·
+  Clock INT / MIDI. Mute, Solo and Locks are common, so they are not on Shift.
+- **Clear row prompt.** Cancel in slot 0, Confirm in slot 5, empty Shift row.
+- **Locks.** `NAV_A` moves the step. `NAV_B` turns the lit card of LOCK SLOT,
+  PARAMETER and VALUE (the SLOT card is lit first, so turning picks the slot);
+  a push of either encoder moves the light to the next card. Tapping or
+  dragging a card lights it, and the four slot cards and the E1-E4 pots behave
+  as before while a step is held. Row: Grid (0) · Clear lock (1). The Shift row
+  is empty.
+- **Notes.** `NAV_A` walks the step and `NAV_B` changes the lit card: LANE,
+  NOTE, VELOCITY, GATE TICKS, MODE or QUANTIZE. A push of either encoder moves
+  the light, so the lane is reached by pushing to LANE and turning. Mode has
+  four values and Quantize three, so both are encoder cards (a drag also
+  steps them, and they stop at their ends) rather than cycling keys. The
+  normal row is empty. Shift: Clear lane (1).
+
 ### Back and softkeys
 
 No page has a Back softkey: Back is the BACK key plus the header icon. Softkey
@@ -762,8 +792,9 @@ Sequence → Steps is a mode tab with a paged four-Track/sixteen-step grid:
 a row of seven parameter cards (the four encoder-bound ones badged E1-E4)
 above row-label cards and flat step cells whose fill, lock dot and
 playhead/held/cursor borders each repaint only the cells that change. The
-step window (1-16, 17-32, ...) cycles on softkey 1 (`Steps 1-16`...); Notes and the
-clock-source toggle are softkeys; the PLAYING pill is the header status.
+step window (1-16, 17-32, ...) cycles on softkey 0 (`Steps 17-32`...); Notes and the
+clock-source toggle are softkeys (the clock toggle on Shift,
+see [Sequencer keys](#sequencer-keys-2026-12-13)); the PLAYING pill is the header status.
 Voice → Map (Pad Map) opens the selected Track's kit editor as a 4x4
 pad grid beside an inspector card (sample, choke stepper) with the shared name
 sheet for naming and new-copy saves; Key Map shows eight zone rows beside a
@@ -964,12 +995,12 @@ save/readback flow (11.70 seconds). The historical pre-migration capture is
 
 ### Sequencer Solo
 
-Shift ▸ Solo on the Sequencer page solos the selected row's Track: the page
+Solo (normal row) on the Sequencer page solos the selected row's Track: the page
 sends one `MIX_OP_SET_SOLO_MASK` selecting the audible Track, so the
 engine never passes through a wrong intermediate mute set. The soloed row's
 Track button turns green and its steps take a green outline; every other row
 dims to half, as a row-muted row does, and the label reads `/ SOLO` or
-`/ MUTE`. Shift ▸ Unsolo (or Solo on another row) sends the new mask; un-solo
+`/ MUTE`. Unsolo (or Solo on another row) sends the new mask; un-solo
 clears it. Solo is frontend-owned and sticky - leaving the page does not
 clear it - and the UI re-sends its mask whenever the backend link comes up,
 so a reboot of either board cannot leave the engine muted behind a page that
@@ -980,7 +1011,7 @@ none) and `SOLO <0-16>`.
 
 ### Sequencer Locks
 
-Shift → Locks switches the existing grid's detail controls to four lock slots.
+Locks (normal row) switches the existing grid's detail controls to four lock slots.
 Slot/Parameter/Value drags and per-slot clearing use the same backend readback
 and preview lifetime as note/velocity edits. Tapping the grid in this mode
 selects a step without changing its trigger state. Grid restores normal editing.

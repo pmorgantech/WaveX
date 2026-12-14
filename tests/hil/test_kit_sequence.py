@@ -109,7 +109,7 @@ def test_full_kit_and_pad_pattern_round_trip(
         esp.page("FOCUS", 3, step)
         esp.wait_state(seqready=1, seqkit=1, seqpads=1 << (step - 1))
     assert daisy.tracks() == bindings
-    esp.softkey("Play")
+    esp.key("PLAY_STOP")
     esp.wait_state(seqplaying=1)
     daisy.wait_state(voices=lambda value: int(value) >= 2)
     # Two full 16-step loops at 120 BPM; audible order is still a bench check.
@@ -119,7 +119,7 @@ def test_full_kit_and_pad_pattern_round_trip(
         underruns=0,
         dropped=0,
     )
-    esp.softkey("Stop")
+    esp.key("PLAY_STOP")
     esp.wait_state(seqplaying=0)
     daisy.wait_state(underruns=0, dropped=0)
     assert daisy.tracks()[1] == preserved

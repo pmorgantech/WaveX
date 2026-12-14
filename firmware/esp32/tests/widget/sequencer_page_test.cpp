@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_sequencer_page.h"
 #include "ui_theme.h"
@@ -63,6 +64,7 @@ class SequencerPageTest : public ::testing::Test {
         playhead = {};
         row_replies = true;
         track_is_kit = false;
+        wavex_ui::setCurrentTrack(0);
         transport_commands.clear();
         edits.clear();
         page = wavex_ui::createSequencerPage();
@@ -95,6 +97,27 @@ class SequencerPageTest : public ::testing::Test {
             return nullptr;
         lv_point_t point = {static_cast<int32_t>(x), static_cast<int32_t>(y)};
         return lv_indev_search_obj(lv_screen_active(), &point);
+    }
+    // One detent: NAV_A is EncoderLeft/Right, NAV_B EncoderUp/Down.
+    void Turn(wavex_ui::InputType type, int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            wavex_ui::InputEvent event{type};
+            event.delta = 1;
+            page->onInput(event);
+        }
+        Advance(2);
+    }
+    void Push(wavex_ui::PanelKey key) {
+        wavex_ui::InputEvent event{wavex_ui::InputType::ButtonPress};
+        event.source_id = static_cast<uint8_t>(key);
+        page->onInput(event);
+        Advance(2);
+    }
+    bool Hint(const char* text) {
+        Advance(30);  // a window change re-reads the pattern before the hint settles
+        char full[96];
+        std::snprintf(full, sizeof(full), "%s - Internal clock", text);
+        return FindLabel(lv_screen_active(), full) != nullptr;
     }
     std::string State() {
         char out[1024];
@@ -197,8 +220,9 @@ TEST_F(SequencerPageTest, LocksModeChangesStayPartialAndKeepTheGridAlive) {
     submitted = full = 0;
     Command("HOLD 0");
     auto keys = page->getSoftkeys();
-    ASSERT_TRUE(keys[1].onPress);
-    keys[1].onPress();
+    ASSERT_EQ(keys[0].label, "Grid");
+    ASSERT_TRUE(keys[0].onPress);
+    keys[0].onPress();
     Advance(1);
     EXPECT_EQ(full, 0u);
     EXPECT_GT(submitted, 0u);
@@ -246,43 +270,61 @@ TEST_F(SequencerPageTest, SevenCardsAndTheStepWindowSoftkeyCarryTheV2Layout) {
     EXPECT_TRUE(lv_obj_has_state(badge, LV_STATE_CHECKED));
     Command("HOLD 0");
 }
-// Pins that Notes and the clock-source toggle - previously content-area
-// buttons, now freed onto softkeys 4/5 by moving step paging to the header -
-// are reachable, and that the transport key already performs the same STOP
-// the old force-stop button did while playing (see UISequencerPage::stop()).
-TEST_F(SequencerPageTest, NotesAndClockToggleFillTheFreedSoftkeySlots) {
-    auto keys = page->getSoftkeys();
-    EXPECT_STREQ(keys[4].label.c_str(), "Notes");
-    ASSERT_TRUE(keys[4].onPress);
-    EXPECT_STREQ(keys[5].label.c_str(), "Clock MIDI");
+// Stage D rows: view (0), Mute / Solo / Locks (1-3, all common so none needs Shift),
+// Patterns link (4) and Notes (5). Play/Stop is the global PLAY_STOP key and the Track row
+// is NAV_B, so neither has a key; Clear row and the clock source are on Shift.
+TEST_F(SequencerPageTest, TheNormalRowCarriesMuteSoloAndLocksAndNoDuplicateKeys) {
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Steps 17-32");
+    EXPECT_EQ(keys[1].label, "Mute");
+    EXPECT_EQ(keys[2].label, "Solo");
+    EXPECT_EQ(keys[3].label, "Locks");
+    EXPECT_EQ(keys[4].label, "Patterns");
+    EXPECT_EQ(keys[5].label, "Notes");
+    for (const auto& key: keys)
+        for (const char* gone: {"Play", "Stop", "Arm", "< Tracks", "Tracks >", "< Pads", "Pads >"})
+            EXPECT_NE(key.label, gone);
     ASSERT_TRUE(keys[5].onPress);
 }
 
-TEST_F(SequencerPageTest, StopRemainsAvailableWithoutPatternReadinessInGridAndLocks) {
-    row_replies = false;
-    playhead.playing = 1;
-    // Changing the window invalidates all four rows while playback continues.
-    page->getSoftkeys()[3].onPress();
+TEST_F(SequencerPageTest, TheShiftRowHoldsOnlyClearRowAndTheClockSource) {
+    const auto keys = page->getShiftedSoftkeys();
+    EXPECT_EQ(keys[1].label, "Clear row...");
+    EXPECT_EQ(keys[2].label, "Clock MIDI");
+    EXPECT_TRUE(keys[2].enabled);
+    for (int i: {0, 3, 4, 5})
+        EXPECT_TRUE(keys[i].label.empty()) << i;
+}
+
+TEST_F(SequencerPageTest, ClearRowPromptPutsCancelInSlotZeroAndConfirmInSlotFive) {
+    page->getShiftedSoftkeys()[1].onPress();
     Advance(1);
     auto keys = page->getSoftkeys();
-    ASSERT_EQ(keys[1].label, "Stop");
-    ASSERT_TRUE(keys[1].enabled);
-    keys[1].onPress();
-    ASSERT_EQ(transport_commands.size(), 1u);
-    EXPECT_EQ(transport_commands.back().command, SEQ_TRANSPORT_STOP);
-    row_replies = true;
-    Advance(30);
+    EXPECT_EQ(keys[0].label, "Cancel");
+    EXPECT_EQ(keys[5].label, "Confirm");
+    for (int i: {1, 2, 3, 4})
+        EXPECT_TRUE(keys[i].label.empty()) << i;
+    for (const auto& key: page->getShiftedSoftkeys())  // a prompt has no Shift row
+        EXPECT_TRUE(key.label.empty());
+    keys[0].onPress();  // Cancel
+    EXPECT_EQ(page->getSoftkeys()[1].label, "Mute");
+    EXPECT_TRUE(edits.empty());
+    page->getShiftedSoftkeys()[1].onPress();
+    edits.clear();
+    page->getSoftkeys()[5].onPress();  // Confirm
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, SEQ_OP_CLEAR_TRACK);
+}
+
+TEST_F(SequencerPageTest, PlayStopHasNoKeyInGridOrLocks) {
+    playhead.playing = 1;
+    Advance(2);
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Stop");
     Command("HOLD 1");
-    row_replies = false;
-    Command("FOCUS 9 1");
-    keys = page->getSoftkeys();
-    ASSERT_EQ(keys[5].label, "Stop");
-    ASSERT_TRUE(keys[5].enabled);
-    keys[5].onPress();
-    EXPECT_EQ(transport_commands.size(), 2u);
-    playhead.playing = 0;
-    Advance(1);
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    Command("HOLD 0");
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Stop");
 }
 
 TEST_F(SequencerPageTest, ExplicitStopDoesNotRequireAnyRowReply) {
@@ -301,34 +343,28 @@ TEST_F(SequencerPageTest, MelodicTracksKeepTheTrackRowsAndTrackPagingKeys) {
     EXPECT_NE(FindLabel(lv_screen_active(), "Track 1"), nullptr);
     EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "NOTE"), nullptr);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks >");
     EXPECT_NE(State().find("seqkit=0"), std::string::npos);
 }
 
-TEST_F(SequencerPageTest, AKitTrackShowsPadsAsRowsAndPagesThemInFours) {
+TEST_F(SequencerPageTest, AKitTrackShowsPadsAsRowsAndNavBWalksThemInFours) {
     EnterKitTrack();
     EXPECT_NE(State().find("seqkit=1"), std::string::npos);
     for (const char* label: {"Pad 1", "Pad 2", "Pad 3", "Pad 4", "Note 36", "Note 39", "PAD"})
         EXPECT_NE(FindLabel(lv_screen_active(), label), nullptr) << label;
     EXPECT_EQ(FindLabel(lv_screen_active(), "Track 2"), nullptr);
     EXPECT_EQ(FindLabel(lv_screen_active(), "NOTE"), nullptr);
-    auto keys = page->getSoftkeys();
-    EXPECT_EQ(keys[2].label, "< Pads");
-    EXPECT_FALSE(keys[2].enabled);
-    ASSERT_EQ(keys[3].label, "Pads >");
-    ASSERT_TRUE(keys[3].enabled);
-    keys[3].onPress();
+    Turn(wavex_ui::InputType::EncoderUp, 4);  // pad 5: the next four-pad page
     Advance(2);
     for (const char* label: {"Pad 5", "Pad 8", "Note 40", "Note 43"})
         EXPECT_NE(FindLabel(lv_screen_active(), label), nullptr) << label;
     EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
     EXPECT_NE(State().find("seqpad=5 "), std::string::npos);
-    keys = page->getSoftkeys();
-    EXPECT_TRUE(keys[2].enabled);
-    for (int i = 0; i < 3; ++i)
-        page->getSoftkeys()[3].onPress();
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);  // last four pads
+    Turn(wavex_ui::InputType::EncoderUp, 20);  // stops at pad 16
     EXPECT_NE(FindLabel(lv_screen_active(), "Pad 16"), nullptr);
+    EXPECT_NE(State().find("seqpad=16 "), std::string::npos);
+    Turn(wavex_ui::InputType::EncoderDown, 20);
+    EXPECT_NE(State().find("seqpad=1 "), std::string::npos);
+    EXPECT_NE(State().find("seqtrack=1 "), std::string::npos);  // the Track never changed
 }
 
 TEST_F(SequencerPageTest, TouchingAKitCellTogglesThatPadWithTheStepsDefaultVelocity) {
@@ -386,7 +422,6 @@ TEST_F(SequencerPageTest, ChangingTheTracksVoiceSwitchesTheViewWithoutLosingTheC
     EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
     EXPECT_NE(State().find("seqkit=0"), std::string::npos);
     EXPECT_NE(State().find("seqstep="), std::string::npos);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks >");
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
@@ -395,4 +430,85 @@ TEST_F(SequencerPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// ---- Stage D encoder roles ----
+
+TEST_F(SequencerPageTest, NavATurnMovesTheStepAndNavBTurnMovesTheTrackRow) {
+    EXPECT_TRUE(Hint("Track 1 / Step 01"));
+    Turn(wavex_ui::InputType::EncoderRight, 2);
+    EXPECT_TRUE(Hint("Track 1 / Step 03"));
+    Turn(wavex_ui::InputType::EncoderLeft);
+    EXPECT_TRUE(Hint("Track 1 / Step 02"));
+    Turn(wavex_ui::InputType::EncoderUp);  // NAV_B clockwise: the next Track row, same step
+    EXPECT_TRUE(Hint("Track 2 / Step 02"));
+    Turn(wavex_ui::InputType::EncoderUp, 5);  // crosses into the next four Tracks
+    EXPECT_TRUE(Hint("Track 7 / Step 02"));
+    Turn(wavex_ui::InputType::EncoderDown, 6);
+    EXPECT_TRUE(Hint("Track 1 / Step 02"));
+    Turn(wavex_ui::InputType::EncoderDown);  // stops at Track 1
+    EXPECT_TRUE(Hint("Track 1 / Step 02"));
+    Turn(wavex_ui::InputType::EncoderUp, 40);  // and at Track 16
+    EXPECT_TRUE(Hint("Track 16 / Step 02"));
+}
+
+TEST_F(SequencerPageTest, PushingEitherEncoderTogglesTheCursorStep) {
+    Push(wavex_ui::PanelKey::NavAPush);
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, SEQ_OP_SET_STEP);
+    EXPECT_EQ(edits[0].step, 0);
+    EXPECT_EQ(edits[0].arg_u8, 0);  // the fixture step was on
+    Advance(30);
+    Turn(wavex_ui::InputType::EncoderRight);
+    Push(wavex_ui::PanelKey::NavBPush);
+    ASSERT_EQ(edits.size(), 2u);
+    EXPECT_EQ(edits[1].step, 1);
+    Advance(30);
+    wavex_ui::InputEvent click{wavex_ui::InputType::EncoderClick};
+    page->onInput(click);
+    EXPECT_EQ(edits.size(), 3u);
+}
+
+TEST_F(SequencerPageTest, LocksStateHasGridAndClearLockAndAnEmptyShiftRow) {
+    Command("HOLD 1");
+    Command("HOLD 0");
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Grid");
+    EXPECT_EQ(keys[1].label, "Clear lock");
+    for (int i: {2, 3, 4, 5})
+        EXPECT_TRUE(keys[i].label.empty()) << i;
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+}
+
+TEST_F(SequencerPageTest, LocksNavAWalksStepsAndNavBTurnsTheLitCard) {
+    Command("HOLD 1");
+    Command("HOLD 0");
+    Advance(2);
+    Turn(wavex_ui::InputType::EncoderRight);
+    EXPECT_NE(FindLabel(lv_screen_active(),
+                        "Track 1 / Step 02 dot marks a locked step, hold to write a lock"),
+              nullptr);
+    EXPECT_NE(State().find("lockslot=1 "), std::string::npos);
+    Turn(wavex_ui::InputType::EncoderUp, 2);  // the SLOT card is lit first
+    EXPECT_NE(State().find("lockslot=3 "), std::string::npos);
+    Turn(wavex_ui::InputType::EncoderUp, 5);
+    EXPECT_NE(State().find("lockslot=4 "), std::string::npos);  // stops at the last slot
+    Push(wavex_ui::PanelKey::NavAPush);                         // the PARAMETER card
+    edits.clear();
+    Turn(wavex_ui::InputType::EncoderUp);
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, SEQ_OP_SET_PARAM_LOCK_SLOT);
+    EXPECT_EQ(edits[0].step, 1);
+    EXPECT_EQ(edits[0].arg_s16, 3);  // the lock slot
+    EXPECT_NE(edits[0].arg_u8, 0);   // a parameter was chosen
+    Advance(30);
+    Push(wavex_ui::PanelKey::NavBPush);  // the VALUE card; a push in Locks never toggles
+    edits.clear();
+    Turn(wavex_ui::InputType::EncoderUp);
+    for (const auto& edit: edits)  // the readback keeps the slot empty, so nothing to write
+        EXPECT_NE(edit.op, SEQ_OP_SET_STEP);
+    Push(wavex_ui::PanelKey::NavAPush);  // back to the SLOT card
+    Turn(wavex_ui::InputType::EncoderDown);
+    EXPECT_NE(State().find("lockslot=3 "), std::string::npos);
 }

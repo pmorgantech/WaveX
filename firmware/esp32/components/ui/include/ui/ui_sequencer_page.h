@@ -62,12 +62,12 @@ class UISequencerPage : public UIPage {
     bool cellOn(uint8_t row, uint8_t column) const;
     void togglePad(uint8_t row, uint8_t column);
     void movePad(int delta);
+    void moveRow(int delta);
     void requestPadVelocities();
     void servicePadVelocities();
     bool padVelocity(uint8_t pad, uint8_t& velocity) const;
     bool edit(const WaveX::Protocol::SeqPatternOpMessage& message);
     void adjust(uint8_t parameter, int delta);
-    void transport();
     void stop();
     bool clockSource(uint8_t source);
     void clearRow();
@@ -133,6 +133,7 @@ class UISequencerPage : public UIPage {
     bool clear_armed_ = false;
     bool locks_mode_ = false;
     uint8_t lock_slot_ = 0;
+    uint8_t lock_field_ = 0;  ///< Locks: the card NAV_B turns - 0 slot, 1 parameter, 2 value
     uint8_t drawn_lock_slot_ = 0xff;
     char context_[96]{};
 };

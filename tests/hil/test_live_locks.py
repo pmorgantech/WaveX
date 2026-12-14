@@ -28,7 +28,7 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     _notes(esp)
     esp.page("MODE", 2)
     esp.wait_state(notesready=1, record=2)
-    esp.softkey("Play")
+    esp.key("PLAY_STOP")
     esp.wait_state(notesready=1, playing=1)
     previous_evictions = int(esp.state()["lockevictions"])
     try:
@@ -57,7 +57,6 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     esp.wait_state(notesready=1, record=0)
     esp.key("BACK")
     esp.wait_state(seqready=1)
-    esp.key("SHIFT")
     esp.softkey("Locks")
     esp.wait_state(seqready=1, seqlocks=1)
     for slot, param in enumerate(range(3, 7), 1):

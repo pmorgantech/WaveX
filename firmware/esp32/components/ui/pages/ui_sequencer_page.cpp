@@ -858,6 +858,14 @@ void UISequencerPage::movePad(int delta) {
     render();
     UINavigator::instance().refreshSoftkeys();
 }
+// NAV_B on the grid: the Track row (melodic) or the pad row (kit) under the cursor step.
+void UISequencerPage::moveRow(int delta) {
+    if (kit_view_)
+        movePad(delta);
+    else
+        focus(static_cast<uint8_t>(std::clamp(getCurrentTrack() + delta, 0, SEQ_TRACK_COUNT - 1)),
+              selected_step_);
+}
 
 void UISequencerPage::toggle(uint8_t row, uint8_t column) {
     if (kit_view_) {
@@ -986,6 +994,8 @@ void UISequencerPage::lockMode(bool enabled) {
             lv_obj_invalidate(tile.card);
     locks_mode_ = enabled;
     drawn_lock_slot_ = 0xff;
+    if (enabled)
+        lock_field_ = 0;
     if (!enabled)
         for (auto& tile: tiles_)
             valueTileSetFocus(tile, false);
@@ -1005,6 +1015,8 @@ bool UISequencerPage::setLock(uint8_t id, uint16_t value) {
     return true;
 }
 void UISequencerPage::adjustLock(uint8_t parameter, int delta) {
+    if (parameter >= 4 && parameter <= 6)
+        lock_field_ = static_cast<uint8_t>(parameter - 4);  // a tap or drag focuses its card
     if (parameter == 4) {
         lock_slot_ = static_cast<uint8_t>(std::clamp(lock_slot_ + delta, 0, 3));
         UINavigator::instance().refreshSoftkeys();
@@ -1034,6 +1046,7 @@ void UISequencerPage::renderLocks() {
     const bool ready = valueStep(step);
     char value[64], label[48];
     const char* unit = "";
+    const uint8_t lock_key = static_cast<uint8_t>(lock_slot_ | (lock_field_ << 4));
     for (uint8_t i = 0; i < 4; ++i) {
         const auto lock = ready ? step.locks[i] : SeqLockState{};
         std::snprintf(label, sizeof(label), "%u  %s", i + 1, ParameterLocks::Name(lock.parameter));
@@ -1043,10 +1056,14 @@ void UISequencerPage::renderLocks() {
         tileText(tiles_[i], value);
         valueTileSetFill(tiles_[i],
                          lock.parameter ? static_cast<float>(lock.value) / 65535.0f : 0.0f);
-        if (drawn_lock_slot_ != lock_slot_)
+        if (drawn_lock_slot_ != lock_key)
             valueTileSetFocus(tiles_[i], lock_slot_ == i);
     }
-    drawn_lock_slot_ = lock_slot_;
+    // The three right-hand cards are the fields NAV_B turns; the focused one is lit.
+    if (drawn_lock_slot_ != lock_key)
+        for (uint8_t i = 4; i < 7; ++i)
+            valueTileSetFocus(tiles_[i], lock_field_ == i - 4);
+    drawn_lock_slot_ = lock_key;
     text(tiles_[4].label, "LOCK SLOT");
     text(tiles_[4].unit, "of 4");
     std::snprintf(value, sizeof(value), "%u", lock_slot_ + 1);
@@ -1098,21 +1115,6 @@ bool UISequencerPage::clockSource(uint8_t source) {
 void UISequencerPage::stop() {
     if (link_alive_)
         inter_mcu_send_seq_transport(SeqTransportMessage{});
-}
-void UISequencerPage::transport() {
-    if (playhead_.playing) {
-        stop();
-        return;
-    }
-    if (!link_alive_ || !model_.AllReady())
-        return;
-    inter_mcu_send_seq_transport(
-        {static_cast<uint8_t>(playhead_.playing ? SEQ_TRANSPORT_STOP : SEQ_TRANSPORT_PLAY),
-         settings_.clock_source,
-         settings_.input_mode,
-         settings_.quantize,
-         settings_.tempo_bpm_x100,
-         0});
 }
 void UISequencerPage::clearRow() {
     clear_armed_ = false;
@@ -1231,13 +1233,25 @@ void UISequencerPage::heldLock(uint8_t slot, int delta) {
     setLock(lock.parameter,
             static_cast<uint16_t>(std::clamp(int(lock.value) + delta * 256, 0, 65535)));
 }
+// NAV_A walks the step. NAV_B walks the other axis: the Track (or pad) row on the grid, the
+// focused lock card in Locks. A push of either encoder toggles the step on the grid and moves
+// the Locks focus between SLOT, PARAMETER and VALUE.
 void UISequencerPage::onInput(const InputEvent& event) {
-    if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight ||
-        event.type == InputType::EncoderUp || event.type == InputType::EncoderDown)
+    if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight)
         focus(getCurrentTrack(),
               static_cast<uint8_t>(std::clamp(selected_step_ + event.steps(), 0, 63)));
-    else if (event.type == InputType::ButtonPress || event.type == InputType::EncoderClick)
-        toggle(cursorRow(), selected_step_ % 16);
+    else if (event.type == InputType::EncoderUp || event.type == InputType::EncoderDown) {
+        if (locks_mode_)
+            adjustLock(static_cast<uint8_t>(4 + lock_field_), event.steps());
+        else
+            moveRow(event.steps());
+    } else if (event.isPush()) {
+        if (locks_mode_) {
+            lock_field_ = static_cast<uint8_t>((lock_field_ + 1) % 3);
+            render();
+        } else
+            toggle(cursorRow(), selected_step_ % 16);
+    }
 }
 PanelPageLeds UISequencerPage::panelLeds() const {
     PanelPageLeds result;
@@ -1265,8 +1279,31 @@ HeaderStatus UISequencerPage::headerStatus() const {
     return {};
 }
 
+// Normal row: view (0), Track actions (1-3, Mute / Solo / Locks, all common), a link to
+// Patterns (4) and the per-step Notes editor (5). Play/Stop is the global PLAY_STOP key, the
+// Track row is NAV_B and the step window follows NAV_A, so none of them has a key. Rare or
+// destructive actions (Clear row, the clock source) are on the Shift row.
 std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
+    const bool ready = link_alive_ && model_.AllReady();
+    if (locks_mode_) {
+        // NAV_A walks the step, NAV_B turns the focused card, a push moves the focus.
+        keys[0] = {"Grid", [this] { lockMode(false); }};
+        keys[1] = {"Clear lock", [this] { setLock(0, 0); }, editable(), "Reading step"};
+        keys[1].role = SoftkeyRole::Destructive;
+        return keys;
+    }
+    if (clear_armed_) {
+        // The prompt owns the row: Cancel is slot 0 and Confirm slot 5; Shift is empty.
+        keys[0] = {"Cancel", [this] {
+                       clear_armed_ = false;
+                       render();
+                       UINavigator::instance().refreshSoftkeys();
+                   }};
+        keys[5] = {"Confirm", [this] { clearRow(); }, ready, "Waiting for the audio engine"};
+        keys[5].role = SoftkeyRole::Destructive;
+        return keys;
+    }
     {
         // Slot 0 names the next step window, wrapping while preserving the step within it.
         const uint32_t count = stepChipCount(settings_.valid ? settings_.length : 64);
@@ -1278,78 +1315,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                    count > 1,
                    "The pattern is 16 steps or fewer"};
     }
-    const bool ready = link_alive_ && model_.AllReady();
-    const bool transport_ready = link_alive_ && (playhead_.playing || model_.AllReady());
-    if (locks_mode_) {
-        keys[1] = {"Grid", [this] { lockMode(false); }};
-        keys[2] = {"< Lock", [this] { adjustLock(4, -1); }, lock_slot_ > 0, "First lock"};
-        keys[3] = {"Lock >", [this] { adjustLock(4, 1); }, lock_slot_ < 3, "Last lock"};
-        keys[4] = {"Clear lock", [this] { setLock(0, 0); }, editable(), "Reading step"};
-        keys[4].role = SoftkeyRole::Destructive;
-        keys[5] = {playhead_.playing                          ? "Stop"
-                   : settings_.clock_source == SEQ_CLOCK_MIDI ? "Arm"
-                                                              : "Play",
-                   [this] { transport(); },
-                   transport_ready,
-                   "Waiting for the audio engine"};
-        keys[5].active = link_alive_ && playhead_.playing;
-        keys[5].role = SoftkeyRole::Primary;
-        return keys;
-    }
-    if (clear_armed_) {
-        // The prompt owns the row: Cancel takes slot 0 from the step window for its duration.
-        keys[0] = {"Cancel", [this] {
-                       clear_armed_ = false;
-                       render();
-                       UINavigator::instance().refreshSoftkeys();
-                   }};
-        keys[2] = {"Confirm", [this] { clearRow(); }, ready, "Waiting for the audio engine"};
-        keys[2].role = SoftkeyRole::Destructive;
-        return keys;
-    }
-    keys[1] = {playhead_.playing                          ? "Stop"
-               : settings_.clock_source == SEQ_CLOCK_MIDI ? "Arm"
-                                                          : "Play",
-               [this] { transport(); },
-               transport_ready,
-               "Waiting for the audio engine"};
-    keys[1].active = link_alive_ && playhead_.playing;
-    keys[1].role = SoftkeyRole::Primary;
-    if (kit_view_) {
-        // The same paging as the Tracks keys below, over the kit's sixteen pads.
-        keys[2] = {"< Pads", [this] { movePad(-4); }, selected_pad_ >= 4, "First four pads"};
-        keys[3] = {"Pads >", [this] { movePad(4); }, selected_pad_ < 12, "Last four pads"};
-    } else {
-        keys[2] = {"< Tracks",
-                   [this] { focus(getCurrentTrack() - 4, selected_step_); },
-                   model_.FirstTrack() > 0,
-                   "First four Tracks"};
-        keys[3] = {"Tracks >",
-                   [this] { focus(getCurrentTrack() + 4, selected_step_); },
-                   model_.FirstTrack() < 12,
-                   "Last four Tracks"};
-    }
-    // The step window is softkey 1 (above), which leaves these two slots for the
-    // controls that used to live as content-area buttons: Notes and the clock-source
-    // toggle.
-    keys[4] = {"Notes", [this] { UINavigator::instance().push(createNotesPage(selected_step_)); }};
-    const bool can_change_clock =
-        link_alive_ && settings_.valid && !playhead_.playing && !model_.ReadOnly();
-    keys[5] = {settings_.clock_source == SEQ_CLOCK_MIDI ? "Clock INT" : "Clock MIDI",
-               [this] {
-                   clockSource(settings_.clock_source == SEQ_CLOCK_MIDI ? SEQ_CLOCK_INTERNAL
-                                                                        : SEQ_CLOCK_MIDI);
-               },
-               can_change_clock,
-               !link_alive_ ? "Audio engine disconnected" : "Stop the transport to change clock"};
-    return keys;
-}
-std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
-    std::array<Softkey, NUM_SOFTKEYS> keys{};
-    const bool ready = link_alive_ && model_.Ready(selectedRow());
-    if (locks_mode_)
-        return getSoftkeys();
-    keys[1] = {ready && !model_.Row(selectedRow()).enabled ? "Unmute" : "Mute",
+    const bool row_ready = link_alive_ && model_.Ready(selectedRow());
+    keys[1] = {row_ready && !model_.Row(selectedRow()).enabled ? "Unmute" : "Mute",
                [this] {
                    if (model_.Ready(selectedRow()))
                        edit({SEQ_OP_TRACK_MUTE,
@@ -1359,9 +1326,30 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
                              0,
                              0});
                },
-               ready,
+               row_ready,
                "Waiting for the Track"};
-    keys[2] = {"Clear row...",
+    // Solo replaced "Step off" here (2026-09-14): a step is turned off by tapping it or
+    // pushing an encoder on it, so that key only duplicated toggle().
+    keys[2] = {soloed(getCurrentTrack()) ? "Unsolo" : "Solo",
+               [this] { solo(soloed(getCurrentTrack()) ? 0xFF : getCurrentTrack()); },
+               link_alive_,
+               "Audio engine disconnected"};
+    keys[3] = {"Locks", [this] { lockMode(true); }, editable(), "Select an active step window"};
+    keys[4] = {
+        "Patterns",
+        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequencePatterns); },
+        link_alive_,
+        "Audio engine disconnected"};
+    keys[5] = {"Notes", [this] { UINavigator::instance().push(createNotesPage(selected_step_)); }};
+    keys[5].role = SoftkeyRole::Primary;
+    return keys;
+}
+std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
+    std::array<Softkey, NUM_SOFTKEYS> keys{};
+    if (locks_mode_ || clear_armed_)
+        return keys;
+    const bool ready = link_alive_ && model_.Ready(selectedRow());
+    keys[1] = {"Clear row...",
                [this] {
                    clear_armed_ = true;
                    render();
@@ -1369,20 +1357,16 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
                },
                ready,
                "Waiting for the Track"};
-    keys[2].role = SoftkeyRole::Destructive;
-    // Solo replaced "Step off" here (2026-09-14): a step is turned off by
-    // tapping it or clicking the encoder on it, so that key only duplicated
-    // toggle(); solo had no home at all.
-    keys[3] = {soloed(getCurrentTrack()) ? "Unsolo" : "Solo",
-               [this] { solo(soloed(getCurrentTrack()) ? 0xFF : getCurrentTrack()); },
-               link_alive_,
-               "Audio engine disconnected"};
-    keys[4] = {
-        "Patterns",
-        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequencePatterns); },
-        link_alive_,
-        "Audio engine disconnected"};
-    keys[5] = {"Locks", [this] { lockMode(true); }, editable(), "Select an active step window"};
+    keys[1].role = SoftkeyRole::Destructive;
+    const bool can_change_clock =
+        link_alive_ && settings_.valid && !playhead_.playing && !model_.ReadOnly();
+    keys[2] = {settings_.clock_source == SEQ_CLOCK_MIDI ? "Clock INT" : "Clock MIDI",
+               [this] {
+                   clockSource(settings_.clock_source == SEQ_CLOCK_MIDI ? SEQ_CLOCK_INTERNAL
+                                                                        : SEQ_CLOCK_MIDI);
+               },
+               can_change_clock,
+               !link_alive_ ? "Audio engine disconnected" : "Stop the transport to change clock"};
     return keys;
 }
 bool UISequencerPage::soloed(uint8_t track) const {

@@ -1623,12 +1623,17 @@ read failures at HV-023 before claiming recovery acceptance.
   - **A:** either encoder push works on every page; conventions recorded.
   - **B:** Voice editor (Osc, Env, Amp, Filter, Mod, LFO, Tags). Apply and
     Revert move to the normal row. Playback mode becomes a pick list,
-    shared with Process as a common component.
+    shared with Process as a common component. Done 2026-12-13 (7fe14830).
   - **C:** Map and Pads, Pad Sound, the Samples overlay and the Card picker.
-    Done 2026-12-13 pending HIL. Known gaps: the Samples overlay pages only by
+    Done 2026-12-13 pending HIL (8af1cd17). Known gaps: the Samples overlay pages only by
     encoder (its Previous / Next keys are gone, so touch-only use cannot reach
     sample 9 onward); the sample browser page has no widget test.
-  - **D:** Steps, Locks and Notes.
+  - **D:** Steps, Locks and Notes. Done 2026-12-14 pending HIL (this
+    change): `NAV_B` walks the Track or pad row, Mute / Solo / Locks join the
+    normal row, Play / Stop / Arm are dropped for the global PLAY_STOP key,
+    and Notes' Mode and Quantize become encoder-driven cards. Known gap: a
+    Locks value is changed by encoder only after a push moves the light to
+    VALUE; there is no coarse step.
   - **E:** the Voices, Presets and Banks browsers, Projects and Pattern
     Files. Load picks from a list, not a typed name.
   - **F:** Perform, Arp, Mixer, the Save page and settings.

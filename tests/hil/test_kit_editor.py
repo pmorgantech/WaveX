@@ -131,7 +131,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(seqready=1, seqlen=4)
     esp.page("TOGGLE")  # Pad 1 on step 1
     esp.wait_state(seqready=1, seqpads=1)
-    esp.softkey("Play")
+    esp.key("PLAY_STOP")
     esp.wait_state(seqplaying=1)
     time.sleep(0.7)
     assert daisy.state()["voices"] == "1"
@@ -142,6 +142,6 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.page("TOGGLE")  # removes it again
     esp.wait_state(seqready=1, seqpads=1)
     daisy.wait_state(voices=1)
-    esp.softkey("Stop")
+    esp.key("PLAY_STOP")
     esp.wait_state(seqplaying=0)
     esp.perform()

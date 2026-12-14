@@ -19,16 +19,20 @@ def test_parameter_locks_edit_clear_and_survive_pattern_recall(esp32, daisy):
     esp.wait_state(seqready=1)
     esp.page("TOGGLE")
     esp.wait_state(seqready=1, seqbits=1)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
     esp.softkey("Locks")
-    esp.wait_state(seqlocks=1, lockslot=1, lockparam=0, sk2en=0, sk3en=1)
+    esp.wait_state(seqlocks=1, lockslot=1, lockparam=0)
+    # NAV_B walks the lock slot (the SLOT card is lit first); it stops at
+    # both ends.
+    esp.enc_b(-1)
+    esp.wait_state(lockslot=1)
     for slot in range(2, 5):
-        esp.softkey("Lock >")
-        esp.wait_state(lockslot=slot, sk2en=1, sk3en=int(slot < 4))
+        esp.enc_b(1)
+        esp.wait_state(lockslot=slot)
+    esp.enc_b(1)
+    esp.wait_state(lockslot=4)
     for slot in range(3, 0, -1):
-        esp.softkey("< Lock")
-        esp.wait_state(lockslot=slot, sk2en=int(slot > 1), sk3en=1)
+        esp.enc_b(-1)
+        esp.wait_state(lockslot=slot)
     locks = [(2, 12345), (3, 45000), (8, 65535), (9, 32768)]
     for slot, (parameter, value) in enumerate(locks, 1):
         esp.page("SLOT", slot)
@@ -66,8 +70,6 @@ def test_parameter_locks_edit_clear_and_survive_pattern_recall(esp32, daisy):
     )
     _back(esp)
     esp.wait_state(seqready=1, seqbits=1)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
     esp.softkey("Locks")
     esp.wait_state(seqlocks=1, lockparam=2, lockvalue=12345)
     for slot, (parameter, value) in enumerate(locks[:3], 1):
