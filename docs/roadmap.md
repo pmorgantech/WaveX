@@ -1642,7 +1642,15 @@ read failures at HV-023 before claiming recovery acceptance.
     and Pattern Files still takes a typed name. The browse protocol lists
     only WAV, Voice and Bank files, so a list of saved Projects or Patterns
     needs a new `BrowseFilter` value and a Daisy change.
-  - **F:** Perform, Arp, Mixer, the Save page and settings.
+  - **F:** Perform, Arp, Mixer, the Save page and settings. Done 2026-12-14
+    pending HIL (this change): Octave and Semi are encoder fields on Perform,
+    All Off stays one press on the normal row, Scenes is a Mixer view with its own
+    slot panel, the Save page's option cycles are encoder-driven rows, the
+    settings pages lose Edit / Done and Diagnostics gains a page strip for touch.
+    Known gaps: the USB import listing has no touch paging; the Diagnostics page
+    strip and its smaller cards have not been seen on the panel.
+  - **G:** Sample Record, Samples/Memory, Sample Edit, Review, Patterns, Songs,
+    Tracks, Polyphony and Preset Edit.
 
   Each stage updates its widget tests and the HIL label lookups.
 

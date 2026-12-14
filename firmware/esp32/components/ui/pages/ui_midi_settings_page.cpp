@@ -65,10 +65,6 @@ class MidiSettingsPage : public UISettingsPage {
 
         addSection("INPUTS");
 
-        // Index captured rather than assumed: a Section entry ahead of this
-        // row means it is no longer settings_[0], and the softkey below has
-        // to reach the same row the encoder and the segmented control do.
-        portModeIndex_ = static_cast<int>(settings_.size());
 #if WAVEX_ESP_USB_MIDI_ENABLED && (WAVEX_USB_MIDI_INPUT_ENABLED || WAVEX_USB_MIDI_OUTPUT_ENABLED)
         addSetting(
             "USB port mode",
@@ -86,7 +82,6 @@ class MidiSettingsPage : public UISettingsPage {
         setDesc("USB port mode", modeHint(draft_));
 #else
         addInfo("USB port mode", "disabled in build");
-        portModeIndex_ = -1;
 #endif
         // A fake "USB MIDI in" toggle would claim a setting that does not
         // exist; these four honest, already-real rows replace it. Seeded
@@ -168,10 +163,6 @@ class MidiSettingsPage : public UISettingsPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         auto keys = UISettingsPage::getSoftkeys();
         const auto state = wavex_midi::ReadUsbPort();
-        keys[2] = {draft_ == UsbMode::Device ? "Use Host" : "Use Device",
-                   [this] { updateSetting(portModeIndex_, draft_ == UsbMode::Device ? 1 : 0); },
-                   state.connection != wavex_midi::UsbConnection::Disabled && !state.saving,
-                   "USB disabled or saving"};
         const auto velocity = wavex_midi::ReadVelocity();
         keys[3] = {"Save curve",
                    [this] {
@@ -276,7 +267,6 @@ class MidiSettingsPage : public UISettingsPage {
     UsbMode draft_ = UsbMode::Device;
     lv_timer_t* timer_ = nullptr;
     unsigned soft_state_ = ~0u;
-    int portModeIndex_ = -1;
 };
 }  // namespace
 std::shared_ptr<UIPage> createMidiSettingsPage() {

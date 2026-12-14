@@ -146,10 +146,10 @@ releases its timers, listeners and widget pointers as any page does.
 - **Sequence:** Steps is the sequencer grid (Notes stays a pushed sub-page of
   Steps); Tracks is [Track setup](#track-setup-page).
 - **System:** Projects is [Project files](#project-files); Diagnostics is one tab
-  with its own page selector (`Page <` / `Page >` softkeys and the encoder; the
-  header context line names the page showing); the rest are the settings below.
+  with its own page selector (either encoder, or a numbered strip under the
+  cards; the header context line names the page showing); the rest are the settings below.
 - **Play:** Perform has a Pads/Keys toggle (SOFT1, labelled with the destination
-  surface); Arp is its own tab; Mixer holds the Scene snapshots.
+  surface); Arp is its own tab; Mixer holds the Scene snapshots in its Scenes view.
 
 ### EDIT key
 
@@ -299,6 +299,52 @@ runs the selection.
 - **Every prompt** on these pages (Remove, Replace, Replace all, Save copy,
   Clear all, name sheets) has an empty Shift row.
 
+### Play, mixer, save and settings keys (2026-12-13)
+
+Stage F of the menu navigation redesign. `NAV_A` selects and `NAV_B` changes
+on every page below; a push of either encoder runs the selection.
+
+- **Perform.** `NAV_A` walks CUTOFF, RES, ATTACK, DECAY, SUSTAIN, RELEASE,
+  TRACK, OCTAVE and SEMI (OCTAVE and SEMI transpose the pad or key root and are
+  fields now, so the `Oct -/+` and `Semi -/+` keys are gone); `NAV_B` changes
+  the field. Both encoders used to step the value, so `< Param` / `Param >` and
+  `Value -` / `Value +` are gone. Dragging an Octave or Semi tile is the touch
+  route. Normal: Pads/Keys (0) · Arp On/Off (1) · All Off (4) · Latch On/Off
+  (5). All Off (panic) is one press with no Shift; the Shift row is empty. The
+  four pots still drive the first four fields.
+- **Arp.** `NAV_A` walks the eight fields (ENABLE, MODE, DIVISION, OCTAVES,
+  GATE, LATCH, VELOCITY, FIXED VEL); `NAV_B` changes one; a push flips ENABLE or
+  LATCH. The only key is Arp On/Off (5); the Shift row is empty.
+- **Mixer.** `NAV_A` chooses the strip (the eight shown, then Master), `NAV_B`
+  changes its level, or its pan after a push. Normal: Tracks 1-8 / 9-16 (0) ·
+  Tracks (1) · Clear solos (2) · Scenes (3) · Master (5). The Scenes view
+  (above) has Mixer (0) · Recall (1) · Store (5), and Clear... on Shift. The
+  Mixer's Shift row is otherwise empty.
+- **Save Sample As.** Under the name field are four rows: Range (All / Trim /
+  Loop), Level (Keep gain / Print gain / Normalize), Fades (Keep / Print) and
+  Reverse. `NAV_A` chooses a row, `NAV_B` or a tap or a push changes it (the name
+  row opens its keyboard), so the `Use ...`, gain, fades and reverse cycling keys
+  are gone. Review copy (1) is live once the copy has saved, Cancel job (4)
+  while one runs, and the commit (5) is Save copy, Render loop or (Save Sample
+  Edits) Save edits. The Shift row is empty. The name sheet is Cancel (0) /
+  Confirm (5).
+- **Settings pages** (Display, MIDI, System, Calibrate). There is no Edit /
+  Done. `NAV_A` walks the rows, `NAV_B` changes the focused row's value, and a
+  push flips a two-value row or runs an action row (MIDI's Receive channel).
+  Display: Save display (5). MIDI: Save curve (3), Save mode (4), Save clock (5),
+  one commit per setting group, and `Use Host` / `Use Device` is the row itself.
+  Calibrate: Start / Stop test (2), Cut=0 (3), Cut=1 (4), Save (5). System has
+  no keys.
+- **Pots.** `NAV_A` (or tapping a row) chooses the pot and a push runs the
+  step; Cancel (0) and Start / Verify / Save (5). Disable is rare and is on Shift.
+- **USB import.** `NAV_A` walks the entries, `NAV_B` turns the listing's pages
+  (no Previous / Next keys; touch has no paging yet), a push opens or imports.
+  Parent (1), Refresh (4), Cancel copy (5). Storage keeps USB import (1),
+  Clean up... (4) and Format Card... (5), with prompts as Cancel (0) / Confirm (5).
+- **Diagnostics.** Either encoder walks the seven pages and a push freezes; a
+  numbered strip under the cards is the touch route. Freeze / Live is slot 0;
+  the Panel page adds LED walk (4) and LED all/off (5).
+
 ### Back and softkeys
 
 No page has a Back softkey: Back is the BACK key plus the header icon. Softkey
@@ -415,10 +461,12 @@ header context names the current source before the child page's context.
 
 ### Scenes
 
-Scenes are Mixer snapshots on Play -> Mixer's Shift row: Store, Recall, Slot -,
-Slot +, Clear. Store over an occupied slot and Clear ask for a second press
-(labelled Confirm store / Confirm clear). The second encoder also steps the slot
-and the hint line names the slot and result. A Store keeps the slot's name or
+Scenes are Mixer snapshots in Play -> Mixer's Scenes view (the Scenes key): a
+panel of the eight slots, chosen by either encoder or a tap, with Mixer (0),
+Recall (1) and Store (5); Clear... is the one Shift key. Store over an occupied
+slot and Clear ask for a second press as a prompt: Cancel (0) and Confirm store /
+Confirm clear (5). A push recalls the chosen slot. The hint line names the slot
+and result. A Store keeps the slot's name or
 uses "Scene N". The wire (MSG_SCENE_OP / MSG_SCENE_STATUS) and the Project
 format are unchanged.
 
@@ -851,14 +899,15 @@ require physical panel wiring.
 
 Mixer is Play → Mixer. It shows
 eight Track strips plus master; the two halves (Tracks 1-8 / 9-16) toggle on
-softkey 1. Scene snapshots are on its Shift row (see [Scenes](#scenes)). Each strip is a card with a colour rail (accent on the selected
+softkey 1. Scene snapshots are in its Scenes view (see [Scenes](#scenes)). Each strip is a card with a colour rail (accent on the selected
 Track), the bound Voice name, a pan marker, the fader beside its peak
 meter, the level readout and lit Mute / Solo buttons; "Clear solos" is a
 softkey while a solo is active and Master is the primary key.
 Track selection shares Project/Voice/Sequencer's current Track; selecting
-master leaves that Track intact. Faders commit on release, encoder rotation
-and +/- softkeys adjust level by 0.5 dB or pan by 1%, and encoder click switches
-level/pan focus. Mute and Solo have separate buttons. Master affects the final
+master leaves that Track intact. Faders commit on release and a tap on a pan bar
+sets the pan under the finger; `NAV_A` chooses the strip (the Tracks shown, then
+Master), `NAV_B` adjusts level by 0.5 dB or pan by 1%, and an encoder push
+switches level/pan focus (there are no Level/Pan -/+ keys). Mute and Solo have separate buttons. Master affects the final
 stereo output; its stereo meters remain in the header.
 
 Visible strips use one outstanding correlated request at a time, at most one

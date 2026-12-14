@@ -8,8 +8,8 @@ named Scene mix snapshots; the Daisy Project session can store its accepted
 Track mix into a slot and retain it through Save/Load. Scene GET/STORE/CLEAR
 requests dispatch on Daisy with correlated status; Recall applies an immutable
 Track mix snapshot at the next bar/control-block boundary. Since Stage 7d Scenes
-are mixer snapshots: Play → Mixer's shifted softkeys Store, Recall, Slot −/+ and
-Clear, with fresh correlated status.
+are mixer snapshots: Play → Mixer's Scenes view (Recall, Store; Clear on Shift, the slot
+chosen by the encoders), with fresh correlated status.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and

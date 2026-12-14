@@ -1,8 +1,8 @@
 """Scene ownership and quantized recall through the real UI/UART.
 
-Scenes are Mixer snapshots on Play -> Mixer (Shift row: Store, Recall,
-Slot -, Slot +, Clear). Replaces the unsaved bench Project; does not write
-or overwrite card files.
+Scenes are Mixer snapshots on Play -> Mixer's Scenes view (keys: Mixer,
+Recall, Store; the encoders choose the slot; Shift row: Clear...). Replaces
+the unsaved bench Project; does not write or overwrite card files.
 Listening, physical controls, power recovery and the full capacity gate are
 separate acceptance checks in HV-040.
 """
@@ -21,6 +21,7 @@ def _scenes(esp, slot=1):
     esp.perform()
     esp.wait_state(mode="Play", tab="Perform", shift=0)
     esp.open_mode("Play", "Mixer")
+    esp.page("SCENES")
     esp.page("SCENE", slot)
     return esp.wait_state(sceneready=1, scene=slot)
 
@@ -28,6 +29,7 @@ def _scenes(esp, slot=1):
 def _mixer(esp, track=1):
     """Play > Mixer on Track `track` (the Project mixer controls)."""
     esp.open_mode("Play", "Mixer")
+    esp.page("MIXER")
     esp.page("SELECT", track)
     esp.wait_state(mixready=1, mixtrack=track)
 
@@ -46,11 +48,18 @@ def _wait_key(esp, label, timeout=5.0):
         time.sleep(0.1)
 
 
+def _confirm(esp, label):
+    """Taps `label` on the normal row (Store, or a prompt's Confirm)."""
+    _wait_key(esp, label)
+    esp.softkey(label)
+    time.sleep(0.4)
+
+
 def _shifted(esp, label):
     """Taps `label` on the Shift row, leaving Shift off afterwards.
 
-    A tap on the Shift row drops Shift by itself, so the row an armed Store /
-    Clear then asks to confirm on ("Confirm store") needs Shift pressed again.
+    A tap on the Shift row drops Shift by itself; the armed Clear then asks to
+    confirm on the normal row ("Confirm clear"), see _confirm().
     """
     if esp.state()["shift"] != "1":
         esp.key("SHIFT")
@@ -116,15 +125,15 @@ def test_store_and_clear_ask_before_replacing_a_scene(
     esp = esp32
     if _used(2)(_scenes(esp, 2)["sceneused"]):  # left over from an earlier run
         _shifted(esp, "Clear...")
-        _shifted(esp, "Confirm clear")
+        _confirm(esp, "Confirm clear")
         esp.wait_state(sceneready=1, sceneused=_used(2, False), sceneerror=0)
-    _shifted(esp, "Store")
+    _confirm(esp, "Store")
     esp.wait_state(sceneready=1, sceneused=_used(2), sceneerror=0)
-    # An occupied slot needs a second press, as on the panel.
-    _shifted(esp, "Store")
-    _shifted(esp, "Confirm store")
+    # An occupied slot needs a second press: a prompt (Cancel / Confirm).
+    _confirm(esp, "Store")
+    _confirm(esp, "Confirm store")
     esp.wait_state(sceneready=1, sceneused=_used(2), sceneerror=0)
     _shifted(esp, "Clear...")
-    _shifted(esp, "Confirm clear")
+    _confirm(esp, "Confirm clear")
     esp.wait_state(sceneready=1, sceneused=_used(2, False), sceneerror=0)
     esp.perform()

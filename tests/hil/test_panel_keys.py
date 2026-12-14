@@ -89,20 +89,37 @@ def test_empty_softkey_slot_does_nothing(at_perform):
     esp.wait_state(shift="0")
 
 
-@pytest.mark.esp32
+@pytest.mark.both
 def test_shift_then_softkey_fires_the_shifted_row_once(at_perform):
     esp = at_perform
+    slot, bit = 8, 1 << 7  # the last Scene slot: rarely occupied
     esp.open_mode("Play", "Mixer")
-    esp.page("SCENE", 1)
-    esp.wait_state(scene=1)
-    esp.key("SHIFT")  # the Mixer's Shift row carries the Scene slot keys
+    esp.page("SCENES")  # Scenes view: Shift row carries Clear...
+    esp.page("SCENE", slot)
+    st = esp.wait_state(scene=slot, sceneready=1)
+    if not int(st["sceneused"]) & bit:
+        esp.softkey("Store")
+        esp.wait_state(
+            sceneready=1,
+            sceneused=lambda n: int(n) & bit,
+            sceneerror=0,
+        )
+    esp.key("SHIFT")  # Clear... is the Shift row's one key
     st = esp.wait_state(shift="1")
-    idx, enabled, _ = esp.softkeys(st)["Slot >"]
+    idx, enabled, _ = esp.softkeys(st)["Clear..."]
     assert enabled
     esp.key(f"SOFT{idx + 1}")
-    # The shifted action ran and Shift unstuck itself.
-    esp.wait_state(scene=2, shift="0")
-    esp.page("SCENE", 1)
+    # The shifted action ran once (it armed a prompt, nothing was cleared
+    # yet) and Shift unstuck itself.
+    st = esp.wait_state(shift="0")
+    assert "Confirm clear" in esp.softkeys(st), st
+    assert int(st["sceneused"]) & bit, st
+    esp.softkey("Confirm clear")  # leave the slot as a fresh run finds it
+    esp.wait_state(
+        sceneready=1,
+        sceneused=lambda n: not int(n) & bit,
+        sceneerror=0,
+    )
 
 
 @pytest.mark.esp32

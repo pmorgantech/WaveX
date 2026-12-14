@@ -74,16 +74,20 @@ struct Setting {
     std::function<void()> onActivate;
 
     bool editable() const { return kind == SettingKind::Value; }
+
+    /// The encoder can come to rest here: a value to change, or an action to run.
+    bool selectable() const { return editable() || (kind == SettingKind::Info && onActivate); }
 };
 
 /**
  * @brief Settings page: a two-column grid of row-cards, encoder- and
  *        touch-edited.
  *
- * Rows are `Setting`s. Editable ones adjust with the encoder while in edit
- * mode, or directly via their control's touch target; `Info`, `Unimplemented`
- * and `Section` rows are skipped by the selection entirely, so the encoder
- * cannot come to rest on something it cannot change.
+ * Rows are `Setting`s. NAV_A walks the rows and NAV_B changes the focused row's
+ * value (there is no edit mode); a push flips a two-value row or runs an action
+ * row. Touch works on each row's own control. `Unimplemented` and `Section`
+ * rows, and `Info` rows with no action, are skipped by the selection, so the
+ * encoder cannot come to rest on something it cannot change.
  *
  * Layout is against the navigator's content area (1280x637, less a tab bar
  * when hosted in one that draws its own rather than header chips) - not a
@@ -198,7 +202,6 @@ class UISettingsPage : public UIPage {
     std::string title_;
     std::vector<Setting> settings_;
     int selectedSetting_ = -1;  ///< -1 when the page has no editable row
-    bool editingValue_ = false;
 
     lv_obj_t* list_ = nullptr;
     /// One row-card per setting, indexed with settings_ (nullptr for a
@@ -217,6 +220,8 @@ class UISettingsPage : public UIPage {
 
     /// True when at least one row can be edited.
     bool hasEditableRow() const;
+    /// True when at least one row can be selected (changed or run).
+    bool hasSelectableRow() const;
 
     /**
      * @brief Rebuild the settings grid display.
@@ -234,7 +239,8 @@ class UISettingsPage : public UIPage {
     void moveSelection(int delta);
 
     void adjustValue(int delta);
-    void toggleEditMode();
+    /// Push: flip a two-value row, or run an action row.
+    void activateSelection();
     void updateSetting(int settingIndex, int newValue);
 
     /// Renders one row's value/control text into `out` (Value rows only need

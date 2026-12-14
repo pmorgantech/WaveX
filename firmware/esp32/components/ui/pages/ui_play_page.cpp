@@ -123,6 +123,9 @@ const ParamSpec kParams[static_cast<size_t>(UIPlayPage::Param::kCount)] = {
     // rather than sending MSG_CONTROL_CHANGE, since it addresses which
     // Track a note-on goes out on, not a voice parameter value.
     {"TRACK", 0},
+    // Transpose of the pad/key root: page-local, nothing rides the wire.
+    {"OCTAVE", 0},
+    {"SEMI", 0},
 };
 
 // Mirrors the Daisy's own mapping so the number on screen is the number the
@@ -414,6 +417,17 @@ void UIPlayPage::buildParamColumn(lv_obj_t* parent) {
     valueTileHideFill(semi_tile_);
     valueTileHideFill(velocity_tile_);
     valueTileHideFill(latch_tile_);
+
+    // Octave and Semi are encoder fields (NAV_A selects, NAV_B changes), so a drag on their
+    // tiles is the touch route to the same step.
+    valueTileSetOnAdjust(octave_tile_, [this](int steps) {
+        current_param_ = Param::Octave;
+        stepParam(steps > 0 ? 1 : -1);
+    });
+    valueTileSetOnAdjust(semi_tile_, [this](int steps) {
+        current_param_ = Param::Semitone;
+        stepParam(steps > 0 ? 1 : -1);
+    });
 }
 
 void UIPlayPage::buildPads(lv_obj_t* tab) {
@@ -678,22 +692,22 @@ void UIPlayPage::refreshBindingStatus() {
 // --- parameters ------------------------------------------------------------
 
 void UIPlayPage::onInput(const InputEvent& evt) {
-    // The encoder is what makes "hold a note and sweep" physically possible on
-    // a single-touch panel. delta is already signed AND the event type names
-    // the sign, so take the magnitude and let the type supply direction -
-    // reading delta directly is how the sample edit page shipped inverted
-    // (roadmap 1.5.2 item 5).
-    switch (evt.type) {
-        case InputType::EncoderRight:
-        case InputType::EncoderUp:
-            stepParam(+1);
-            break;
-        case InputType::EncoderLeft:
-        case InputType::EncoderDown:
-            stepParam(-1);
-            break;
-        default:
-            break;
+    // NAV_A (EncoderLeft / EncoderRight) selects the field, one per event; NAV_B (EncoderUp /
+    // EncoderDown) changes it (navigation conventions, 2026-12-13). Both encoders used to
+    // step the value, because the encoder could not be verified without hardware and the
+    // Value -/+ keys were the fallback; the encoders have since been verified on the panel
+    // (HIL esp.enc / esp.enc_b), so the reason is gone.
+    //
+    // Direction is the event type's, so take the sign through steps() rather than reading
+    // delta (reading it directly is how the sample edit page shipped inverted, roadmap 1.5.2
+    // item 5).
+    if (evt.type == InputType::EncoderLeft || evt.type == InputType::EncoderRight) {
+        selectParam(evt.steps() > 0 ? 1 : -1);
+    } else if (evt.isNavBTurn()) {
+        stepParam(evt.steps());
+    } else if (evt.isPush() && arpTab() && (arp_field_ == 0 || arp_field_ == 5)) {
+        // A push flips an on/off Arp field (ENABLE, LATCH).
+        adjustArp(arp_field_, arp_.Value(arp_field_) ? -1 : 1);
     }
 }
 
@@ -723,6 +737,11 @@ void UIPlayPage::stepParam(int direction, int divisor) {
     // Track is a 0..15 Track index, not a continuous CC value - one
     // detent per step, and nothing rides the wire (it only takes effect on
     // the next note-on/off, sent locally from press()/release()).
+    if (current_param_ == Param::Octave || current_param_ == Param::Semitone) {
+        setRoot(root_note_ + direction * (current_param_ == Param::Octave ? 12 : 1));
+        refreshParamLabel();
+        return;
+    }
     if (current_param_ == Param::Track) {
         const uint8_t track = getCurrentTrack();
         int v = static_cast<int>(track) + direction;
@@ -760,7 +779,7 @@ void UIPlayPage::stepParam(int direction, int divisor) {
 }
 
 bool UIPlayPage::parameterReady() const {
-    return current_param_ == Param::Track ||
+    return current_param_ >= Param::Track ||
            (inter_mcu_backend_link_alive() && controls_.Track() == currentTrack() &&
             controls_.Ready(static_cast<unsigned>(current_param_), lv_tick_get()));
 }
@@ -837,7 +856,11 @@ void UIPlayPage::refreshPadTiles() {
     // shared current-Track store, so param_value_[Track] is never read.
     const uint16_t raw = current_param_ == Param::Track ? getCurrentTrack() : param_value_[i];
     char value[24];
-    if (parameterReady())
+    if (current_param_ == Param::Octave)
+        snprintf(value, sizeof(value), "%d", root_note_ / 12 - 1);
+    else if (current_param_ == Param::Semitone)
+        snprintf(value, sizeof(value), "%d", root_note_ % 12);
+    else if (parameterReady())
         FormatParamValue(current_param_, raw, value, sizeof(value));
     else
         snprintf(value, sizeof(value), "--");
@@ -846,7 +869,7 @@ void UIPlayPage::refreshPadTiles() {
         lv_label_set_text(param_tile_.label, kParams[i].label);
     valueTileSetValue(param_tile_, value);
     valueTileSetFocus(param_tile_, true);
-    if (current_param_ == Param::Track || !parameterReady()) {
+    if (current_param_ >= Param::Track || !parameterReady()) {
         valueTileHideFill(param_tile_);
     } else {
         valueTileSetFill(param_tile_, static_cast<float>(raw) / 65535.0f);
@@ -859,6 +882,8 @@ void UIPlayPage::refreshPadTiles() {
     valueTileSetValue(octave_tile_, buf);
     snprintf(buf, sizeof(buf), "%d", root_note_ % 12);
     valueTileSetValue(semi_tile_, buf);
+    valueTileSetFocus(octave_tile_, current_param_ == Param::Octave);
+    valueTileSetFocus(semi_tile_, current_param_ == Param::Semitone);
 
     snprintf(buf, sizeof(buf), "%d", (int)velocity_);
     valueTileSetValue(velocity_tile_, buf);
@@ -919,23 +944,19 @@ PanelPageLeds UIPlayPage::panelLeds() const {
     return result;
 }
 
+// Perform: view (0) Pads/Keys, Arp On/Off (1), All Off (4), Latch (5). The encoders choose and
+// change the field, including Octave and Semi, so there are no < Param / Param >, Value -/+ or
+// transpose keys. All Off (panic) stays on the normal row, one press. Shift is empty.
+// Arp: the one key is Arp On/Off (5); the encoders walk and change its eight fields.
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     if (arpTab()) {
-        keys[1] = {"< Param", [this] { selectParam(-1); }};
-        keys[2] = {"Param >", [this] { selectParam(1); }};
-        keys[3] = {"Value -",
-                   [this] { adjustArp(arp_field_, -1); },
-                   arp_.Editable(),
-                   "Reading performance"};
-        keys[4] = {"Value +",
-                   [this] { adjustArp(arp_field_, 1); },
-                   arp_.Editable(),
-                   "Reading performance"};
         keys[5] = {arp_.Value(0) ? "Arp Off" : "Arp On",
                    [this] { toggleArp(); },
                    arp_.Editable(),
-                   "Reading performance"};
+                   "Reading performance",
+                   false,
+                   SoftkeyRole::Primary};
         keys[5].active = arp_.Valid() && arp_.Value(0);
         return keys;
     }
@@ -943,13 +964,17 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
     keys[0] = {s_keys_surface ? "Pads" : "Keys", [this] {
                    tabGroupSetActive(tabview_, s_keys_surface ? kPadsIndex : kKeysIndex, true);
                }};
-    keys[1] = {"< Param", [this]() { selectParam(-1); }};
-    keys[2] = {"Param >", [this]() { selectParam(+1); }};
-    // Value -/+ duplicate the encoder deliberately: the encoder is the one part
-    // of this page that cannot be verified without hardware, and a surface
-    // whose only input path might not work is worse than a redundant one.
-    keys[3] = {"Value -", [this]() { stepParam(-1); }};
-    keys[4] = {"Value +", [this]() { stepParam(+1); }};
+    keys[1] = {arp_.Value(0) ? "Arp Off" : "Arp On",
+               [this] { toggleArp(); },
+               inter_mcu_backend_link_alive() && arp_.Editable(),
+               "Reading performance"};
+    keys[1].active = arp_.Valid() && arp_.Value(0);
+    // Panic. Cheap insurance while this page is the only note source: a stuck
+    // voice with no way to release it is otherwise a reboot. One press, no Shift.
+    keys[4] = {"All Off", [this]() {
+                   releaseAll();
+                   refreshKeys();
+               }};
     keys[5] = {latch_ ? "Latch Off" : "Latch On", [this]() {
                    latch_ = !latch_;
                    if (!latch_) {
@@ -958,32 +983,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
                    refreshKeys();
                    UINavigator::instance().refreshSoftkeys();
                }};
-    for (int i: {3, 4}) {
-        keys[i].enabled = parameterReady();
-        keys[i].why = "Waiting for sound values, or value outside Play range";
-    }
     keys[5].active = latch_;
     return keys;
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getShiftedSoftkeys() {
-    std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {arp_.Value(0) ? "Arp Off" : "Arp On",
-               [this] { toggleArp(); },
-               inter_mcu_backend_link_alive() && arp_.Editable(),
-               "Reading performance"};
-    keys[0].active = arp_.Valid() && arp_.Value(0);
-    keys[1] = {"Oct -", [this]() { setRoot(root_note_ - 12); }};
-    keys[2] = {"Oct +", [this]() { setRoot(root_note_ + 12); }};
-    keys[3] = {"Semi -", [this]() { setRoot(root_note_ - 1); }};
-    keys[4] = {"Semi +", [this]() { setRoot(root_note_ + 1); }};
-    // Panic. Cheap insurance while this page is the only note source: a stuck
-    // voice with no way to release it is otherwise a reboot.
-    keys[5] = {"All Off", [this]() {
-                   releaseAll();
-                   refreshKeys();
-               }};
-    return keys;
+    return {};  // nothing here is rare or destructive: everything is on the normal row
 }
 
 void UIPlayPage::onTrackChanged() {

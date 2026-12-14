@@ -133,7 +133,10 @@ TEST_F(PlayPageTest, DeferredKeysBuildOnceAndTabSwitchReleasesHeldNotes) {
     ASSERT_NE(tabs, nullptr);
     auto* keys = lv_obj_get_child(lv_tabview_get_content(tabs), 1);
     EXPECT_EQ(lv_obj_get_child_count(keys), 0u);
-    page->getShiftedSoftkeys()[2].onPress();  // Transpose before Keys exists.
+    // Transpose before Keys exists: NAV_A twice reaches OCTAVE, NAV_B steps it.
+    page->onInput({wavex_ui::InputType::EncoderLeft});
+    page->onInput({wavex_ui::InputType::EncoderLeft});
+    page->onInput({wavex_ui::InputType::EncoderUp});
     Select(1);
     const auto count = lv_obj_get_child_count(keys);
     EXPECT_GE(count, 25u);
@@ -173,7 +176,7 @@ TEST_F(PlayPageTest, AllOffRetriesRejectedRelease) {
     off_result = -1;
     lv_obj_send_event(key, LV_EVENT_RELEASED, nullptr);
     off_result = ESP_OK;
-    page->getShiftedSoftkeys()[5].onPress();
+    page->getSoftkeys()[4].onPress();  // All Off, on the normal row
     EXPECT_EQ(off_notes.size(), 2u);
 }
 TEST_F(PlayPageTest, RejectedPressDoesNotBecomeHeld) {
@@ -221,15 +224,15 @@ bool inter_mcu_get_modulator(WaveX::Protocol::VoiceModSyncMessage* out) {
     return true;
 }
 TEST_F(PlayPageTest, FirstControlStepUsesBackendValueAndTrackChangeWaitsForReadback) {
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     ASSERT_EQ(controls.size(), 1u);
     EXPECT_NEAR(controls.back().value, 21845 + 1023, 1);
     wavex_ui::setCurrentTrack(1);
     page->onTrackChanged();
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     EXPECT_EQ(controls.size(), 1u);
     Draw();
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     ASSERT_EQ(controls.size(), 2u);
     EXPECT_EQ(controls.back().channel, 1);
     EXPECT_NEAR(controls.back().value, 43690 + 1023, 1);
@@ -263,7 +266,7 @@ TEST_F(PlayPageTest, UnboundTrackRequestsNothingAndKnobsStayUnavailable) {
     Draw();
     EXPECT_TRUE(edit_requests.empty());
     EXPECT_TRUE(mod_requests.empty());
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     EXPECT_TRUE(controls.empty());
 }
 TEST_F(PlayPageTest, ReadbackForAReusedVoiceSlotIsIgnored) {
@@ -275,18 +278,18 @@ TEST_F(PlayPageTest, ReadbackForAReusedVoiceSlotIsIgnored) {
     filter_reply.voice_id += 1;  // the slot now holds another Voice
     respond_controls = true;
     Draw();
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     EXPECT_TRUE(controls.empty());
 }
 TEST_F(PlayPageTest, MissingAndDisconnectedReadbackCannotAuthorizeEdits) {
     respond_controls = false;
     wavex_ui::setCurrentTrack(1);
     page->onTrackChanged();
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     EXPECT_TRUE(controls.empty());
     link_alive = false;
     Draw();
-    page->getSoftkeys()[4].onPress();
+    page->onInput({wavex_ui::InputType::EncoderUp});
     EXPECT_TRUE(controls.empty());
 }
 
@@ -331,7 +334,7 @@ TEST_F(PlayPageTest, ArpIsItsOwnViewAndTogglingKeepsPadsAndKeysPlayable) {
     EXPECT_EQ(on_notes.size(), 1u);
     EXPECT_EQ(off_notes, on_notes);
     Select(0);
-    page->getShiftedSoftkeys()[0].onPress();
+    page->getSoftkeys()[1].onPress();
     Draw();
     EXPECT_FALSE(arp_sets.back().value.enabled);
 
@@ -362,7 +365,7 @@ TEST_F(PlayPageTest, PerformHasAPadsKeysToggleAndNeitherViewHasABackSoftkey) {
     page->getSoftkeys()[0].onPress();
     Draw();
     EXPECT_EQ(page->getSoftkeys()[0].label, "Keys");
-    for (const auto& key: page->getShiftedSoftkeys())
+    for (const auto& key: page->getSoftkeys())
         EXPECT_NE(key.label, "Back");
     wavex_ui::UINavigator::instance().pop();
     page = wavex_ui::createArpPage();
@@ -384,22 +387,22 @@ TEST_F(PlayPageTest, StaleReadbackAndReconnectCannotEditAnotherTrack) {
     arp_reply = old_reply;
     respond_arp = true;
     Draw();
-    EXPECT_FALSE(page->getShiftedSoftkeys()[0].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     Draw();
     Draw();  // fresh correlated GET for Track 8
     Draw();  // accept its response on the next service tick
-    ASSERT_TRUE(page->getShiftedSoftkeys()[0].enabled);
-    page->getShiftedSoftkeys()[0].onPress();
+    ASSERT_TRUE(page->getSoftkeys()[1].enabled);
+    page->getSoftkeys()[1].onPress();
     Draw();
     ASSERT_FALSE(arp_sets.empty());
     EXPECT_EQ(arp_sets.back().track, 7);
     link_alive = false;
     Draw();
-    EXPECT_FALSE(page->getShiftedSoftkeys()[0].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     link_alive = true;
     Draw();
     Draw();
-    EXPECT_TRUE(page->getShiftedSoftkeys()[0].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
 }
 
 TEST_F(PlayPageTest, ArpTimeoutRecoversThroughReadWithoutReplayingMutation) {
@@ -411,10 +414,102 @@ TEST_F(PlayPageTest, ArpTimeoutRecoversThroughReadWithoutReplayingMutation) {
     ticks += 5100;
     Draw();
     EXPECT_TRUE(page->canLeave());
-    EXPECT_FALSE(page->getShiftedSoftkeys()[0].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     respond_arp = true;
     for (int i = 0; i < 5; ++i)
         Draw();
-    EXPECT_TRUE(page->getShiftedSoftkeys()[0].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     EXPECT_EQ(arp_sets.size(), 1u);
+}
+
+// Navigation conventions (2026-12-13): NAV_A selects the field, NAV_B changes it. Neither
+// Value -/+, < Param / Param > nor the transpose pairs exist.
+TEST_F(PlayPageTest, NavASelectsTheFieldAndNavBChangesIt) {
+    Draw();
+    Draw();
+    // Cutoff is selected: NAV_A does not change its value ...
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    EXPECT_TRUE(controls.empty());
+    // ... one event moves one field (now ATTACK), and NAV_B sends its value.
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    ASSERT_EQ(controls.size(), 1u);
+    EXPECT_EQ(controls.back().parameter, WaveX::Protocol::PARAM_ENVELOPE_ATTACK);
+    Draw();
+    Draw();                                              // the edit's readback unlocks the group
+    page->onInput({wavex_ui::InputType::EncoderRight});  // DECAY
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    ASSERT_EQ(controls.size(), 2u);
+    EXPECT_EQ(controls.back().parameter, WaveX::Protocol::PARAM_ENVELOPE_DECAY);
+}
+
+TEST_F(PlayPageTest, NavAWalksTrackOctaveAndSemiAndNavBChangesTheTranspose) {
+    using wavex_ui::InputType;
+    for (int i = 0; i < 6; ++i)
+        page->onInput({InputType::EncoderRight});  // TRACK
+    page->onInput({InputType::EncoderUp});
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 1);
+    page->onInput({InputType::EncoderRight});  // OCTAVE: pads start on the first kit pad
+    auto* pad = FindType(lv_obj_get_child(lv_tabview_get_content(tabs), 0), &lv_button_class);
+    ASSERT_NE(pad, nullptr);
+    lv_obj_send_event(pad, LV_EVENT_PRESSED, nullptr);
+    lv_obj_send_event(pad, LV_EVENT_RELEASED, nullptr);
+    const int base = on_notes.back();
+    page->onInput({InputType::EncoderUp});
+    lv_obj_send_event(pad, LV_EVENT_PRESSED, nullptr);
+    lv_obj_send_event(pad, LV_EVENT_RELEASED, nullptr);
+    EXPECT_EQ(on_notes.back(), base + 12);
+    page->onInput({InputType::EncoderRight});  // SEMI
+    page->onInput({InputType::EncoderDown});
+    lv_obj_send_event(pad, LV_EVENT_PRESSED, nullptr);
+    lv_obj_send_event(pad, LV_EVENT_RELEASED, nullptr);
+    EXPECT_EQ(on_notes.back(), base + 11);
+}
+
+TEST_F(PlayPageTest, PerformKeysHaveNoPairsAndAllOffStaysOnTheNormalRow) {
+    const auto keys = page->getSoftkeys();
+    for (const auto& key: keys) {
+        for (const char* gone:
+             {"< Param", "Param >", "Value -", "Value +", "Oct -", "Oct +", "Semi -", "Semi +"})
+            EXPECT_NE(key.label, gone);
+    }
+    EXPECT_EQ(keys[0].label, "Keys");
+    EXPECT_EQ(keys[1].label, "Arp On");
+    EXPECT_EQ(keys[4].label, "All Off");
+    EXPECT_EQ(keys[5].label, "Latch On");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    // One press releases a held pad.
+    auto* pad = FindType(lv_obj_get_child(lv_tabview_get_content(tabs), 0), &lv_button_class);
+    page->getSoftkeys()[5].onPress();  // Latch On: the pad stays down after release
+    lv_obj_send_event(pad, LV_EVENT_PRESSED, nullptr);
+    lv_obj_send_event(pad, LV_EVENT_RELEASED, nullptr);
+    EXPECT_TRUE(off_notes.empty());
+    page->getSoftkeys()[4].onPress();
+    EXPECT_EQ(off_notes, on_notes);
+}
+
+TEST_F(PlayPageTest, ArpViewEncodersSelectAndChangeAndPushFlipsOnOffFields) {
+    using wavex_ui::InputType;
+    wavex_ui::UINavigator::instance().pop();
+    page = wavex_ui::createArpPage();
+    wavex_ui::UINavigator::instance().push(page);
+    Draw();
+    Draw();
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[5].label, "Arp On");
+    for (unsigned i = 0; i < 5; ++i)
+        EXPECT_TRUE(keys[i].label.empty()) << i;
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    // ENABLE is selected; a push turns it on.
+    page->onInput({InputType::ButtonPress, static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush)});
+    Draw();
+    ASSERT_FALSE(arp_sets.empty());
+    EXPECT_TRUE(arp_sets.back().value.enabled);
+    // NAV_A moves to MODE, NAV_B changes it.
+    page->onInput({InputType::EncoderRight});
+    page->onInput({InputType::EncoderUp});
+    Draw();
+    EXPECT_EQ(arp_sets.back().value.mode, 1);
 }

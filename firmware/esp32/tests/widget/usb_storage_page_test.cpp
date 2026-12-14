@@ -210,3 +210,22 @@ TEST_F(UsbStoragePageTest, NoBackSoftkeyOnEitherRow) {
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
 }
+
+// NAV_B turns the listing's pages; there are no Previous / Next keys (the encoders walk).
+TEST_F(UsbStoragePageTest, NavBPagesTheListingAndThereAreNoPreviousNextKeys) {
+    Ready();
+    for (const auto& key: page->getSoftkeys()) {
+        EXPECT_NE(key.label, "Previous");
+        EXPECT_NE(key.label, "Next");
+    }
+    status.more = 1;
+    status.page = 0;
+    Advance(7);
+    mutations.clear();
+    page->onInput({wavex_ui::InputType::EncoderDown});  // first page: nothing before it
+    EXPECT_TRUE(mutations.empty());
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, USB_STORAGE_BROWSE);
+    EXPECT_EQ(mutations[0].page, 1u);
+}

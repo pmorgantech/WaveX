@@ -215,7 +215,6 @@ class UICvCalPage : public UISettingsPage {
 
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[1] = {editingValue_ ? "Done" : "Edit", [this]() { toggleEditMode(); }};
         keys[2] = {s_test_active ? "Stop test" : "Start test", []() {
                        s_test_active = !s_test_active;
                        SendTest();

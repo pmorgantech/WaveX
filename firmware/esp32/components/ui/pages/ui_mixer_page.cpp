@@ -272,6 +272,8 @@ void UIMixerPage::onEnter(lv_obj_t* parent) {
     first_ = getCurrentTrack() < 8 ? 0 : 8;
     selected_ = getCurrentTrack() - first_;
     pan_focus_ = false;
+    scenes_view_ = false;
+    buildScenesPanel();
     alive_ = inter_mcu_backend_link_alive();
     solo_sync_ = true;
     meter_sub_at_ = lv_tick_get() - 1000;
@@ -292,9 +294,63 @@ void UIMixerPage::onExit() {
     timer_ = nullptr;
     if (root_)
         lv_obj_delete(root_);
-    root_ = hint_ = nullptr;
+    root_ = hint_ = scenes_panel_ = nullptr;
+    scene_buttons_ = {};
     strips_ = {};
     pending_ = false;
+}
+void UIMixerPage::buildScenesPanel() {
+    constexpr int kCols = 4, kBtnW = 232, kBtnH = 110, kGap = 12, kPad = 20, kTitleH = 40;
+    constexpr int w = kCols * kBtnW + (kCols - 1) * kGap + 2 * kPad;
+    constexpr int h = kTitleH + 2 * kBtnH + kGap + 2 * kPad;
+    scenes_panel_ = cardCreate(root_, (UI_CONTENT_WIDTH - w) / 2, (kCardH - h) / 2, w, h);
+    lv_obj_add_flag(scenes_panel_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t* title = lv_label_create(scenes_panel_);
+    lv_obj_set_style_text_font(title, UI_FONT_TITLE, 0);
+    lv_obj_set_style_text_color(title, UI_COLOR_FG, 0);
+    lv_label_set_text(title, "SCENES");
+    lv_obj_set_pos(title, kPad, kPad - 4);
+    for (uint8_t i = 0; i < scene_buttons_.size(); ++i) {
+        auto& scene = scene_buttons_[i];
+        scene.owner = this;
+        scene.slot = i;
+        scene.button = lv_button_create(scenes_panel_);
+        lv_obj_remove_style_all(scene.button);
+        lv_obj_set_pos(scene.button,
+                       kPad + (i % kCols) * (kBtnW + kGap),
+                       kPad + kTitleH + (i / kCols) * (kBtnH + kGap));
+        lv_obj_set_size(scene.button, kBtnW, kBtnH);
+        lv_obj_set_style_bg_opa(scene.button, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(scene.button, UI_COLOR_CARD_ALT, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(scene.button, UI_COLOR_ACCENT, LV_STATE_CHECKED);
+        lv_obj_set_style_radius(scene.button, 8, 0);
+        scene.label = lv_label_create(scene.button);
+        lv_obj_set_style_text_font(scene.label, UI_FONT_BODY, 0);
+        lv_obj_set_style_text_color(scene.label, UI_COLOR_FG, 0);
+        lv_obj_set_style_text_color(scene.label, UI_COLOR_ACCENT_FG, LV_STATE_CHECKED);
+        lv_label_set_text(scene.label, "");
+        lv_obj_center(scene.label);
+        lv_obj_add_event_cb(
+            scene.button,
+            [](lv_event_t* e) {
+                auto& slot = *static_cast<SceneButton*>(lv_event_get_user_data(e));
+                slot.owner->scenes_.select(slot.slot);
+                slot.owner->render();
+                UINavigator::instance().refreshSoftkeys();
+            },
+            LV_EVENT_CLICKED,
+            &scene);
+    }
+}
+void UIMixerPage::showScenes(bool on) {
+    scenes_view_ = on;
+    scenes_.select(scenes_.slot());  // leaving or entering disarms a pending replace / clear
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIMixerPage::walk(int delta) {
+    const int count = static_cast<int>(strips_.size());
+    select(static_cast<uint8_t>((selected_ + delta + count) % count));
 }
 void UIMixerPage::reset() {
     for (uint8_t i = 0; i < strips_.size(); ++i)
@@ -450,6 +506,23 @@ void UIMixerPage::event(lv_event_t* e) {
     else if (obj == strip.slider)
         page.pan_focus_ = false;
     page.select(strip.index);
+    if (obj == strip.pan && strip.index != 8) {
+        // Touch reaches pan where the encoder does: a tap on the bar sets the pan under the
+        // finger, to 5 % and snapping to centre.
+        if (auto* indev = lv_indev_active()) {
+            lv_point_t point;
+            lv_indev_get_point(indev, &point);
+            lv_area_t box;
+            lv_obj_get_coords(obj, &box);
+            if (const int width = lv_area_get_width(&box); width > 0) {
+                const int raw = (point.x - box.x1) * 200 / width - 100;
+                const int pan = std::clamp((raw + (raw < 0 ? -2 : 2)) / 5 * 5, -100, 100);
+                page.set(strip.index,
+                         MIX_OP_SET_PAN,
+                         pan == 0 ? 32768 : WaveX::Mix::PanToWire(static_cast<float>(pan) / 100));
+            }
+        }
+    }
     if (obj == strip.mute && strip.model.Ready())
         page.set(strip.index, MIX_OP_SET_MUTE, !strip.model.State().mute);
     else if (obj == strip.solo)
@@ -534,9 +607,11 @@ void UIMixerPage::render() {
     const uint32_t now = lv_tick_get();
     char scene[40], line[200];
     scenes_.describe(scene, sizeof(scene), now);
-    const char* base = pan_focus_
-                           ? "Pan / balance: turn encoder or use - / +"
-                           : "Level: drag and release fader, or turn encoder for 0.5 dB steps";
+    const char* base = scenes_view_ ? "Turn an encoder or tap to choose a Scene; push recalls it"
+                       : pan_focus_
+                           ? "Pan: turn the right encoder, tap the bar; push returns to level"
+                           : "Left encoder chooses the strip, right sets level (push: pan), or "
+                             "drag the fader";
     if (scenes_.message()[0])
         std::snprintf(line, sizeof(line), "%s   |   %s", scene, scenes_.message());
     else if (scenes_.confirmed(now) && scenes_.status().busy)
@@ -548,19 +623,73 @@ void UIMixerPage::render() {
     else
         std::snprintf(line, sizeof(line), "%s   |   %s", scene, base);
     text(hint_, !alive_ ? "Audio engine disconnected" : line);
+    if (scenes_panel_) {
+        if (lv_obj_has_flag(scenes_panel_, LV_OBJ_FLAG_HIDDEN) == scenes_view_) {
+            if (scenes_view_)
+                lv_obj_remove_flag(scenes_panel_, LV_OBJ_FLAG_HIDDEN);
+            else
+                lv_obj_add_flag(scenes_panel_, LV_OBJ_FLAG_HIDDEN);
+        }
+        const auto& status = scenes_.status();
+        for (const auto& scene: scene_buttons_) {
+            char name[48];
+            if (!scenes_.confirmed(now))
+                std::snprintf(name, sizeof(name), "%u", scene.slot + 1u);
+            else if (status.used_mask & (1u << scene.slot))
+                std::snprintf(
+                    name, sizeof(name), "%u  %.23s", scene.slot + 1u, status.names[scene.slot]);
+            else
+                std::snprintf(name, sizeof(name), "%u  (empty)", scene.slot + 1u);
+            text(scene.label, name);
+            state(scene.button, LV_STATE_CHECKED, scene.slot == scenes_.slot());
+        }
+    }
     uint32_t soft = selected_ | (static_cast<uint32_t>(first_) << 4) | (pan_focus_ ? 256u : 0u) |
                     (alive_ ? 512u : 0u) | (strips_[selected_].model.Ready() ? 1024u : 0u) |
                     (mixerSolo.Active() ? 2048u : 0u) | (scenes_.ready(now) ? 4096u : 0u) |
                     (scenes_.used() ? 8192u : 0u) | (scenes_.pending() ? 16384u : 0u) |
-                    (static_cast<uint32_t>(scenes_.slot()) << 16);
+                    (static_cast<uint32_t>(scenes_.slot()) << 16) | (scenes_view_ ? 1u << 20 : 0u) |
+                    (static_cast<uint32_t>(scenes_.armed()) << 21);
     if (soft_state_ != soft) {
         soft_state_ = soft;
         UINavigator::instance().refreshSoftkeys();
     }
 }
+// Mixer: view (0) Tracks 1-8/9-16, Tracks (1), Clear solos (2), Scenes (3), Master (5). The
+// left encoder chooses the strip (Tracks, then Master), the right one changes the focused level
+// or pan, and a push flips between them, so there are no Level/Pan -/+ keys. Scenes is a view:
+// Mixer (0) returns, Recall (1), Store (5); Clear... is rare and sits on its Shift row. A
+// replace or clear asks for a second press as a prompt: Cancel (0), Confirm (5).
 std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    const bool ready = alive_ && strips_[selected_].model.Ready();
+    if (scenes_view_) {
+        const uint32_t now = lv_tick_get();
+        const bool ready = scenes_.ready(now);
+        const uint8_t armed = scenes_.armed();
+        if (armed == WaveX::Protocol::SCENE_STORE || armed == WaveX::Protocol::SCENE_CLEAR) {
+            keys[0] = {"Cancel", [this] { showScenes(true); }};
+            const bool clear = armed == WaveX::Protocol::SCENE_CLEAR;
+            keys[5] = {clear ? "Confirm clear" : "Confirm store",
+                       [this, clear] { sceneOp(clear ? 2 : 0); },
+                       ready,
+                       "Waiting for Scene status",
+                       false,
+                       clear ? SoftkeyRole::Destructive : SoftkeyRole::Primary};
+            return keys;
+        }
+        keys[0] = {"Mixer", [this] { showScenes(false); }};
+        keys[1] = {"Recall",
+                   [this] { sceneOp(1); },
+                   ready && scenes_.used(),
+                   "Select an occupied Scene; wait for any queued recall"};
+        keys[5] = {"Store",
+                   [this] { sceneOp(0); },
+                   ready,
+                   "Waiting for Scene status",
+                   false,
+                   SoftkeyRole::Primary};
+        return keys;
+    }
     // Slot 0 names the half of the Tracks a press will show.
     keys[0] = {first_ ? "Tracks 1-8" : "Tracks 9-16", [this] { page(); }};
     keys[1] = {"Tracks", [] {
@@ -568,38 +697,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
                }};
     keys[2] = {
         "Clear solos", [this] { clearSolos(); }, alive_ && mixerSolo.Active(), "No solo active"};
-    keys[3] = {pan_focus_ ? "Pan -" : "Level -", [this] { adjust(-1); }, ready, "Reading settings"};
-    keys[4] = {pan_focus_ ? "Pan +" : "Level +", [this] { adjust(1); }, ready, "Reading settings"};
+    keys[3] = {"Scenes", [this] { showScenes(true); }};
     keys[5] = {"Master", [this] { select(8); }, true, "", false, SoftkeyRole::Primary};
     return keys;
 }
-// Scenes are Mixer snapshots (decision 20): Store and Recall the mix in the chosen slot.
-// The slot chooser is Slot -/+ here and the second encoder; the hint line names it.
+// Scenes are Mixer snapshots (decision 20). Clear is destructive, so it is the one Shift key,
+// and only in the Scenes view; it arms a prompt on the normal row.
 std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    const uint32_t now = lv_tick_get();
-    const bool ready = scenes_.ready(now);
-    keys[0] = {scenes_.armed() == WaveX::Protocol::SCENE_STORE ? "Confirm store" : "Store",
-               [this] { sceneOp(0); },
-               ready,
-               "Waiting for Scene status",
-               false,
-               SoftkeyRole::Primary};
-    keys[1] = {"Recall",
-               [this] { sceneOp(1); },
-               ready && scenes_.used(),
-               "Select an occupied Scene; wait for any queued recall"};
-    keys[2] = {"< Slot",
-               [this] { stepScene(-1); },
-               !scenes_.pending() && scenes_.slot() > 0,
-               "First Scene"};
-    keys[3] = {"Slot >",
-               [this] { stepScene(1); },
-               !scenes_.pending() && scenes_.slot() + 1 < SceneSnapshots::kSlots,
-               "Last Scene"};
-    keys[4] = {scenes_.armed() == WaveX::Protocol::SCENE_CLEAR ? "Confirm clear" : "Clear...",
+    if (!scenes_view_ || scenes_.armed() != WaveX::Protocol::SCENE_GET)
+        return keys;
+    keys[4] = {"Clear...",
                [this] { sceneOp(2); },
-               ready && scenes_.used(),
+               scenes_.ready(lv_tick_get()) && scenes_.used(),
                "Select an occupied Scene"};
     keys[4].role = SoftkeyRole::Destructive;
     return keys;
@@ -621,11 +731,20 @@ void UIMixerPage::stepScene(int delta) {
     UINavigator::instance().refreshSoftkeys();
 }
 void UIMixerPage::onInput(const InputEvent& event) {
-    if (event.type == InputType::EncoderRight || event.type == InputType::EncoderLeft)
+    // Strips view: NAV_A chooses the strip, NAV_B changes its level (or pan after a push),
+    // a push flips level and pan. Scenes view: either encoder chooses the slot, a push recalls.
+    const bool left_right =
+        event.type == InputType::EncoderRight || event.type == InputType::EncoderLeft;
+    if (scenes_view_) {
+        if (left_right || event.isNavBTurn())
+            stepScene(event.steps() > 0 ? 1 : -1);
+        else if (event.isPush() && scenes_.ready(lv_tick_get()) && scenes_.used())
+            sceneOp(1);
+    } else if (left_right) {
+        walk(event.steps() > 0 ? 1 : -1);
+    } else if (event.isNavBTurn()) {
         adjust(event.steps());
-    else if (event.type == InputType::EncoderUp || event.type == InputType::EncoderDown)
-        stepScene(event.steps() > 0 ? 1 : -1);  // the second encoder chooses the Scene slot
-    else if (event.type == InputType::EncoderClick || event.type == InputType::ButtonPress) {
+    } else if (event.isPush()) {
         pan_focus_ = selected_ != 8 && !pan_focus_;
         render();
     }
@@ -640,6 +759,7 @@ size_t UIMixerPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "mixmute", model.State().mute);
     const uint32_t now = lv_tick_get();
     const auto& scene = scenes_.status();
+    len = AppendKvInt(out, cap, len, "mixscenes", scenes_view_);
     len = AppendKvInt(out, cap, len, "scene", scenes_.slot() + 1);
     len = AppendKvInt(out, cap, len, "sceneready", scenes_.ready(now));
     len = AppendKvInt(out, cap, len, "scenevalid", scenes_.confirmed(now));
@@ -654,8 +774,13 @@ size_t UIMixerPage::consoleState(char* out, size_t cap, size_t len) {
 bool UIMixerPage::consoleCommand(const char* args, char* reply, size_t cap) {
     char field[12], extra;
     int value;
-    // SCENE <1-8> chooses the slot; SCENESTORE / SCENERECALL / SCENECLEAR act on it (a
-    // replace or clear is two presses, as on the panel).
+    // SCENES / MIXER switch the view; SCENE <1-8> chooses the slot; SCENESTORE / SCENERECALL /
+    // SCENECLEAR act on it (a replace or clear is two presses, as on the panel).
+    if (args && (!std::strcmp(args, "SCENES") || !std::strcmp(args, "MIXER"))) {
+        showScenes(!std::strcmp(args, "SCENES"));
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
     if (args && std::sscanf(args, "SCENE %d %c", &value, &extra) == 1 && value >= 1 &&
         value <= SceneSnapshots::kSlots) {
         scenes_.select(value - 1);

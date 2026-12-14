@@ -35,15 +35,18 @@ namespace wavex_ui {
  */
 class UIPlayPage : public UIPage {
    public:
-    /// Voice parameters editable here, in display order. Cutoff..Release are
+    /// The fields NAV_A walks and NAV_B changes (the encoders, 2026-12-13), in display order.
+    /// Voice parameters first. Cutoff..Release are
     /// the digital-path destinations; values ride MSG_CONTROL_CHANGE and reach
     /// both sounding voices and the next trigger. Track is different - it is
     /// not a voice parameter at all, but which Track (MIDI channel,
     /// 0..15) subsequent note-on/off go out on (roadmap Phase 2.5 item 1,
     /// "retire the fallback": a Track with no sample bound via the Sample
-    /// Manager page just drops the note). It rides the SAME encoder/softkey
-    /// cycle as the others purely so this page does not need a second input
-    /// surface, not because it is a live-voice parameter.
+    /// Manager page just drops the note). It rides the SAME encoder walk as
+    /// the others purely so this page does not need a second input surface,
+    /// not because it is a live-voice parameter. Octave and Semitone are the
+    /// transpose of the pad/key root, local to this page: they ride the walk for
+    /// the same reason, so they need no key pair.
     enum class Param : uint8_t {
         Cutoff,
         Resonance,
@@ -52,6 +55,8 @@ class UIPlayPage : public UIPage {
         Sustain,
         Release,
         Track,
+        Octave,
+        Semitone,
         kCount
     };
 

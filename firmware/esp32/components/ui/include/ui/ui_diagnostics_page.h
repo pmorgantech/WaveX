@@ -3,6 +3,7 @@
 
 #include <lvgl.h>
 
+#include "components/ui_controls.h"
 #include "input_event.h"
 #include "ui_page.h"
 
@@ -151,6 +152,7 @@ class UIDiagnosticsPage : public UIPage {
     // refresh loop and the visible tab drift apart.
     static void onTabChanged(lv_event_t* e);
     void setActiveTab(uint8_t tab);
+    void toggleFrozen();
 
     // Static callbacks
     static void diagnosticsUpdateCallback(void* arg);
@@ -175,6 +177,8 @@ class UIDiagnosticsPage : public UIPage {
 
     // UI elements
     lv_obj_t* tabview;
+    Segmented
+        page_strip_{};  ///< numbered page chooser for touch (the encoders walk the same pages)
     lv_obj_t* tab_body[TAB_COUNT];  // empty containers; populated on first show
     bool tab_built[TAB_COUNT];
     uint8_t active_tab;

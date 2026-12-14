@@ -73,6 +73,7 @@ void UIDiagnosticsPage::resetUiState() {
     memset(midi_cards, 0, sizeof(midi_cards));
     memset(panel_cards, 0, sizeof(panel_cards));
     tabview = nullptr;
+    page_strip_ = Segmented{};
     midi_note = nullptr;
     msg_table = nullptr;
     sample_table = nullptr;
@@ -103,7 +104,10 @@ using namespace wavex_ui::palette;
 // the legacy fixed 305x226 card / 273x14 gauge constants.
 constexpr int kGridGap = 10;
 constexpr int kCardW = (UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - 3 * kGridGap) / 4;  // 306
-constexpr int kCardH = (UI_CONTENT_HEIGHT - 2 * UI_PAGE_PAD - kGridGap) / 2;     // 301
+// The numbered page strip under the grid is the touch route to the seven pages.
+constexpr int kStripH = 40;
+constexpr int kGridH = UI_CONTENT_HEIGHT - kStripH - kGridGap;
+constexpr int kCardH = (kGridH - 2 * UI_PAGE_PAD - kGridGap) / 2;
 constexpr int kColX[4] = {
     UI_PAGE_PAD,
     UI_PAGE_PAD + (kCardW + kGridGap),
@@ -249,6 +253,17 @@ void UIDiagnosticsPage::buildTabs(lv_obj_t* parent) {
     // seven pages are chosen with the Page < / Page > softkeys or the encoder, and the
     // header context line names the one showing. The card grid gets the whole content area.
     tabview = tabGroupCreate(parent, TabBar::Hidden);
+    lv_obj_set_height(tabview, kGridH);
+    page_strip_ = pageStripCreate(parent,
+                                  UI_PAGE_PAD,
+                                  kGridH + kGridGap / 2,
+                                  UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD,
+                                  kStripH,
+                                  static_cast<uint8_t>(TAB_COUNT));
+    segmentedSetOnSelect(page_strip_, [this](int index) {
+        if (index >= 0)
+            setActiveTab(static_cast<uint8_t>(index));
+    });
 
     // Order is the one docs/ui-information-architecture.md §1 pins: the two
     // machines first, then the four subsystem views.
@@ -283,6 +298,7 @@ void UIDiagnosticsPage::buildTabs(lv_obj_t* parent) {
     lv_obj_add_event_cb(tabview, &UIDiagnosticsPage::onTabChanged, LV_EVENT_VALUE_CHANGED, this);
     ensureTabBuilt(active_tab);
     tabGroupSetActive(tabview, active_tab, false);
+    segmentedSetChecked(page_strip_, active_tab);
     refreshContextLine();
 }
 
@@ -291,7 +307,7 @@ void UIDiagnosticsPage::refreshContextLine() {
         "ESP32", "Daisy", "Audio", "Link", "Storage", "MIDI", "Panel"};
     std::snprintf(context_line_,
                   sizeof(context_line_),
-                  "%s %u/%u - Page < > or encoder",
+                  "%s %u/%u - turn an encoder or tap the strip",
                   kTitles[active_tab < TAB_COUNT ? active_tab : 0],
                   static_cast<unsigned>(active_tab) + 1u,
                   static_cast<unsigned>(TAB_COUNT));
@@ -352,6 +368,7 @@ void UIDiagnosticsPage::setActiveTab(uint8_t tab) {
     ensureTabBuilt(tab);
     // Already reacting to the change here, so no event.
     tabGroupSetActive(tabview, tab, false);
+    segmentedSetChecked(page_strip_, tab);
     refreshContextLine();
     // Refresh now rather than waiting for the next timer tick: otherwise a
     // freshly-opened tab shows whatever it was built with for up to a second,
@@ -789,7 +806,7 @@ void UIDiagnosticsPage::onExit() {
 }
 
 void UIDiagnosticsPage::onInput(const InputEvent& evt) {
-    // Read-only, but the encoder walks the seven pages (the same move as Page < / Page >).
+    // Read-only, so both encoders walk the seven pages; a push freezes or resumes the values.
     switch (evt.type) {
         case InputType::EncoderRight:
         case InputType::EncoderUp:
@@ -800,32 +817,26 @@ void UIDiagnosticsPage::onInput(const InputEvent& evt) {
             setActiveTab(static_cast<uint8_t>((active_tab + TAB_COUNT - 1) % TAB_COUNT));
             break;
         default:
+            if (evt.isPush())
+                toggleFrozen();
             break;
     }
 }
 
+void UIDiagnosticsPage::toggleFrozen() {
+    frozen = !frozen;
+    UINavigator::instance().refreshSoftkeys();
+}
+
+// The pages are chosen with the encoders or the numbered strip under the cards (the header
+// strip belongs to the System mode's tabs). Freeze / Live is the view key, slot 0.
 std::array<Softkey, NUM_SOFTKEYS> UIDiagnosticsPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-
-    // Page </> choose which of the seven pages shows: the header strip belongs to the
-    // System mode's tabs, so this page carries its own selector.
-    keys[1] = {"< Page", [this]() {
-                   setActiveTab(static_cast<uint8_t>((active_tab + TAB_COUNT - 1) % TAB_COUNT));
-               }};
-    keys[2] = {"Page >",
-               [this]() { setActiveTab(static_cast<uint8_t>((active_tab + 1) % TAB_COUNT)); }};
     // Freeze: values often change faster than they can be read.
-    keys[3] = {"Freeze", [this]() {
-                   frozen = !frozen;
-                   UINavigator::instance().refreshSoftkeys();
-               }};
+    keys[0] = {frozen ? "Live" : "Freeze", [this]() { toggleFrozen(); }};
     if (active_tab == TAB_PANEL) {
         keys[4] = {"LED walk", [] { PanelLedWalk(); }};
         keys[5] = {"LED all/off", [] { PanelLedAll(); }};
-    }
-
-    if (frozen) {
-        keys[3].label = "Live";
     }
     return keys;
 }

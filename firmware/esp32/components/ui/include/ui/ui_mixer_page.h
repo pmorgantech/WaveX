@@ -37,6 +37,17 @@ class UIMixerPage : public UIPage {
         lv_obj_t* solo = nullptr;
     };
     std::array<Strip, 9> strips_{};
+    // Scenes view: a panel of the eight Scene slots over the strips (the encoders and a tap
+    // choose the slot; there are no < Slot / Slot > keys).
+    struct SceneButton {
+        UIMixerPage* owner = nullptr;
+        uint8_t slot = 0;
+        lv_obj_t* button = nullptr;
+        lv_obj_t* label = nullptr;
+    };
+    std::array<SceneButton, SceneSnapshots::kSlots> scene_buttons_{};
+    lv_obj_t* scenes_panel_ = nullptr;
+    bool scenes_view_ = false;
     lv_obj_t* hint_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     uint16_t track_w_ = 0;  // Track strip card width, cached for pan-marker math in render()
@@ -53,6 +64,9 @@ class UIMixerPage : public UIPage {
     bool solo(uint8_t);
     void clearSolos();
     void adjust(int);
+    void walk(int delta);  ///< NAV_A: the next strip, Tracks then Master
+    void showScenes(bool on);
+    void buildScenesPanel();
     void page();
     void sceneOp(int which);  ///< 0 Store, 1 Recall, 2 Clear
     void stepScene(int delta);

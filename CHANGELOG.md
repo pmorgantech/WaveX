@@ -110,6 +110,24 @@ versioning and release process.
 
 ### Changed
 
+- Perform, Arp, the Mixer, Save Sample As and the settings pages follow the
+  navigation conventions (stage F). On Perform `NAV_A` walks the fields
+  (cutoff, resonance, envelope, Track, and now Octave and Semi) and `NAV_B`
+  changes one; the `< Param` / `Param >`, `Value -` / `Value +`, `Oct` and
+  `Semi` keys are gone, Arp On/Off and All Off move to the normal row (All Off
+  is still one press) and the Shift row is empty. Arp is walked and changed the
+  same way. On the Mixer `NAV_A` chooses the strip and `NAV_B` its level or pan;
+  the `Level` / `Pan -/+` and `< Slot` / `Slot >` keys are gone and Scenes is a
+  view with a panel of eight slots (Recall, Store, and Clear... on Shift). The
+  Save page's `Use Trim/Loop/All`, gain, fades and reverse keys become four rows
+  chosen with `NAV_A` and changed with `NAV_B`, a push or a tap, with Review copy
+  on the normal row and the commit in slot 5. The Display, MIDI, System and
+  Calibrate pages lose Edit / Done: `NAV_A` walks the rows, `NAV_B` changes the
+  value and a push flips a two-value row; MIDI loses `Use Host` / `Use Device`.
+  Pots drops `< Pot` / `Pot >` (Start/Verify/Save is slot 5, Disable is on
+  Shift), the USB import page drops Previous / Next (`NAV_B` turns the pages) and
+  Diagnostics drops `< Page` / `Page >` for either encoder or a numbered strip.
+
 - The Voices, Presets and Banks grids, Bank Files, Projects and Pattern Files
   follow the navigation conventions (stage E). `NAV_A` walks one slot and
   crosses the 16-slot pages; `NAV_B` moves a whole page to the same cell (a

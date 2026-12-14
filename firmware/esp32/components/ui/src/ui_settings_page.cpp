@@ -220,6 +220,15 @@ void UISettingsPage::formatValue(const Setting& s, char* out, size_t out_len) co
     snprintf(out, out_len, "%d", s.value);
 }
 
+bool UISettingsPage::hasSelectableRow() const {
+    for (const auto& s: settings_) {
+        if (s.selectable()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool UISettingsPage::hasEditableRow() const {
     for (const auto& s: settings_) {
         if (s.editable()) {
@@ -262,7 +271,9 @@ void UISettingsPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(list_, lv_pct(100), UI_CONTENT_HEIGHT - UI_HINT_HEIGHT);
 
     hint_ = hintCreate(root_);
-    lv_label_set_text(hint_, "Tap a control, or focus a row with the encoder and click.");
+    lv_label_set_text(hint_,
+                      "Tap a control, or walk the rows with the left encoder and change the "
+                      "value with the right one. Push flips a two-value row.");
 
     // Land the selection on the first row that can actually be edited.
     if (selectedSetting_ < 0 || selectedSetting_ >= static_cast<int>(settings_.size()) ||
@@ -275,8 +286,6 @@ void UISettingsPage::onEnter(lv_obj_t* parent) {
             }
         }
     }
-    editingValue_ = false;
-
     rebuildList();
 }
 
@@ -295,46 +304,34 @@ void UISettingsPage::onExit() {
         steppers_.clear();
         styledRow_ = -1;
     }
-    editingValue_ = false;
 }
 
 void UISettingsPage::onInput(const InputEvent& evt) {
+    // NAV_A walks the rows and NAV_B changes the focused row's value; there is no edit
+    // mode (navigation conventions, 2026-12-13). A push flips a two-value row or runs an
+    // action row.
     switch (evt.type) {
         case InputType::EncoderLeft:
-            if (editingValue_) {
-                adjustValue(-1);
-            } else {
-                moveSelection(-1);
-            }
+            moveSelection(-1);
             break;
         case InputType::EncoderRight:
-            if (editingValue_) {
-                adjustValue(+1);
-            } else {
-                moveSelection(+1);
-            }
+            moveSelection(+1);
             break;
-        case InputType::ButtonPress:
-        case InputType::EncoderClick:
-            toggleEditMode();
+        case InputType::EncoderUp:
+        case InputType::EncoderDown:
+            adjustValue(evt.steps());
             break;
         default:
+            if (evt.isPush())
+                activateSelection();
             break;
     }
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UISettingsPage::getSoftkeys() {
-    std::array<Softkey, NUM_SOFTKEYS> keys{};
-
-    // A disabled key with a reason beats a key that toggles a mode nothing
-    // responds to - read-only pages (System, Storage) have nothing to edit.
-    if (hasEditableRow()) {
-        keys[1] = {editingValue_ ? "Done" : "Edit", [this]() { toggleEditMode(); }};
-    } else {
-        keys[1] = {"Edit", nullptr, false, "nothing on this page is editable"};
-    }
-
-    return keys;
+    // The encoders do everything a plain settings page needs, so the base page has no
+    // softkeys; subclasses add their Save and test keys.
+    return {};
 }
 
 void UISettingsPage::rebuildList() {
@@ -555,7 +552,7 @@ void UISettingsPage::rebuildList() {
 }
 
 void UISettingsPage::refreshSelection() {
-    // Edit/Done and touches on the selected control do not change focus.
+    // Touches on the selected control do not change focus.
     // Preserve both its checked state and any user-driven scroll position.
     // onExit/rebuildList reset styledRow_, so re-entry still applies focus.
     if (rows_.empty() || styledRow_ == selectedSetting_) {
@@ -585,22 +582,21 @@ void UISettingsPage::refreshSelection() {
 }
 
 void UISettingsPage::moveSelection(int delta) {
-    if (settings_.empty() || !hasEditableRow())
+    if (settings_.empty() || !hasSelectableRow())
         return;
 
     const int n = static_cast<int>(settings_.size());
     int idx = selectedSetting_ < 0 ? (delta > 0 ? -1 : 0) : selectedSetting_;
     // Skip Info/Unimplemented/Section rows: the encoder should never come to
-    // rest on something it cannot change. hasEditableRow() guarantees
+    // rest on something it cannot change. hasSelectableRow() guarantees
     // termination.
     for (int step = 0; step < n; ++step) {
         idx = (idx + delta + n) % n;
-        if (settings_[static_cast<size_t>(idx)].editable()) {
+        if (settings_[static_cast<size_t>(idx)].selectable()) {
             break;
         }
     }
     selectedSetting_ = idx;
-    editingValue_ = false;
     refreshSelection();
 
     ESP_LOGD(TAG,
@@ -629,19 +625,17 @@ void UISettingsPage::adjustValue(int delta) {
     }
 }
 
-void UISettingsPage::toggleEditMode() {
-    if (selectedSetting_ < 0 || selectedSetting_ >= (int)settings_.size() ||
-        !settings_[static_cast<size_t>(selectedSetting_)].editable()) {
+void UISettingsPage::activateSelection() {
+    if (selectedSetting_ < 0 || selectedSetting_ >= static_cast<int>(settings_.size()))
         return;
+    const Setting& setting = settings_[static_cast<size_t>(selectedSetting_)];
+    if (setting.kind == SettingKind::Info) {
+        if (setting.onActivate)
+            setting.onActivate();
+    } else if (setting.editable() && setting.maxValue - setting.minValue == 1) {
+        updateSetting(selectedSetting_,
+                      setting.value == setting.minValue ? setting.maxValue : setting.minValue);
     }
-    editingValue_ = !editingValue_;
-    refreshSelection();
-    UINavigator::instance().refreshSoftkeys();
-
-    ESP_LOGD(TAG,
-             "Edit mode %s for setting: %s",
-             editingValue_ ? "enabled" : "disabled",
-             settings_[static_cast<size_t>(selectedSetting_)].label.c_str());
 }
 
 void UISettingsPage::updateSetting(int settingIndex, int newValue) {

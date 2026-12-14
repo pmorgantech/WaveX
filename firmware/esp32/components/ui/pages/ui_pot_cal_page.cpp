@@ -34,8 +34,22 @@ class PotCalPage : public UIPage {
         };
         title_ = label(0, UI_FONT_TITLE);
         instruction_ = label(44, UI_FONT_BODY);
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 4; ++i) {
             rows_[i] = label(130 + i * 46, UI_FONT_MONO_SMALL);
+            // Touch reaches the pot the encoder chooses: tap its row.
+            lv_obj_add_flag(rows_[i], LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_user_data(rows_[i], reinterpret_cast<void*>(static_cast<intptr_t>(i)));
+            lv_obj_add_event_cb(
+                rows_[i],
+                [](lv_event_t* e) {
+                    auto* self = static_cast<PotCalPage*>(lv_event_get_user_data(e));
+                    const auto row = static_cast<int>(reinterpret_cast<intptr_t>(
+                        lv_obj_get_user_data(static_cast<lv_obj_t*>(lv_event_get_target(e)))));
+                    self->select(row - static_cast<int>(self->selected_));
+                },
+                LV_EVENT_CLICKED,
+                this);
+        }
         result_ = label(330, UI_FONT_SMALL);
         note_ = label(378, UI_FONT_SMALL);
         lv_label_set_text(note_,
@@ -60,37 +74,45 @@ class PotCalPage : public UIPage {
         root_ = nullptr;
     }
     void onInput(const InputEvent& event) override {
-        if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight)
+        // NAV_A (and NAV_B, which has no value to change here) chooses the pot; a push
+        // runs the step the commit key names.
+        if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight ||
+            event.isNavBTurn())
             select(event.steps() > 0 ? 1 : -1);
+        else if (event.isPush() && canAdvance(wavex_panel::ReadPots()))
+            advance();
     }
+    // Cancel (0) and the step's own key (5: Start, Verify, Save); Disable is rare and sits on
+    // the Shift row. The pot is chosen with the encoder or by tapping its row.
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         auto state = wavex_panel::ReadPots();
         const bool idle = state.stage == Stage::Idle;
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[1] = {"< Pot",
-                   [this] { select(-1); },
-                   idle && !state.busy && selected_ > 0,
-                   "Finish or cancel first"};
-        keys[2] = {"Pot >",
-                   [this] { select(1); },
-                   idle && !state.busy && selected_ < 3,
-                   "Finish or cancel first"};
         const char* action = idle                          ? "Start"
                              : state.stage == Stage::Range ? "Verify"
                              : state.stage == Stage::Ready ? "Save"
                                                            : "Turn clockwise";
-        keys[3] = {action,
-                   [this] { advance(); },
-                   !state.busy && state.adc_ready && state.stage != Stage::Verify,
-                   "Waiting for a valid sweep / ADC"};
         keys[0] = {"Cancel",
                    [] { wavex_panel::CancelPotCalibration(); },
                    !idle && !state.busy,
                    "No calibration in progress"};
-        keys[5] = {"Disable",
-                   [this] { wavex_panel::RequestPot(wavex_panel::PotCommand::Disable, selected_); },
-                   idle && !state.busy && state.calibration[selected_].enabled,
-                   "Pot is already inactive"};
+        keys[5] = {action,
+                   [this] { advance(); },
+                   canAdvance(state),
+                   "Waiting for a valid sweep / ADC",
+                   false,
+                   SoftkeyRole::Primary};
+        return keys;
+    }
+    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
+        auto state = wavex_panel::ReadPots();
+        std::array<Softkey, NUM_SOFTKEYS> keys{};
+        keys[1] = {
+            "Disable",
+            [this] { wavex_panel::RequestPot(wavex_panel::PotCommand::Disable, selected_); },
+            state.stage == Stage::Idle && !state.busy && state.calibration[selected_].enabled,
+            "Pot is already inactive"};
+        keys[1].role = SoftkeyRole::Destructive;
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {
@@ -103,6 +125,9 @@ class PotCalPage : public UIPage {
     }
 
    private:
+    static bool canAdvance(const wavex_panel::PotStatus& state) {
+        return !state.busy && state.adc_ready && state.stage != Stage::Verify;
+    }
     void select(int delta) {
         auto state = wavex_panel::ReadPots();
         if (state.busy || state.stage != Stage::Idle)

@@ -56,8 +56,8 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
 
         esp.tap(*point)
         daisy.wait_state(voices=1)
-        esp.key("SHIFT")
-        esp.softkey("Semi +")
+        esp.enc(-1)  # NAV_A: wraps from CUTOFF to the SEMI field
+        esp.enc_b(1)  # NAV_B: transpose up a semitone
         daisy.wait_state(voices=0)
         esp.tap(*point)
         daisy.wait_state(voices=1)

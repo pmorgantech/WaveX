@@ -89,15 +89,6 @@ class UsbStoragePage : public UIPage {
                    },
                    available && std::strcmp(folder_, "1:/"),
                    "At root or busy"};
-        keys[2] = {"Previous",
-                   [this] { browse(folder_, state_.page - 1); },
-                   available && state_.state == USB_STORAGE_READY && state_.page > 0,
-                   "First page or busy"};
-        keys[3] = {"Next",
-                   [this] { browse(folder_, state_.page + 1); },
-                   available && state_.state == USB_STORAGE_READY && state_.more &&
-                       state_.page < UINT16_MAX,
-                   "Last page or busy"};
         keys[4] = {"Refresh",
                    [this] {
                        if (!known_ || unknown_) {
@@ -121,8 +112,17 @@ class UsbStoragePage : public UIPage {
                    "No operation running"};
         return keys;
     }
+    // NAV_A walks the entries on this page and NAV_B turns the pages of the listing; a push
+    // opens the folder or imports the file. There are no Previous / Next keys.
     void onInput(const InputEvent& e) override {
-        if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft) {
+        if (e.isNavBTurn()) {
+            const bool available =
+                known_ && !pending_ && !busy() && state_.state == USB_STORAGE_READY;
+            if (available && e.steps() < 0 && state_.page > 0)
+                browse(folder_, state_.page - 1);
+            else if (available && e.steps() > 0 && state_.more && state_.page < UINT16_MAX)
+                browse(folder_, state_.page + 1);
+        } else if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft) {
             if (state_.count)
                 selected_ = static_cast<uint8_t>(
                     (selected_ + state_.count + (e.type == InputType::EncoderRight ? 1 : -1)) %

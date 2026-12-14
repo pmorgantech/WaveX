@@ -2,6 +2,7 @@
 
 #include "ui/input_event.h"
 #include "ui/multi_touch_input.h"
+#include "ui/panel_key.h"
 #include "ui/ui_settings_page.h"
 #include "ui_styles.h"
 #include "ui_theme.h"
@@ -360,50 +361,81 @@ TEST_F(SettingsPageTest, EncoderSelectionSkipsNonEditableRowsAndWraps) {
     page.onEnter(screen_);
     Settle();
 
-    // onEnter lands on the first editable row (Mode), skipping the Section.
-    page.onInput(InputEvent{InputType::EncoderClick});
-    EXPECT_STREQ(page.getSoftkeys()[1].label.c_str(), "Done");
-    page.onInput(InputEvent{InputType::EncoderRight});
+    // onEnter lands on the first editable row (Mode), skipping the Section. NAV_B changes it
+    // with no edit mode; NAV_A only moves.
+    page.onInput(InputEvent{InputType::EncoderUp});
     EXPECT_EQ(modeChanges, 1);
     EXPECT_EQ(lastMode, 1);
     EXPECT_EQ(powerChanges, 0);
     EXPECT_EQ(volumeChanges, 0);
-    page.onInput(InputEvent{InputType::EncoderClick});
-    EXPECT_STREQ(page.getSoftkeys()[1].label.c_str(), "Edit");
 
     // Mode -> Power (adjacent, no skip needed) -> Volume.
     page.onInput(InputEvent{InputType::EncoderRight});
-    page.onInput(InputEvent{InputType::EncoderClick});
-    page.onInput(InputEvent{InputType::EncoderRight});
+    EXPECT_EQ(modeChanges, 1);
+    page.onInput(InputEvent{InputType::EncoderUp});
     EXPECT_EQ(powerChanges, 1);
-    page.onInput(InputEvent{InputType::EncoderClick});
-
     page.onInput(InputEvent{InputType::EncoderRight});
-    page.onInput(InputEvent{InputType::EncoderClick});
-    page.onInput(InputEvent{InputType::EncoderRight});
+    page.onInput(InputEvent{InputType::EncoderUp});
     EXPECT_EQ(volumeChanges, 1);
-    page.onInput(InputEvent{InputType::EncoderClick});
 
     // From Volume, the next EncoderRight has to cross Status/Link/Jump/
     // Extra/the CLOCK section/Note/the INPUTS section to land back on Mode.
     page.onInput(InputEvent{InputType::EncoderRight});
-    page.onInput(InputEvent{InputType::EncoderClick});
-    page.onInput(InputEvent{InputType::EncoderLeft});  // 1 -> 0: a real change
+    page.onInput(InputEvent{InputType::EncoderDown});  // 1 -> 0: a real change
     EXPECT_EQ(modeChanges, 2);
     EXPECT_EQ(lastMode, 0);
     EXPECT_EQ(powerChanges, 1);
     EXPECT_EQ(volumeChanges, 1);
+
+    // NAV_A to the left walks back, one row per event.
+    page.onInput(InputEvent{InputType::EncoderLeft});
+    page.onInput(InputEvent{InputType::EncoderUp});  // Volume 51
+    EXPECT_EQ(volumeChanges, 2);
 }
 
-// The System tabs built on the settings engine have no Back softkey (decision 18): slot 0 is
-// free and the engine's own keys start at slot 1.
-TEST_F(SettingsPageTest, NoBackSoftkeyAndTheEditKeyStaysInSlotOne) {
+// A push flips a two-value row and does nothing to a wider one; either encoder's push counts.
+TEST_F(SettingsPageTest, PushFlipsATwoValueRowAndRunsAnActionRow) {
+    wavex_ui::UISettingsPage page("Test");
+    int powerChanges = 0, lastPower = -1, volumeChanges = 0;
+    bool jumped = false;
+    page.addSetting("Power", 0, 0, 1, [&](int v) {
+        ++powerChanges;
+        lastPower = v;
+    });
+    page.addSetting("Volume", 50, 0, 100, [&](int) { ++volumeChanges; });
+    page.addInfo("Jump", "Go");
+    page.setAction("Jump", [&] { jumped = true; });
+    page.onEnter(screen_);
+    Settle();
+    page.onInput(InputEvent{InputType::EncoderClick});
+    EXPECT_EQ(powerChanges, 1);
+    EXPECT_EQ(lastPower, 1);
+    InputEvent nav_b_push{InputType::ButtonPress};
+    nav_b_push.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush);
+    page.onInput(nav_b_push);
+    EXPECT_EQ(lastPower, 0);
+    page.onInput(InputEvent{InputType::EncoderRight});  // Volume
+    page.onInput(InputEvent{InputType::EncoderClick});
+    EXPECT_EQ(volumeChanges, 0);
+    page.onInput(InputEvent{InputType::EncoderRight});  // Jump: an action row is selectable
+    EXPECT_FALSE(jumped);
+    page.onInput(InputEvent{InputType::EncoderClick});
+    EXPECT_TRUE(jumped);
+    page.onExit();
+}
+
+// The System tabs built on the settings engine have no Back softkey (decision 18) and, with no
+// edit mode, no softkeys of their own: the encoders walk and change, subclasses add Save keys.
+TEST_F(SettingsPageTest, NoBackSoftkeyAndNoEditKey) {
     wavex_ui::UISettingsPage page("Test");
     page.addSetting("Mode", 0, 0, 1, [](int) {});
     page.onEnter(screen_);
     Settle();
-    EXPECT_TRUE(page.getSoftkeys()[0].label.empty());
-    EXPECT_STREQ(page.getSoftkeys()[1].label.c_str(), "Edit");
+    for (const auto& key: page.getSoftkeys()) {
+        EXPECT_TRUE(key.label.empty());
+        EXPECT_NE(key.label, "Edit");
+        EXPECT_NE(key.label, "Done");
+    }
     for (const auto& key: page.getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
     page.onExit();
