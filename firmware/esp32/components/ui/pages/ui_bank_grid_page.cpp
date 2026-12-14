@@ -20,6 +20,7 @@ namespace wavex_ui {
 using namespace WaveX::Protocol;
 namespace {
 constexpr int kInspectorW = 360;
+constexpr int kPageStripH = 48;
 constexpr uint32_t kFreshMs = 1500;
 constexpr uint32_t kReadMs = 50;
 constexpr uint32_t kRefreshMs = 300;
@@ -112,8 +113,10 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
     const int grid_x = UI_PAGE_PAD, grid_y = UI_PAGE_PAD;
     const int grid_w = UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - UI_GUTTER_WIDE - kInspectorW;
     const int grid_h = UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_GUTTER - UI_HINT_HEIGHT;
+    // The strip under the cards is the touch route to the other pages.
+    const int cards_h = grid_h - kPageStripH - UI_GUTTER;
     const int cell_w = (grid_w - 3 * UI_GUTTER) / 4;
-    const int cell_h = (grid_h - 3 * UI_GUTTER) / 4;
+    const int cell_h = (cards_h - 3 * UI_GUTTER) / 4;
     for (uint8_t i = 0; i < kPageSlots; ++i) {
         auto& c = cells_[i];
         c.owner = this;
@@ -143,6 +146,10 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
         lv_obj_align(c.state, LV_ALIGN_BOTTOM_LEFT, UI_PADDING_MEDIUM, -UI_PADDING_MEDIUM);
         lv_label_set_text(c.state, "");
     }
+
+    page_strip_ =
+        pageStripCreate(root_, grid_x, grid_y + cards_h + UI_GUTTER, grid_w, kPageStripH, kPages);
+    segmentedSetOnSelect(page_strip_, [this](int i) { stripTapped(static_cast<uint8_t>(i)); });
 
     const int inspector_x = grid_x + grid_w + UI_GUTTER_WIDE;
     inspector_ = cardCreate(root_, inspector_x, grid_y, kInspectorW, grid_h);
@@ -186,7 +193,7 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
 
     moved_to_.fill(0xFF);
     setMessage(
-        "Tap Presets to select, then Add selected. Shift: whole set, Voices, new Bank, "
+        "Tap Presets to select, then Add selected. Shift: Voices, Replace all, Clear all, "
         "Save copy.");
     alive_ = inter_mcu_backend_link_alive();
     backend_epoch_ = inter_mcu_sample_session().epoch;
@@ -209,6 +216,7 @@ void UIBankGridPage::onExit() {
         lv_obj_delete(root_);
     root_ = inspector_ = bank_label_ = selected_label_ = memory_bar_ = memory_label_ = nullptr;
     detail_caption_ = detail_label_ = hint_ = nullptr;
+    page_strip_ = Segmented{};
     for (auto& c: cells_)
         c.card = c.number = c.name = c.state = nullptr;
     confirm_ = Confirm::None;
@@ -582,13 +590,16 @@ void UIBankGridPage::render() {
         lv_obj_set_style_text_color(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
         cardSetFocus(c.card, slot == focus_);
     }
+    segmentedSetChecked(page_strip_, page_);
     renderInspector();
-    labelSet(hint_,
-             !alive_                     ? "Audio engine disconnected"
-             : valid_ && status_.busy    ? "Bank operation in progress..."
-             : valid_ && status_.blocked ? "Another storage operation is busy."
-             : pending_id_               ? "Waiting for the audio engine..."
-                           : "Encoder moves, push selects. Header chips change page.");
+    labelSet(
+        hint_,
+        !alive_                     ? "Audio engine disconnected"
+        : valid_ && status_.busy    ? "Bank operation in progress..."
+        : valid_ && status_.blocked ? "Another storage operation is busy."
+        : pending_id_
+            ? "Waiting for the audio engine..."
+            : "Turn to move; the other encoder turns pages. Push selects. Tap a Preset or page.");
 }
 
 void UIBankGridPage::renderInspector() {
@@ -677,6 +688,12 @@ void UIBankGridPage::focus(int slot) {
     if (focus_ / kPageSlots != page_)
         showPage(static_cast<uint8_t>(focus_ / kPageSlots));
     render();
+}
+// A tap on the page strip lands on the same cell of that page, as NAV_B does.
+void UIBankGridPage::stripTapped(uint8_t page) {
+    if (sheet_.open() || page >= kPages || confirm_ != Confirm::None)
+        return;
+    focus(page * kPageSlots + focus_ % kPageSlots);
 }
 void UIBankGridPage::showPage(uint8_t page) {
     page_ = static_cast<uint8_t>(page % kPages);
@@ -1001,7 +1018,6 @@ void UIBankGridPage::browse() {
             open_browsed_ = true;
             open_browsed_at_ = lv_tick_get();
         },
-        open_name_,
         browser_index_));
 }
 
@@ -1022,9 +1038,10 @@ void UIBankGridPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
     if (event.steps()) {
+        // NAV_A moves one slot; NAV_B moves a 16-slot page, landing on the same cell.
         if (confirm_ == Confirm::None)
-            focus(focus_ + event.steps());
-    } else if (event.type == InputType::ButtonPress || event.type == InputType::EncoderClick)
+            focus(focus_ + event.steps() * (event.isNavBTurn() ? kPageSlots : 1));
+    } else if (event.isPush())
         toggle(focus_);
 }
 
@@ -1090,21 +1107,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
                    SoftkeyRole::Primary};
         return keys;
     }
-    keys[1] = {"Open...", [this] { browse(); }, ready(), "Reading the Bank"};
-    // Eight pages of sixteen Preset slots; name the next page, including wraparound.
-    char page[16];
-    std::snprintf(page,
-                  sizeof(page),
-                  "Page %u/%u",
-                  (page_ + 1u) % kPages + 1u,
-                  static_cast<unsigned>(kPages));
-    keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
+    // Slot 0 is the view (which Bank is open); slot 5 is the main commit. The encoders
+    // cross all eight pages, so there is no page key.
+    keys[0] = {"Open...", [this] { browse(); }, ready(), "Reading the Bank"};
     if (importMode()) {
         // A single target slot: no page-wide select, Replace or export - see
         // createBankImportPage().
         char label[24];
         std::snprintf(label, sizeof(label), "Import to slot %u", import_slot_ + 1u);
-        keys[3] = {label,
+        keys[5] = {label,
                    [this] { sendImport(BANK_IMPORT_ADD); },
                    ready() && selectedCount() == 1,
                    "Select one Preset first",
@@ -1113,28 +1124,30 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
         return keys;
     }
     const bool any = selectedCount() != 0;
+    keys[1] = {"New...", [this] { openSheet(Sheet::New); }, ready(), "Reading the Bank"};
     keys[2] = {pageSelected() ? "Clear page" : "Select page",
                [this] { togglePage(); },
                ready() && status_.loaded,
                "Open a Bank first"};
-    keys[3] = {any || !allVoices_ ? "Add selected" : "Add Voices",
+    keys[3] = {"Replace...",
+               [this] { beginConfirm(Confirm::Replace); },
+               ready() && any,
+               "Select Presets first"};
+    keys[4] = {
+        "Save as Bank...", [this] { openSheet(Sheet::SaveAs); }, ready(), "Reading the Bank"};
+    keys[5] = {any || !allVoices_ ? "Add selected" : "Add Voices",
                [this] { sendImport(BANK_IMPORT_ADD); },
                ready() && (any || allVoices_),
                "Select Presets first",
                false,
                SoftkeyRole::Primary};
-    keys[4] = {"Replace...",
-               [this] { beginConfirm(Confirm::Replace); },
-               ready() && any,
-               "Select Presets first"};
-    keys[5] = {
-        "Save as Bank...", [this] { openSheet(Sheet::SaveAs); }, ready(), "Reading the Bank"};
     return keys;
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
+    // Only the plain Browse state has a Shift row: rare or destructive actions.
     if (sheet_.open() || confirm_ != Confirm::None || importMode())
-        return getSoftkeys();
+        return {};
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     keys[0] = {allVoices_ ? "Named Voices" : "All Voices", [this] {
                    allVoices_ = !allVoices_;
@@ -1146,18 +1159,17 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                    render();
                    UINavigator::instance().refreshSoftkeys();
                }};
-    keys[1] = {"New...", [this] { openSheet(Sheet::New); }, ready(), "Reading the Bank"};
-    keys[2] = {"Replace all...",
+    keys[1] = {"Replace all...",
                [this] { beginConfirm(Confirm::ReplaceAll); },
                ready() && status_.loaded,
                "Open a Bank first"};
-    keys[3] = {"Clear all...",
+    keys[2] = {"Clear all...",
                [this] { beginClearAll(); },
                ready(),
                "Reading the Bank",
                false,
                SoftkeyRole::Destructive};
-    keys[4] = {"Clear selection",
+    keys[3] = {"Clear selection",
                [this] {
                    std::memset(selection_, 0, sizeof(selection_));
                    UINavigator::instance().setShift(false);
@@ -1166,7 +1178,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                },
                selectedCount() != 0,
                "Nothing selected"};
-    keys[5] = {"Save copy...",
+    keys[4] = {"Save copy...",
                [this] { openSheet(Sheet::SaveCopy); },
                ready() && status_.loaded,
                "Open a Bank first"};

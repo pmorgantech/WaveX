@@ -123,6 +123,12 @@ struct InputEvent {
                 (key() == PanelKey::NavAPush || key() == PanelKey::NavBPush));
     }
 
+    /// A turn of the second navigation encoder (NAV_B), which the pot path delivers as
+    /// EncoderUp / EncoderDown. List and grid pages read it as a larger move than NAV_A's.
+    bool isNavBTurn() const {
+        return type == InputType::EncoderUp || type == InputType::EncoderDown;
+    }
+
     bool isKeyPress() const {
         return type == InputType::KeyPress || type == InputType::ButtonPress;
     }

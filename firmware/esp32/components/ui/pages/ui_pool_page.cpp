@@ -23,6 +23,7 @@ std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot);
 using namespace WaveX::Protocol;
 namespace {
 constexpr int kInspectorW = 360;
+constexpr int kPageStripH = 48;
 constexpr uint32_t kFreshMs = 1500;
 constexpr uint32_t kReadMs = 50;
 constexpr uint32_t kRefreshMs = 300;
@@ -30,6 +31,11 @@ constexpr uint32_t kPendingMs = 5000;
 constexpr uint32_t kMemoryMs = 1000;
 constexpr uint32_t kBindingsMs = 1000;
 constexpr uint8_t kNone = 0xFF;
+// Runs a softkey the way a press would, so an encoder push and the key cannot drift apart.
+void press(const std::array<Softkey, NUM_SOFTKEYS>& keys, size_t slot) {
+    if (keys[slot].enabled && keys[slot].onPress)
+        keys[slot].onPress();
+}
 const char* const kVoiceNameChars =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_";
 uint32_t nextId() {
@@ -145,8 +151,10 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
     const int grid_x = UI_PAGE_PAD, grid_y = UI_PAGE_PAD;
     const int grid_w = UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - UI_GUTTER_WIDE - kInspectorW;
     const int grid_h = UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_GUTTER - UI_HINT_HEIGHT;
+    // The strip under the cards is the touch route to the other pages.
+    const int cards_h = grid_h - kPageStripH - UI_GUTTER;
     const int cell_w = (grid_w - 3 * UI_GUTTER) / 4;
-    const int cell_h = (grid_h - 3 * UI_GUTTER) / 4;
+    const int cell_h = (cards_h - 3 * UI_GUTTER) / 4;
     for (uint8_t i = 0; i < kPageSlots; ++i) {
         auto& c = cells_[i];
         c.owner = this;
@@ -178,6 +186,10 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
         lv_obj_align(c.state, LV_ALIGN_BOTTOM_LEFT, UI_PADDING_MEDIUM, -UI_PADDING_MEDIUM);
         lv_label_set_text(c.state, "");
     }
+
+    page_strip_ =
+        pageStripCreate(root_, grid_x, grid_y + cards_h + UI_GUTTER, grid_w, kPageStripH, kPages);
+    segmentedSetOnSelect(page_strip_, [this](int i) { stripTapped(static_cast<uint8_t>(i)); });
 
     const int inspector_x = grid_x + grid_w + UI_GUTTER_WIDE;
     inspector_ = cardCreate(root_, inspector_x, grid_y, kInspectorW, grid_h);
@@ -266,7 +278,7 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
     page_generation_.fill(0);
     setMessage(
         "Tap a sound to focus it. Assign puts it on a Track, Import fills an empty slot; Shift: "
-        "new, remove, export.");
+        "copy, move, remove.");
     alive_ = inter_mcu_backend_link_alive();
     backend_epoch_ = inter_mcu_sample_session().epoch;
     if (alive_) {
@@ -289,6 +301,7 @@ void UIPoolPage::onExit() {
         lv_obj_delete(root_);
     root_ = inspector_ = sound_label_ = info_label_ = count_label_ = nullptr;
     memory_bar_ = memory_label_ = detail_caption_ = detail_label_ = hint_ = nullptr;
+    page_strip_ = Segmented{};
     for (auto& row: track_rows_)
         row = Segmented{};
     for (auto& c: cells_)
@@ -526,6 +539,7 @@ void UIPoolPage::render() {
         styleSetTextColor(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM);
         cardSetFocus(c.card, slot == focus_);
     }
+    segmentedSetChecked(page_strip_, page_);
     renderInspector();
     if (preview_mode_) {
         lv_obj_add_flag(detail_label_, LV_OBJ_FLAG_HIDDEN);
@@ -543,8 +557,9 @@ void UIPoolPage::render() {
              : pending_id_           ? "Waiting for the audio engine..."
              : mode_ == Mode::Place  ? "Choose where it goes: encoder or tap, then Copy or Move."
              : mode_ == Mode::Assign ? "Choose a Track: tap it or turn the encoder."
-             : mode_ == Mode::Pick   ? "Encoder moves, tap focuses. Header chips change page."
-                                     : "Encoder moves, tap focuses. Header chips change page.");
+             : mode_ == Mode::Pick
+                 ? "Turn to move; the other encoder turns pages. Push opens. Tap a sound or page."
+                 : "Turn to move; the other encoder turns pages. Push opens. Tap a sound or page.");
 }
 
 void UIPoolPage::renderTracks() {
@@ -744,6 +759,13 @@ void UIPoolPage::pickTrack(uint8_t track) {
     render();
     UINavigator::instance().refreshSoftkeys();
 }
+// A tap on the page strip lands on the same cell of that page, as NAV_B does.
+void UIPoolPage::stripTapped(uint8_t page) {
+    if (sheet_.open() || page >= kPages || mode_ == Mode::Assign || mode_ == Mode::ConfirmRemove ||
+        mode_ == Mode::ConfirmCopy || mode_ == Mode::Import)
+        return;
+    focus(page * kPageSlots + focus_ % kPageSlots);
+}
 void UIPoolPage::tapped(uint8_t slot) {
     if (mode_ == Mode::Assign || mode_ == Mode::ConfirmRemove || mode_ == Mode::ConfirmCopy ||
         mode_ == Mode::Import)
@@ -939,12 +961,36 @@ void UIPoolPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
     if (event.steps()) {
+        // NAV_A moves one slot (one Track in Assign); NAV_B moves a 16-slot page (a row of
+        // four Tracks), landing on the same cell of the next page.
+        const bool b = event.isNavBTurn();
         if (mode_ == Mode::Assign)
-            pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
+            pickTrack(static_cast<uint8_t>((track_ + event.steps() * (b ? 4 : 1) % 16 + 16) % 16));
         else if (mode_ == Mode::Browse || mode_ == Mode::Place || mode_ == Mode::Pick)
-            focus(focus_ + event.steps());
-    } else if (event.isSelect()) {
-        onEdit();  // Select on the list is EDIT; the picker and the other modes have no Select
+            focus(focus_ + event.steps() * (b ? kPageSlots : 1));
+    } else if (event.isPush()) {
+        // Either push opens or runs the selection. Browse opens the sound (EDIT) or, on an
+        // empty slot, offers the import; Place and the two confirmations wait for their keys.
+        const auto keys = getSoftkeys();
+        switch (mode_) {
+            case Mode::Browse:
+                if (canEdit())
+                    onEdit();
+                else if (known(focus_) && !occupied(focus_))
+                    press(keys, 5);  // Import...
+                break;
+            case Mode::Assign:
+                press(keys, 5);
+                break;
+            case Mode::Import:
+                press(keys, 3);
+                break;
+            case Mode::Pick:
+                press(keys, preview_mode_ ? 1 : 5);  // Preview (not Use), or Choose
+                break;
+            default:
+                break;
+        }
     }
 }
 
@@ -989,8 +1035,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                               current ? "Replace on" : "Assign to",
                               track_ + 1u);
             keys[0] = {"Cancel", cancel};
-            keys[1] = {"< Track", [this] { pickTrack(static_cast<uint8_t>((track_ + 15) % 16)); }};
-            keys[2] = {"Track >", [this] { pickTrack(static_cast<uint8_t>((track_ + 1) % 16)); }};
             keys[5] = {label,
                        [this] { sendAssign(); },
                        have && current_known,
@@ -1034,23 +1078,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
             if (preview_mode_) {
                 keys[0] = {
                     "Cancel", [] { UINavigator::instance().pop(); }, canLeave(), "Waiting for Use"};
-                keys[1] = {"Page >",
-                           [this] { focus((page_ + 1) * kPageSlots); },
-                           canLeave(),
-                           "Waiting for Use"};
-                keys[2] = {"Preview",
+                keys[1] = {"Preview",
                            [this] {
                                cancelPreview();
                                preview_slot_ = 255;
                            },
                            have && !preview_pending_,
                            "Focus a resident Voice"};
-                keys[3] = {
+                keys[2] = {
                     "Audition",
                     [this] { sendPreview(VOICE_PREVIEW_AUDITION); },
                     preview_ready_ && (!preview_pending_ || preview_op_ == VOICE_PREVIEW_KEEP),
                     "Wait for preview"};
-                keys[4] = {"Octave +",
+                keys[3] = {"Octave +",
                            [this] {
                                releasePreviewKeys();
                                preview_note_base_ =
@@ -1115,22 +1155,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
         default:
             break;
     }
+    // Browse. Slot 5 is the page's main commit (Assign, or Import on an empty slot); the
+    // encoders cross all eight pages, so there is no page key.
     const bool empty_known = known(focus_) && !occupied(focus_);
-    if (empty_known)
-        keys[1] = {"Import...",
-                   [this] { setMode(Mode::Import); },
-                   ready(),
-                   "Reading the Pool",
-                   false,
-                   SoftkeyRole::Primary};
-    else
-        keys[1] = {"Assign...",
-                   [this] { setMode(Mode::Assign); },
-                   have,
-                   "Focus a sound first",
-                   false,
-                   SoftkeyRole::Primary};
-    keys[2] = {"Duplicate",
+    const bool room = ready() && count_ < kSlots;
+    keys[1] = {
+        "New Keys...", [this] { openSheet(Sheet::NewKeys); }, room, "All 128 slots are in use"};
+    keys[2] = {
+        "New Kit...", [this] { openSheet(Sheet::NewKit); }, room, "All 128 slots are in use"};
+    keys[3] = {"Duplicate",
                [this] {
                    const auto& entry = slots_[focus_];
                    PoolOpMessage request;
@@ -1144,28 +1177,33 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                },
                have && count_ < kSlots,
                count_ >= kSlots ? "All 128 slots are in use" : "Focus a sound first"};
-    keys[3] = {"Copy/Move...", [this] { setMode(Mode::Place); }, have, "Focus a sound first"};
     keys[4] = {"Rename...", [this] { openSheet(Sheet::Rename); }, have, "Focus a sound first"};
-    // The Pool has eight pages of sixteen; the label names the next page.
-    char page[16];
-    std::snprintf(page,
-                  sizeof(page),
-                  "Page %u/%u",
-                  (page_ + 1u) % kPages + 1u,
-                  static_cast<unsigned>(kPages));
-    keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
+    if (empty_known)
+        keys[5] = {"Import...",
+                   [this] { setMode(Mode::Import); },
+                   ready(),
+                   "Reading the Pool",
+                   false,
+                   SoftkeyRole::Primary};
+    else
+        keys[5] = {"Assign...",
+                   [this] { setMode(Mode::Assign); },
+                   have,
+                   "Focus a sound first",
+                   false,
+                   SoftkeyRole::Primary};
     return keys;
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getShiftedSoftkeys() {
+    // Only Browse has a Shift row, and it holds the rare or destructive actions.
     if (sheet_.open() || mode_ != Mode::Browse)
-        return getSoftkeys();
+        return {};
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    const bool room = ready() && count_ < kSlots;
-    keys[1] = {
-        "New Keys...", [this] { openSheet(Sheet::NewKeys); }, room, "All 128 slots are in use"};
-    keys[2] = {
-        "New Kit...", [this] { openSheet(Sheet::NewKit); }, room, "All 128 slots are in use"};
+    keys[1] = {"Copy/Move...",
+               [this] { setMode(Mode::Place); },
+               ready() && occupied(focus_),
+               "Focus a sound first"};
     keys[4] = {"Remove...",
                [this] { setMode(Mode::ConfirmRemove); },
                ready() && occupied(focus_),

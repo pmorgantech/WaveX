@@ -4,6 +4,7 @@
 #include "ui_styles.h"
 #include "ui_theme.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace wavex_ui {
@@ -125,8 +126,8 @@ void badgeSetActive(lv_obj_t* badge, bool active) {
 namespace {
 
 struct SegmentData {
-    const char* map[kSegmentMax + 1]{};
-    char text[kSegmentMax][20]{};
+    const char* map[kPageStripMax + 1]{};
+    char text[kPageStripMax][20]{};
     uint8_t count = 0;
     int checked = -1;
     std::function<void(int)> on_select;
@@ -152,12 +153,19 @@ SegmentData* segmentData(const Segmented& seg) {
 
 }  // namespace
 
-Segmented segmentedCreate(
-    lv_obj_t* parent, int x, int y, int w, int h, const char* const* labels, uint8_t count) {
+namespace {
+Segmented segmentedBuild(lv_obj_t* parent,
+                         int x,
+                         int y,
+                         int w,
+                         int h,
+                         const char* const* labels,
+                         uint8_t count,
+                         uint8_t limit) {
     const UIStyles& s = uiStyles();
     Segmented seg;
-    if (count > kSegmentMax)
-        count = kSegmentMax;
+    if (count > limit)
+        count = limit;
 
     seg.well = lv_obj_create(parent);
     lv_obj_remove_style_all(seg.well);
@@ -199,6 +207,24 @@ Segmented segmentedCreate(
     lv_obj_add_event_cb(seg.matrix, segmentEvent, LV_EVENT_VALUE_CHANGED, d);
     lv_obj_add_event_cb(seg.matrix, segmentEvent, LV_EVENT_DELETE, d);
     return seg;
+}
+}  // namespace
+
+Segmented segmentedCreate(
+    lv_obj_t* parent, int x, int y, int w, int h, const char* const* labels, uint8_t count) {
+    return segmentedBuild(parent, x, y, w, h, labels, count, kSegmentMax);
+}
+
+Segmented pageStripCreate(lv_obj_t* parent, int x, int y, int w, int h, uint8_t count) {
+    char text[kPageStripMax][4];
+    const char* labels[kPageStripMax];
+    if (count > kPageStripMax)
+        count = kPageStripMax;
+    for (uint8_t i = 0; i < count; ++i) {
+        std::snprintf(text[i], sizeof(text[i]), "%u", static_cast<unsigned>(i + 1));
+        labels[i] = text[i];
+    }
+    return segmentedBuild(parent, x, y, w, h, labels, count, kPageStripMax);
 }
 
 void segmentedSetChecked(Segmented& seg, int index) {

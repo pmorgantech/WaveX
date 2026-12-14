@@ -160,6 +160,28 @@ class PoolPageTest : public ::testing::Test {
         ASSERT_TRUE(page->consoleCommand(command, reply, sizeof(reply))) << command;
         Advance(1);
     }
+    // NAV_A (EncoderLeft/Right), NAV_B (EncoderUp/Down) and the two pushes.
+    void TurnA(int steps) {
+        Turn(steps > 0 ? wavex_ui::InputType::EncoderRight : wavex_ui::InputType::EncoderLeft,
+             steps);
+    }
+    void TurnB(int steps) {
+        Turn(steps > 0 ? wavex_ui::InputType::EncoderUp : wavex_ui::InputType::EncoderDown, steps);
+    }
+    void Turn(wavex_ui::InputType type, int steps) {
+        wavex_ui::InputEvent event{};
+        event.type = type;
+        event.delta = static_cast<int16_t>(steps < 0 ? -steps : steps);
+        page->onInput(event);
+        Advance(1);
+    }
+    void Push(wavex_ui::PanelKey key) {
+        wavex_ui::InputEvent event{};
+        event.type = wavex_ui::InputType::ButtonPress;
+        event.source_id = static_cast<uint8_t>(key);
+        page->onInput(event);
+        Advance(1);
+    }
     std::string Label(unsigned i) { return page->getSoftkeys()[i].label; }
     std::string State() {
         char out[512];
@@ -243,10 +265,15 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
     Command("FOCUS 5");
     EXPECT_TRUE(Has("poolname=Rhodes"));
     Preview("WAVEX_POOL_PREVIEW");
-    Press(1);  // Assign...
+    EXPECT_EQ(Label(5), "Assign...");
+    Press(5);  // Assign...
     EXPECT_TRUE(Has("poolmode=1"));
     EXPECT_TRUE(Has("pooltrack=3"));  // starts at the selected Track
     EXPECT_EQ(Label(5), "Assign to T3");
+    // The encoders pick the Track: no < Track / Track > keys. Only Cancel and the commit.
+    for (unsigned i = 1; i < 5; ++i)
+        EXPECT_TRUE(page->getSoftkeys()[i].label.empty()) << i;
+    EXPECT_TRUE(page->getShiftedSoftkeys()[5].label.empty());
     Preview("WAVEX_POOL_ASSIGN_PREVIEW");
     Press(5);
     // A Track plays a Preset: Assign is a New Preset from the Voice, bound to the
@@ -267,7 +294,7 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
     EXPECT_TRUE(Has("poolready=1")) << State();
 
     // T7 plays the Kick: replacing it is named and confirmed by the key itself.
-    Press(1);
+    Press(5);
     Command("TRACK 7");
     EXPECT_EQ(Label(5), "Replace on T7");
     Press(5);
@@ -281,7 +308,7 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
     Advance(5);
 
     // T2 already plays Rhodes: the same key unassigns it.
-    Press(1);
+    Press(5);
     Command("TRACK 2");
     EXPECT_EQ(Label(5), "Unassign T2");
     Press(5);
@@ -296,7 +323,7 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
 
 TEST_F(PoolPageTest, MoveToAnEmptySlotAndCopyOverASoundAfterConfirmation) {
     Command("FOCUS 1");
-    Press(3);  // Copy/Move...
+    Press(1, true);  // Shift > Copy/Move...
     EXPECT_TRUE(Has("poolmode=2"));
     EXPECT_FALSE(page->getSoftkeys()[4].enabled);  // still on the source
     Command("FOCUS 3");
@@ -311,7 +338,7 @@ TEST_F(PoolPageTest, MoveToAnEmptySlotAndCopyOverASoundAfterConfirmation) {
     EXPECT_TRUE(Has("poolfocus=3"));
 
     Command("FOCUS 2");
-    Press(3);
+    Press(1, true);
     Command("FOCUS 5");  // Rhodes, played by T2
     Press(3);            // Copy here
     EXPECT_TRUE(Has("poolmode=4")) << State();
@@ -350,7 +377,7 @@ TEST_F(PoolPageTest, RemoveAsksFirstAndDuplicateUsesTheFirstFreeSlot) {
     Command("FOCUS 18");
     Advance(2);  // the new page is read
     EXPECT_TRUE(Has("poolpage=2"));
-    Press(2);  // Duplicate
+    Press(3);  // Duplicate
     ASSERT_EQ(ops.size(), 2u);
     EXPECT_EQ(ops[1].op, POOL_DUPLICATE);
     EXPECT_EQ(ops[1].dest, POOL_FIRST_FREE);
@@ -360,7 +387,7 @@ TEST_F(PoolPageTest, RemoveAsksFirstAndDuplicateUsesTheFirstFreeSlot) {
 
 TEST_F(PoolPageTest, NewSoundsFillTheFocusedEmptySlotAndThereIsNoVoiceExport) {
     Command("FOCUS 3");  // empty
-    Press(2, true);      // New Kit...
+    Press(2);            // New Kit...
     Command("NAME Drums");
     Press(5);  // sheet Confirm
     ASSERT_EQ(ops.size(), 1u);
@@ -371,26 +398,30 @@ TEST_F(PoolPageTest, NewSoundsFillTheFocusedEmptySlotAndThereIsNoVoiceExport) {
     Answer(POOL_OK, 2);
     Advance(5);
     // A Bank holds Presets (Stage 6c): the shifted row has no Export, and the
-    // Presets page owns Bank import and Save as Bank.
+    // Presets page owns Bank import and Save as Bank. Shift holds only the rare or
+    // destructive actions; the New keys are on the normal row.
     const auto shifted = page->getShiftedSoftkeys();
     for (const auto& key: shifted)
         EXPECT_NE(key.label, "Export...");
+    EXPECT_EQ(shifted[1].label, "Copy/Move...");
     EXPECT_EQ(shifted[4].label, "Remove...");
+    EXPECT_EQ(Label(1), "New Keys...");
+    EXPECT_EQ(Label(2), "New Kit...");
 }
 
 TEST_F(PoolPageTest, ImportOffersOnlyAFileForAnEmptyFocusedSlotAndCancelReturnsToBrowse) {
     Command("FOCUS 3");  // slot 2 (0-based) is empty in the fixture
-    EXPECT_EQ(Label(1), "Import...");
-    Press(1);  // Import...
+    EXPECT_EQ(Label(5), "Import...");
+    Press(5);  // Import...
     EXPECT_TRUE(Has("poolmode=5"));
     Press(0);  // Cancel
     EXPECT_TRUE(Has("poolmode=0"));
 
     Command("FOCUS 1");  // occupied slot keeps the Assign label
-    EXPECT_EQ(Label(1), "Assign...");
+    EXPECT_EQ(Label(5), "Assign...");
 
     Command("FOCUS 3");
-    Press(1);
+    Press(5);
     Press(3);  // From file...
     EXPECT_EQ(wavex_ui::voice_imports_opened, 1u);
     EXPECT_EQ(wavex_ui::voice_import_slot, 2);
@@ -399,8 +430,9 @@ TEST_F(PoolPageTest, ImportOffersOnlyAFileForAnEmptyFocusedSlotAndCancelReturnsT
 
     // Banks hold Presets, so there is no "From Bank..." on the Voices page.
     Command("FOCUS 3");
-    Press(1);
+    Press(5);
     EXPECT_TRUE(page->getSoftkeys()[4].label.empty());
+    EXPECT_TRUE(page->getShiftedSoftkeys()[3].label.empty());
     Press(0);
 }
 
@@ -410,7 +442,7 @@ TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommands) {
     ++generation;
     Advance(5);
     EXPECT_TRUE(Has("poolname=Rhodes_2")) << State();
-    Press(2);
+    Press(3);  // Duplicate
     ASSERT_EQ(ops.size(), 1u);
     EXPECT_EQ(ops[0].id, 205u);
     alive = false;
@@ -419,23 +451,142 @@ TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommands) {
     alive = true;
     Advance(5);
     // Presets is the PRESET mode key now, not a softkey of this page.
-    EXPECT_TRUE(page->getSoftkeys()[5].label.empty());
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Presets");
 }
 
-// The Pool has eight pages of sixteen; softkey 1 names the next page
-// (it was the header's page chips, which are Voice mode's tabs now). There is no Back.
-TEST_F(PoolPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 2/8");
-    Press(0);
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 3/8");
-    EXPECT_TRUE(Has("poolpage=2")) << State();
-    for (unsigned i = 0; i < 7; ++i)
-        Press(0);
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 2/8");  // wraps
-    for (const auto& key: page->getSoftkeys())
+// The Pool has eight pages of sixteen. NAV_A walks one slot and crosses the page edge; NAV_B
+// moves a whole page to the same cell; the page strip is the touch route. No softkey pages.
+TEST_F(PoolPageTest, EncodersCrossAllEightPagesAndNoSoftkeyPagesThePool) {
+    for (const auto& key: page->getSoftkeys()) {
+        EXPECT_EQ(key.label.find("Page"), std::string::npos) << key.label;
         EXPECT_NE(key.label, "Back");
+    }
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+    EXPECT_TRUE(Has("poolpage=1")) << State();
+    EXPECT_TRUE(Has("poolfocus=1"));
+    TurnA(1);
+    EXPECT_TRUE(Has("poolfocus=2")) << State();
+    TurnA(-1);
+    TurnA(-1);  // wraps to the last slot of the last page
+    EXPECT_TRUE(Has("poolfocus=128")) << State();
+    EXPECT_TRUE(Has("poolpage=8"));
+    TurnA(1);
+    EXPECT_TRUE(Has("poolfocus=1"));
+    for (unsigned i = 0; i < 16; ++i)
+        TurnA(1);  // 16 detents: the next page's first cell
+    EXPECT_TRUE(Has("poolfocus=17")) << State();
+    EXPECT_TRUE(Has("poolpage=2"));
+    TurnB(1);  // a page at a time, same cell
+    EXPECT_TRUE(Has("poolfocus=33")) << State();
+    EXPECT_TRUE(Has("poolpage=3"));
+    TurnB(-2);
+    EXPECT_TRUE(Has("poolfocus=1")) << State();
+    TurnB(-1);
+    EXPECT_TRUE(Has("poolfocus=113"));  // wraps to the last page
+    EXPECT_TRUE(Has("poolpage=8"));
+}
+
+TEST_F(PoolPageTest, TheNavBPushAndTheNavAPushBothOpenTheFocusedSound) {
+    unsigned opened = 0;
+    wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Voice, [&opened] {
+        ++opened;
+        return std::make_shared<Root>();
+    });
+    Command("FOCUS 5");
+    Push(wavex_ui::PanelKey::NavBPush);
+    EXPECT_EQ(opened, 1u);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
+    page = std::make_shared<wavex_ui::UIPoolPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 5");
+    Push(wavex_ui::PanelKey::NavAPush);
+    EXPECT_EQ(opened, 2u);
+    // On an empty slot a push offers the import instead.
+    page = std::make_shared<wavex_ui::UIPoolPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 3");
+    Push(wavex_ui::PanelKey::NavBPush);
+    EXPECT_TRUE(Has("poolmode=5")) << State();
+}
+
+TEST_F(PoolPageTest, AssignPicksTheTrackByEncoderAndAPushAssigns) {
+    Command("FOCUS 5");
+    Press(5);  // Assign...
+    ASSERT_TRUE(Has("poolmode=1"));
+    EXPECT_TRUE(Has("pooltrack=3"));
+    TurnA(1);
+    EXPECT_TRUE(Has("pooltrack=4")) << State();
+    TurnA(-2);
+    EXPECT_TRUE(Has("pooltrack=2"));
+    TurnB(1);  // a row of the four-by-four picker
+    EXPECT_TRUE(Has("pooltrack=6")) << State();
+    TurnB(-2);
+    EXPECT_TRUE(Has("pooltrack=14")) << State();  // wraps
+    TurnA(-14);
+    EXPECT_TRUE(Has("pooltrack=16")) << State();
+    Push(wavex_ui::PanelKey::NavBPush);  // the commit key: Assign to T16
+    ASSERT_EQ(preset_ops.size(), 1u);
+    EXPECT_EQ(preset_ops[0].op, PRESET_NEW);
+    EXPECT_EQ(preset_ops[0].track, 15);
+    // Assign mode is a prompt: Cancel in slot 0, the commit in slot 5, nothing else.
+    AnswerPreset();
+    Advance(5);
+    Press(5);
+    EXPECT_EQ(Label(0), "Cancel");
+    for (unsigned i = 1; i < 5; ++i)
+        EXPECT_TRUE(page->getSoftkeys()[i].label.empty()) << i;
+}
+
+TEST_F(PoolPageTest, TheShiftRowIsEmptyInEveryPromptAndPickerState) {
+    Command("FOCUS 1");
+    for (const auto& key: page->getShiftedSoftkeys())  // Browse: copy/move and remove only
+        EXPECT_TRUE(key.label.empty() || key.label == "Copy/Move..." || key.label == "Remove...");
+    Press(4, true);  // Remove... prompt: Cancel 0, Remove 5
+    EXPECT_EQ(Label(0), "Cancel");
+    EXPECT_EQ(Label(5), "Remove");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    Press(0);
+    Press(1, true);  // Place
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    Press(0);
+    Command("FOCUS 3");
+    Press(5);  // Import
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+}
+
+// Touch reaches every page through the strip under the cards, on the same cell.
+TEST_F(PoolPageTest, ThePageStripIsTheTouchRouteToTheOtherPages) {
+    Command("FOCUS 5");
+    Advance(2);
+    // Tapping page 2's number lands on the same cell of that page.
+    ASSERT_NE(page->root(), nullptr);
+    lv_obj_t* matrix = nullptr;
+    const uint32_t children = lv_obj_get_child_count(page->root());
+    for (uint32_t i = 0; i < children && !matrix; ++i) {
+        lv_obj_t* well = lv_obj_get_child(page->root(), static_cast<int32_t>(i));
+        if (lv_obj_get_child_count(well) == 1 &&
+            lv_obj_check_type(lv_obj_get_child(well, 0), &lv_buttonmatrix_class) &&
+            lv_buttonmatrix_get_button_text(lv_obj_get_child(well, 0), 7) &&
+            std::strcmp(lv_buttonmatrix_get_button_text(lv_obj_get_child(well, 0), 7), "8") == 0)
+            matrix = lv_obj_get_child(well, 0);
+    }
+    ASSERT_NE(matrix, nullptr) << "page strip not found";
+    lv_buttonmatrix_set_selected_button(matrix, 1);
+    lv_obj_send_event(matrix, LV_EVENT_VALUE_CHANGED, nullptr);
+    Advance(2);
+    EXPECT_TRUE(Has("poolpage=2")) << State();
+    EXPECT_TRUE(Has("poolfocus=21")) << State();
+    lv_buttonmatrix_set_selected_button(matrix, 7);
+    lv_obj_send_event(matrix, LV_EVENT_VALUE_CHANGED, nullptr);
+    Advance(2);
+    EXPECT_TRUE(Has("poolpage=8")) << State();
 }
 
 // EDIT on the Voices list (decision 17): the focused Voice becomes the cursor Voice and
@@ -496,8 +647,8 @@ TEST_F(PoolPageTest, PickModeOffersOnlyCancelAndChooseAndCallsBackAfterClosing) 
     EXPECT_EQ(Label(5), "Choose");
     for (unsigned i = 1; i < 5; ++i)
         EXPECT_TRUE(keys[i].label.empty()) << i;
-    EXPECT_EQ(page->getShiftedSoftkeys()[5].label, "Choose");
-    Command("FOCUS 3");  // an empty slot is not a Voice
+    EXPECT_TRUE(page->getShiftedSoftkeys()[5].label.empty());  // a picker has no Shift row
+    Command("FOCUS 3");                                        // an empty slot is not a Voice
     EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     Command("FOCUS 5");
     EXPECT_TRUE(Has("poolmode=6"));  // tapping only focuses
@@ -535,7 +686,7 @@ TEST_F(PoolPageTest, RemovingTheCursorVoiceClearsItButAnotherVoiceDoesNot) {
     Command("FOCUS 18");  // Strings
     Advance(3);
     ASSERT_EQ(wavex_ui::getCurrentVoice().id, 118u);
-    Press(4, true);  // Remove... Strings (the cursor Voice)
+    Press(4, true);  // Shift > Remove... Strings (the cursor Voice)
     Press(5);
     ASSERT_EQ(ops.size(), 1u);
     EXPECT_EQ(ops[0].op, POOL_REMOVE);
@@ -641,8 +792,14 @@ TEST_F(PoolPageTest, PreviewPlaysKeysAndCancelsWithoutPresetMutation) {
     EXPECT_EQ(preview_ops.front().preset_id, 91u);
     EXPECT_EQ(preview_ops.front().preset_revision, 7u);
     EXPECT_EQ(preview_ops.front().index, 2);
-    EXPECT_EQ(Label(3), "Audition");
+    // Cancel, Preview, Audition, Octave +, Use: no Page > key (the encoders cross pages).
+    EXPECT_EQ(Label(0), "Cancel");
+    EXPECT_EQ(Label(1), "Preview");
+    EXPECT_EQ(Label(2), "Audition");
+    EXPECT_EQ(Label(3), "Octave +");
+    EXPECT_TRUE(Label(4).empty());
     EXPECT_EQ(Label(5), "Use");
+    EXPECT_TRUE(page->getShiftedSoftkeys()[5].label.empty());
     page->onInput({wavex_ui::InputType::KeyPress, uint8_t(wavex_ui::PanelKey::Pad1)});
     EXPECT_EQ(preview_ons, 1u);
     Command("FOCUS 2");

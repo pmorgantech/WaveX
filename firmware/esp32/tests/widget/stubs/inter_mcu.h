@@ -23,6 +23,8 @@ esp_err_t inter_mcu_send_scene_op(const WaveX::Protocol::SceneOpMessage& request
 bool inter_mcu_get_scene_status(WaveX::Protocol::SceneStatusMessage* out);
 esp_err_t inter_mcu_send_seq_song_op(const WaveX::Protocol::SeqSongOpMessage& request);
 bool inter_mcu_get_seq_song_status(WaveX::Protocol::SeqSongStatusMessage* out);
+esp_err_t inter_mcu_send_seq_file_op(const WaveX::Protocol::SeqFileOpMessage& request);
+bool inter_mcu_get_seq_file_status(WaveX::Protocol::SeqFileStatusMessage* out);
 
 bool inter_mcu_get_sample_meta(uint16_t, WaveX::Protocol::SampleMetadata*);
 size_t inter_mcu_get_sample_meta_page(WaveX::Protocol::SampleMetadata*,

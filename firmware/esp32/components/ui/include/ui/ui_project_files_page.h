@@ -13,7 +13,6 @@ class UIProjectFilesPage : public UIPage {
     void onExit() override;
     void onInput(const InputEvent& event) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
-    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override { return getSoftkeys(); }
     size_t consoleState(char* out, size_t cap, size_t len) override;
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 

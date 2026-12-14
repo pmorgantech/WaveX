@@ -113,32 +113,32 @@ TEST_F(ProjectFilesPageTest, LoadAndNewRequireConfirmationAndCancelSendsNothing)
         EXPECT_EQ(std::fclose(image), 0);
     }
     Name();
-    Press(3);  // Load
+    Press(2);  // Load
     EXPECT_TRUE(mutations.empty());
     EXPECT_EQ(page->getSoftkeys()[0].label, "Cancel");
     Press(0);
     EXPECT_TRUE(mutations.empty());
-    Press(4);  // New
+    Press(3);  // New
     EXPECT_TRUE(mutations.empty());
-    Press(1);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, PROJECT_NEW);
     EXPECT_EQ(mutations[0].flags, 0);  // nothing unsaved, nothing to discard
 }
 TEST_F(ProjectFilesPageTest, LongJobAndReconnectPollWithoutReplayingMutation) {
     Name();
-    Press(2);  // Save as...
+    Press(1);  // Save as...
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, PROJECT_SAVE_COPY);
     const auto id = mutations[0].request_id;
     Advance(300);
     EXPECT_EQ(mutations.size(), 1u);
-    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     alive = false;
     Advance(3);
     alive = true;
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     EXPECT_EQ(mutations.size(), 1u);
     status.busy = 0;
     status.active_request_id = 0;
@@ -148,14 +148,14 @@ TEST_F(ProjectFilesPageTest, LongJobAndReconnectPollWithoutReplayingMutation) {
     status.progress = 100;
     std::strcpy(status.name, "Night");
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[2].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     EXPECT_EQ(mutations.size(), 1u);
 }
 TEST_F(ProjectFilesPageTest, StaleStatusDisablesActionsAndExitDeletesItsTimer) {
-    EXPECT_TRUE(page->getSoftkeys()[2].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     respond = false;
     Advance(20);
-    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     const auto before = read_id;
     wavex_ui::UINavigator::instance().pop();
     Advance(20);
@@ -185,9 +185,9 @@ TEST_F(ProjectFilesPageTest, CleanProjectsLoadAndNewWithoutTheUnsavedQuestion) {
     status.dirty = 0;
     Advance(4);
     Name();
-    Press(3);
-    EXPECT_EQ(page->getSoftkeys()[1].label, "Confirm");  // the ordinary confirm, no Discard
-    Press(1);
+    Press(2);
+    EXPECT_EQ(page->getSoftkeys()[5].label, "Confirm");  // the ordinary confirm, no Discard
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, PROJECT_LOAD);
     EXPECT_EQ(mutations[0].flags, 0);
@@ -197,7 +197,7 @@ TEST_F(ProjectFilesPageTest, UnsavedChangesAskSaveDiscardOrCancelBeforeLoadOrNew
     status.dirty = PROJECT_DIRTY_SOUNDS;
     Advance(4);
     Name();
-    Press(3);  // Load
+    Press(2);  // Load
     EXPECT_TRUE(mutations.empty());
     auto keys = page->getSoftkeys();
     EXPECT_EQ(keys[0].label, "Cancel");
@@ -208,7 +208,7 @@ TEST_F(ProjectFilesPageTest, UnsavedChangesAskSaveDiscardOrCancelBeforeLoadOrNew
     EXPECT_TRUE(mutations.empty());
     EXPECT_TRUE(page->getSoftkeys()[0].label.empty());  // no Back softkey (decision 18)
     // Discard sends the Load with the flag the Daisy insists on.
-    Press(3);
+    Press(2);
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, PROJECT_LOAD);
@@ -219,7 +219,7 @@ TEST_F(ProjectFilesPageTest, UnsavedChangesAskSaveDiscardOrCancelBeforeLoadOrNew
     // New asks the same question.
     status.dirty = PROJECT_DIRTY_SEQUENCE;
     Advance(4);
-    Press(4);
+    Press(3);
     EXPECT_EQ(mutations.size(), 1u);
     EXPECT_EQ(page->getSoftkeys()[5].label, "Save");
     Press(1);
@@ -235,7 +235,7 @@ TEST_F(ProjectFilesPageTest, SaveBeforeLoadSavesInPlaceThenLoadsOnlyIfTheSaveSuc
     std::strcpy(status.name, "Night");
     char reply[64];
     ASSERT_TRUE(page->consoleCommand("NAME Other", reply, sizeof(reply)));
-    Press(3);
+    Press(2);
     Press(5);  // Save
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, PROJECT_SAVE);
@@ -253,7 +253,7 @@ TEST_F(ProjectFilesPageTest, SaveBeforeLoadSavesInPlaceThenLoadsOnlyIfTheSaveSuc
     // A Save that fails never loads.
     status.dirty = PROJECT_DIRTY_SOUNDS;
     Advance(4);
-    Press(3);
+    Press(2);
     Press(5);
     ASSERT_EQ(mutations.size(), 3u);
     EXPECT_EQ(mutations[2].op, PROJECT_SAVE);
@@ -269,8 +269,8 @@ TEST_F(ProjectFilesPageTest, AProjectNeverSavedAsksForANameBeforeItIsReplaced) {
     status.dirty = PROJECT_DIRTY_SEQUENCE;
     Advance(4);
     Name();
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);  // no Save without a name
-    Press(3);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // no Save without a name
+    Press(2);
     Press(5);  // Save -> Save as
     EXPECT_TRUE(mutations.empty());
     EXPECT_EQ(page->getSoftkeys()[5].label, "Confirm");  // the name sheet
@@ -292,7 +292,7 @@ TEST_F(ProjectFilesPageTest, CancellingTheNameLeavesTheQuestionOpenAndADaisyRefu
     status.dirty = PROJECT_DIRTY_SOUNDS;
     Advance(4);
     Name();
-    Press(3);
+    Press(2);
     Press(5);  // never saved: name sheet
     ASSERT_EQ(page->getSoftkeys()[0].label, "Cancel");
     Press(0);  // cancel the sheet
@@ -304,8 +304,8 @@ TEST_F(ProjectFilesPageTest, CancellingTheNameLeavesTheQuestionOpenAndADaisyRefu
     // A Load that reaches a Daisy now holding unsaved work is refused and asks again.
     status.dirty = 0;
     Advance(4);
-    Press(3);
-    Press(1);
+    Press(2);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     Complete(PROJECT_UNSAVED, PROJECT_DIRTY_SEQUENCE);
     Advance(5);
@@ -322,8 +322,8 @@ TEST_F(ProjectFilesPageTest, SoundsErrorsAreSaidInPlainWords) {
                  {PROJECT_SOUNDS_REFUSED, "older_WaveX_version"},
                  {PROJECT_PARTIAL, "could_not_be_restored"}};
     for (const auto& item: cases) {
-        Press(3);
-        Press(1);
+        Press(2);
+        Press(5);
         Complete(item.error);
         Advance(5);
         char shown[512]{};
@@ -385,4 +385,46 @@ TEST_F(ProjectFilesPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// Save is the main commit (slot 5); Shift would only repeat the row, so it is empty. Cancel is
+// slot 0 and Confirm slot 5 in every prompt, and a push on either encoder opens the name.
+TEST_F(ProjectFilesPageTest, SaveIsTheCommitKeyAndShiftAndPromptsFollowTheConventions) {
+    std::strcpy(status.name, "Night");
+    Advance(4);
+    auto keys = page->getSoftkeys();
+    EXPECT_TRUE(keys[0].label.empty());
+    EXPECT_EQ(keys[1].label, "Save as...");
+    EXPECT_EQ(keys[2].label, "Load");
+    EXPECT_EQ(keys[3].label, "New");
+    EXPECT_TRUE(keys[4].label.empty());
+    EXPECT_EQ(keys[5].label, "Save");
+    EXPECT_EQ(keys[5].role, wavex_ui::SoftkeyRole::Primary);
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    Name();
+    Press(2);  // Load: Cancel 0, Confirm 5, nothing between
+    keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Cancel");
+    EXPECT_EQ(keys[5].label, "Confirm");
+    for (unsigned i = 1; i < 5; ++i)
+        EXPECT_TRUE(keys[i].label.empty()) << i;
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    Press(0);
+}
+
+TEST_F(ProjectFilesPageTest, EitherEncoderPushOpensTheNameSheet) {
+    for (auto key: {wavex_ui::PanelKey::NavAPush, wavex_ui::PanelKey::NavBPush}) {
+        EXPECT_NE(page->getSoftkeys()[5].label, "Confirm");
+        wavex_ui::InputEvent push{};
+        push.type = wavex_ui::InputType::ButtonPress;
+        push.source_id = static_cast<uint8_t>(key);
+        page->onInput(push);
+        Advance(2);
+        EXPECT_EQ(page->getSoftkeys()[5].label, "Confirm") << "name sheet";
+        EXPECT_EQ(page->getSoftkeys()[0].label, "Cancel");
+        page->getSoftkeys()[0].onPress();  // Cancel the sheet
+        Advance(2);
+    }
 }

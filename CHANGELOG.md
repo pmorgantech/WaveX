@@ -110,6 +110,25 @@ versioning and release process.
 
 ### Changed
 
+- The Voices, Presets and Banks grids, Bank Files, Projects and Pattern Files
+  follow the navigation conventions (stage E). `NAV_A` walks one slot and
+  crosses the 16-slot pages; `NAV_B` moves a whole page to the same cell (a
+  row of four in Assign's Track picker); a push of either encoder opens the
+  focused sound or Preset, offers the import on an empty slot or toggles the
+  selection. The `Page n/8` key is gone, replaced by a strip of page numbers
+  under the cards for touch. Assign drops `< Track` / `Track >`; the picker
+  with preview drops `Page >`; Bank Files drops `Open name`, `Previous 20`
+  and `Next 20` (`NAV_B` pages the list). Common actions move to the normal
+  row: New Keys... and New Kit... (Voices), New... and Save as Bank...
+  (Presets) and New... and Save as Bank... (Banks). Shift holds only the rare
+  or destructive ones (Copy/Move... and Remove..., New from Voice..., Rename...,
+  Remove... and Import..., Replace all..., Clear all... and Save copy...), and
+  every prompt, picker and the Project and Pattern file pages have an empty Shift
+  row. The commit is slot 5 throughout: Assign... / Import..., Add selected,
+  Save (Projects) and Save copy (Pattern Files); Confirm moved from slot 1 to
+  slot 5 on Project and Pattern Files. Load on those two pages still takes a
+  typed name (listing them needs a new browse filter on the Daisy).
+
 - Steps, Locks and Notes follow the navigation conventions. On the Steps
   grid `NAV_A` walks the step and `NAV_B` walks the Track row (the pad row on
   a kit Track), so the `< Tracks` / `Tracks >` and `< Pads` / `Pads >` keys

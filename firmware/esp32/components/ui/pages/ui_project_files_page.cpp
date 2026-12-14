@@ -422,8 +422,10 @@ void UIProjectFilesPage::openNameSheet() {
     render();
     UINavigator::instance().refreshSoftkeys();
 }
+// The name field is this page's one selectable item: a push on either encoder opens it.
 void UIProjectFilesPage::onInput(const InputEvent& event) {
-    UIPage::onInput(event);
+    if (event.isPush() && !sheet_.open() && ready() && !confirm_ && !unsaved_)
+        openNameSheet();
 }
 std::array<Softkey, NUM_SOFTKEYS> UIProjectFilesPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -448,21 +450,28 @@ std::array<Softkey, NUM_SOFTKEYS> UIProjectFilesPage::getSoftkeys() {
                    SoftkeyRole::Primary};
     } else if (confirm_) {
         keys[0] = {"Cancel", [this] { cancel(); }};
-        keys[1] = {
-            "Confirm", [this] { send(confirm_, 0); }, ready(), "Waiting for the audio engine"};
+        keys[5] = {"Confirm",
+                   [this] { send(confirm_, 0); },
+                   ready(),
+                   "Waiting for the audio engine",
+                   false,
+                   SoftkeyRole::Primary};
     } else {
-        keys[1] = {"Save",
-                   [this] { choose(PROJECT_SAVE); },
-                   ready() && ProjectIsNamed(status_),
-                   ProjectIsNamed(status_) ? "Waiting for the audio engine"
-                                           : "Not saved yet - use Save as"};
-        keys[2] = {"Save as...",
+        // Save is the main commit (slot 5). The Shift row is empty: nothing here is rare.
+        keys[1] = {"Save as...",
                    [this] { choose(PROJECT_SAVE_COPY); },
                    ready(),
                    "Waiting for the audio engine"};
-        keys[3] = {
+        keys[2] = {
             "Load", [this] { choose(PROJECT_LOAD); }, ready(), "Waiting for the audio engine"};
-        keys[4] = {"New", [this] { choose(PROJECT_NEW); }, ready(), "Waiting for the audio engine"};
+        keys[3] = {"New", [this] { choose(PROJECT_NEW); }, ready(), "Waiting for the audio engine"};
+        keys[5] = {"Save",
+                   [this] { choose(PROJECT_SAVE); },
+                   ready() && ProjectIsNamed(status_),
+                   ProjectIsNamed(status_) ? "Waiting for the audio engine"
+                                           : "Not saved yet - use Save as",
+                   false,
+                   SoftkeyRole::Primary};
     }
     return keys;
 }

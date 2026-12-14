@@ -6,7 +6,6 @@
 #include "ui_theme.h"
 
 #include "wxcf/bank_file.hpp"
-#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -14,10 +13,8 @@ namespace wavex_ui {
 namespace {
 class BankBrowserPage : public UIPage {
    public:
-    BankBrowserPage(std::function<void(const char*)> selected, const char* name, uint32_t& index)
-        : selected_(std::move(selected)), saved_index_(index) {
-        std::snprintf(typed_, sizeof(typed_), "%s", name ? name : "");
-    }
+    BankBrowserPage(std::function<void(const char*)> selected, uint32_t& index)
+        : selected_(std::move(selected)), saved_index_(index) {}
     const char* name() const override { return "Bank Files"; }
     const char* contextLine() const override {
         return "Choose a saved Bank; Tracks stay unchanged";
@@ -62,35 +59,21 @@ class BankBrowserPage : public UIPage {
             lv_obj_delete(root_);
         root_ = nullptr;
     }
+    // NAV_A walks one Bank; NAV_B walks a page of 20. Either push opens the selection.
     void onInput(const InputEvent& event) override {
         const int steps = event.steps();
-        if (steps) {
-            for (int i = 0; i < std::min(steps > 0 ? steps : -steps, 10); ++i) {
-                if (!(steps > 0 ? wavex_file_browser_navigate_down_entry(browser_)
-                                : wavex_file_browser_navigate_up_entry(browser_)))
-                    break;
-            }
-        } else if (event.isPush())
+        if (steps && browser_ && !wavex_file_browser_loading(browser_)) {
+            const int unit = event.isNavBTurn() ? static_cast<int>(browser_->entries_per_page) : 1;
+            wavex_file_browser_move_selection(browser_, steps * unit);
+        } else if (event.isPush() && browser_)
             openSelected();
         UINavigator::instance().refreshSoftkeys();
     }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        const bool ready = browser_ && !wavex_file_browser_loading(browser_);
         char name[24];
-        keys[1] = {"Open name",
-                   [this] { finish(typed_); },
-                   WaveX::BankFile::ValidName(typed_),
-                   "Select a Bank in /wavex/banks"};
-        keys[2] = {"Previous 20",
-                   [this] { wavex_file_browser_move_page(browser_, -1); },
-                   ready && browser_->selected_index > 0,
-                   "First page or reading directory"};
-        keys[3] = {"Next 20",
-                   [this] { wavex_file_browser_move_page(browser_, 1); },
-                   ready && browser_->selected_index + 1 < browser_->entry_count,
-                   "Last page or reading directory"};
-        keys[4] = {browser_ && browser_->browse_failed ? "Retry" : "Saved",
+        // Slot 0 is the view: back to the Banks folder, or a retry after a failed read.
+        keys[0] = {browser_ && browser_->browse_failed ? "Retry" : "Saved",
                    [this] { wavex_file_browser_navigate_to(browser_, "/wavex/banks"); },
                    browser_ != nullptr,
                    "Browser unavailable"};
@@ -139,14 +122,12 @@ class BankBrowserPage : public UIPage {
     std::function<void(const char*)> selected_;
     uint32_t& saved_index_;
     bool restored_ = false;
-    char typed_[24]{};
     wavex_file_browser_t* browser_ = nullptr;
     lv_timer_t* timer_ = nullptr;
 };
 }  // namespace
 std::shared_ptr<UIPage> createBankBrowserPage(std::function<void(const char*)> selected,
-                                              const char* typed_name,
                                               uint32_t& selected_index) {
-    return std::make_shared<BankBrowserPage>(std::move(selected), typed_name, selected_index);
+    return std::make_shared<BankBrowserPage>(std::move(selected), selected_index);
 }
 }  // namespace wavex_ui

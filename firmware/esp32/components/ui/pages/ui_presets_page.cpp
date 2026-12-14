@@ -22,6 +22,7 @@ namespace wavex_ui {
 using namespace WaveX::Protocol;
 namespace {
 constexpr int kInspectorW = 360;
+constexpr int kPageStripH = 48;
 constexpr uint32_t kFreshMs = 1500;
 constexpr uint32_t kReadMs = 50;
 constexpr uint32_t kRefreshMs = 300;
@@ -35,6 +36,11 @@ constexpr uint32_t kDetailRetryMs = 1000;
 constexpr int kBlockY = 120;
 constexpr int kVoicesH = 176;
 constexpr int kPickerRowH = 46;
+// Runs a softkey the way a press would, so an encoder push and the key cannot drift apart.
+void press(const std::array<Softkey, NUM_SOFTKEYS>& keys, size_t slot) {
+    if (keys[slot].enabled && keys[slot].onPress)
+        keys[slot].onPress();
+}
 const char* const kPresetNameChars =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_";
 uint32_t nextId() {
@@ -78,8 +84,10 @@ void UIPresetsPage::onEnter(lv_obj_t* parent) {
     const int grid_x = UI_PAGE_PAD, grid_y = UI_PAGE_PAD;
     const int grid_w = UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - UI_GUTTER_WIDE - kInspectorW;
     const int grid_h = UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_GUTTER - UI_HINT_HEIGHT;
+    // The strip under the cards is the touch route to the other pages.
+    const int cards_h = grid_h - kPageStripH - UI_GUTTER;
     const int cell_w = (grid_w - 3 * UI_GUTTER) / 4;
-    const int cell_h = (grid_h - 3 * UI_GUTTER) / 4;
+    const int cell_h = (cards_h - 3 * UI_GUTTER) / 4;
     for (uint8_t i = 0; i < kPageSlots; ++i) {
         auto& c = cells_[i];
         c.owner = this;
@@ -111,6 +119,10 @@ void UIPresetsPage::onEnter(lv_obj_t* parent) {
         lv_obj_align(c.state, LV_ALIGN_BOTTOM_LEFT, UI_PADDING_MEDIUM, -UI_PADDING_MEDIUM);
         lv_label_set_text(c.state, "");
     }
+
+    page_strip_ =
+        pageStripCreate(root_, grid_x, grid_y + cards_h + UI_GUTTER, grid_w, kPageStripH, kPages);
+    segmentedSetOnSelect(page_strip_, [this](int i) { stripTapped(static_cast<uint8_t>(i)); });
 
     const int inspector_x = grid_x + grid_w + UI_GUTTER_WIDE;
     inspector_ = cardCreate(root_, inspector_x, grid_y, kInspectorW, grid_h);
@@ -176,7 +188,7 @@ void UIPresetsPage::onEnter(lv_obj_t* parent) {
     } else
         setMessage(
             "Tap a Preset to focus it. Edit shapes it; Assign puts it on a Track; Shift: new from "
-            "a Voice, remove.");
+            "a Voice, rename, remove.");
     refreshContext();
     if (alive_) {
         inter_mcu_request_track_binding(0xFF);
@@ -197,6 +209,7 @@ void UIPresetsPage::onExit() {
     root_ = inspector_ = preset_label_ = info_label_ = nullptr;
     voices_caption_ = voices_label_ = tracks_caption_ = tracks_label_ = nullptr;
     pool_caption_ = count_label_ = detail_caption_ = detail_label_ = hint_ = nullptr;
+    page_strip_ = Segmented{};
     for (auto& row: track_rows_)
         row = Segmented{};
     for (auto& c: cells_)
@@ -482,15 +495,17 @@ void UIPresetsPage::render() {
         styleSetTextColor(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM);
         cardSetFocus(c.card, slot == focus_);
     }
+    segmentedSetChecked(page_strip_, page_);
     renderInspector();
-    labelSet(hint_,
-             !alive_                        ? "Audio engine disconnected"
-             : pending_id_                  ? "Waiting for the audio engine..."
-             : mode_ == Mode::Assign        ? "Choose a Track: tap it or turn the encoder."
-             : mode_ == Mode::ConfirmRemove ? "Remove names the Tracks that go silent."
-             : mode_ == Mode::Export
-                 ? "Tap Presets to mark them, then Export marked; or save the whole set."
-                 : "Encoder moves, tap focuses. Header chips change page.");
+    labelSet(
+        hint_,
+        !alive_                        ? "Audio engine disconnected"
+        : pending_id_                  ? "Waiting for the audio engine..."
+        : mode_ == Mode::Assign        ? "Choose a Track: tap it or turn the encoder."
+        : mode_ == Mode::ConfirmRemove ? "Remove names the Tracks that go silent."
+        : mode_ == Mode::Export
+            ? "Tap Presets to mark them, then Export marked; or save the whole set."
+            : "Turn to move; the other encoder turns pages. Push opens. Tap a Preset or page.");
 }
 
 void UIPresetsPage::renderTracks() {
@@ -691,6 +706,12 @@ uint8_t UIPresetsPage::markedCount() const {
     for (uint8_t slot = 0; slot < kSlots; ++slot)
         count += marked(slot);
     return count;
+}
+// A tap on the page strip lands on the same cell of that page, as NAV_B does.
+void UIPresetsPage::stripTapped(uint8_t page) {
+    if (sheet_.open() || page >= kPages || (mode_ != Mode::Browse && mode_ != Mode::Export))
+        return;
+    focus(page * kPageSlots + focus_ % kPageSlots);
 }
 void UIPresetsPage::tapped(uint8_t slot) {
     if (mode_ == Mode::Export) {
@@ -950,16 +971,32 @@ void UIPresetsPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
     if (event.steps()) {
+        // NAV_A moves one slot (one Track in Assign); NAV_B moves a 16-slot page (a row of
+        // four Tracks), landing on the same cell of the next page.
+        const bool b = event.isNavBTurn();
         if (mode_ == Mode::Assign)
-            pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
+            pickTrack(static_cast<uint8_t>((track_ + event.steps() * (b ? 4 : 1) % 16 + 16) % 16));
         else if (mode_ == Mode::Browse || mode_ == Mode::Export)
-            focus(focus_ + event.steps());
-    } else if (event.isSelect()) {
-        // Select marks a Preset to export; in Browse it is EDIT (decision 17).
-        if (mode_ == Mode::Export)
-            tapped(focus_);
-        else
-            onEdit();
+            focus(focus_ + event.steps() * (b ? kPageSlots : 1));
+    } else if (event.isPush()) {
+        // Either push opens or runs the selection: Export marks the Preset, Assign runs the
+        // main key, and Browse opens the Preset (EDIT) or, on an empty slot, offers the import.
+        switch (mode_) {
+            case Mode::Export:
+                tapped(focus_);
+                break;
+            case Mode::Assign:
+                press(getSoftkeys(), 5);
+                break;
+            case Mode::Browse:
+                if (canEdit())
+                    onEdit();
+                else if (known(focus_) && !occupied(focus_))
+                    press(getSoftkeys(), 5);  // Import...
+                break;
+            default:
+                break;
+        }
     }
 }
 
@@ -993,8 +1030,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
                               plays ? "Replace on" : "Assign to",
                               track_ + 1u);
             keys[0] = {"Cancel", cancel};
-            keys[1] = {"< Track", [this] { pickTrack(static_cast<uint8_t>((track_ + 15) % 16)); }};
-            keys[2] = {"Track >", [this] { pickTrack(static_cast<uint8_t>((track_ + 1) % 16)); }};
             keys[5] = {label,
                        [this] { sendAssign(); },
                        have && known_binding,
@@ -1054,33 +1089,16 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
         default:
             break;
     }
+    // Browse. Slot 0 jumps to the Voices view, slot 5 is the main commit (Assign, or Import
+    // on an empty slot); the encoders cross all eight pages, so there is no page key.
     const bool empty_known = known(focus_) && !occupied(focus_);
-    if (empty_known)  // an empty slot takes a Preset from a Bank
-        keys[1] = {"Import...",
-                   [this] {
-                       if (ready())
-                           UINavigator::instance().push(createBankImportPage(focus_));
-                   },
-                   ready(),
-                   "Reading the Presets",
-                   false,
-                   SoftkeyRole::Primary};
-    else
-        keys[1] = {"Assign...",
-                   [this] { setMode(Mode::Assign); },
-                   have,
-                   "Focus a Preset first",
-                   false,
-                   SoftkeyRole::Primary};
-    keys[2] = {"Edit", [this] { openEditor(); }, have, "Focus a Preset first"};
-    // Eight pages of sixteen Presets; the label names the next page.
-    char page[16];
-    std::snprintf(page,
-                  sizeof(page),
-                  "Page %u/%u",
-                  (page_ + 1u) % kPages + 1u,
-                  static_cast<unsigned>(kPages));
-    keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
+    keys[0] = {"Voices",
+               [] { UINavigator::instance().openModeTab(UiMode::Voice, modetab::kVoiceVoices); }};
+    keys[1] = {"Edit", [this] { openEditor(); }, have, "Focus a Preset first"};
+    keys[2] = {"New...",
+               [this] { openSheet(Sheet::New); },
+               ready() && count_ < kSlots,
+               count_ >= kSlots ? "All 128 slots are in use" : "Reading the Presets"};
     keys[3] = {"Duplicate",
                [this] {
                    if (!ready() || !occupied(focus_))
@@ -1091,17 +1109,34 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
                },
                have && count_ < kSlots,
                count_ >= kSlots ? "All 128 slots are in use" : "Focus a Preset first"};
-    keys[4] = {"Rename...", [this] { openSheet(Sheet::Rename); }, have, "Focus a Preset first"};
-    keys[5] = {"New...",
-               [this] { openSheet(Sheet::New); },
-               ready() && count_ < kSlots,
-               count_ >= kSlots ? "All 128 slots are in use" : "Reading the Presets"};
+    keys[4] = {"Save as Bank...",
+               [this] { setMode(Mode::Export); },
+               ready() && count_ > 0,
+               count_ ? "Reading the Presets" : "No Presets to save"};
+    if (empty_known)  // an empty slot takes a Preset from a Bank
+        keys[5] = {"Import...",
+                   [this] {
+                       if (ready())
+                           UINavigator::instance().push(createBankImportPage(focus_));
+                   },
+                   ready(),
+                   "Reading the Presets",
+                   false,
+                   SoftkeyRole::Primary};
+    else
+        keys[5] = {"Assign...",
+                   [this] { setMode(Mode::Assign); },
+                   have,
+                   "Focus a Preset first",
+                   false,
+                   SoftkeyRole::Primary};
     return keys;
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
+    // Only Browse has a Shift row, and it holds the less frequent actions.
     if (sheet_.open() || mode_ != Mode::Browse)
-        return getSoftkeys();
+        return {};
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool room = ready() && count_ < kSlots;
     keys[1] = {"New from Voice...",
@@ -1117,12 +1152,14 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
                },
                room,
                count_ >= kSlots ? "All 128 slots are in use" : "Reading the Presets"};
-    keys[2] = {"Remove...",
+    keys[2] = {"Rename...",
+               [this] { openSheet(Sheet::Rename); },
+               ready() && occupied(focus_),
+               "Focus a Preset first"};
+    keys[3] = {"Remove...",
                [this] { setMode(Mode::ConfirmRemove); },
                ready() && occupied(focus_),
                "Focus a Preset first"};
-    keys[3] = {"Voices",
-               [] { UINavigator::instance().openModeTab(UiMode::Voice, modetab::kVoiceVoices); }};
     keys[4] = {"Import...",
                [this] {
                    if (ready())
@@ -1130,10 +1167,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
                },
                ready(),
                "Reading the Presets"};
-    keys[5] = {"Save as Bank...",
-               [this] { setMode(Mode::Export); },
-               ready() && count_ > 0,
-               count_ ? "Reading the Presets" : "No Presets to save"};
     return keys;
 }
 

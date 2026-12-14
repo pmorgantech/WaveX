@@ -73,6 +73,12 @@ struct Segmented {
     lv_obj_t* matrix = nullptr;  ///< lv_buttonmatrix; one_checked is NOT used, see file comment
 };
 
+/// A touch strip of numbered pages "1".."count" (up to kPageStripMax), built as a Segmented
+/// so segmentedSetChecked() marks the page shown and segmentedSetOnSelect() receives the
+/// tapped index. Pages that scroll across a long list by encoder keep this for touch.
+constexpr uint8_t kPageStripMax = 8;
+Segmented pageStripCreate(lv_obj_t* parent, int x, int y, int w, int h, uint8_t count);
+
 /// `labels` are copied; up to kSegmentMax of them.
 Segmented segmentedCreate(
     lv_obj_t* parent, int x, int y, int w, int h, const char* const* labels, uint8_t count);

@@ -1,4 +1,5 @@
 #pragma once
+#include "../../components/ui_controls.h"
 #include "spi_protocol/protocol.h"
 #include "ui_name_sheet.h"
 #include "ui_page.h"
@@ -83,6 +84,7 @@ class UIBankGridPage : public UIPage {
     void togglePage();
     void toggle(uint8_t slot);
     void focus(int slot);
+    void stripTapped(uint8_t page);
     void showPage(uint8_t page);
     void beginConfirm(Confirm);
     void sendImport(uint8_t op);
@@ -111,6 +113,7 @@ class UIBankGridPage : public UIPage {
     lv_obj_t* detail_caption_ = nullptr;
     lv_obj_t* detail_label_ = nullptr;
     lv_obj_t* hint_ = nullptr;
+    Segmented page_strip_{};  // touch route to the eight pages; the encoders cross them
     lv_timer_t* timer_ = nullptr;
     NameSheet sheet_;
     std::array<Cell, kPageSlots> cells_{};

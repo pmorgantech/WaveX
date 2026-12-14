@@ -4879,7 +4879,7 @@ fixtures. Navigate every page and return to earlier pages using encoder, touch
 and page controls; verify selection, audition and load resolve the displayed
 file, including entries 255, 256, 257 and 499. Change Voice tag filters;
 check empty lists and directory parents. Open a saved Bank from Bank Files,
-then exercise Open name and Back without selection. Delay/drop replies, change
+then exercise NAV_B paging and Back without selection. Delay/drop replies, change
 directory, disconnect the backend and remove/reinsert media while a page is
 pending. Confirm bounded Retry, rejection of stale replies and no delayed Bank
 open after a failed status read. Repeat during resident playback and record

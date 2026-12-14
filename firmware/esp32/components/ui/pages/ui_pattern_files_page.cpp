@@ -259,8 +259,10 @@ void UIPatternFilesPage::openNameSheet() {
     render();
     UINavigator::instance().refreshSoftkeys();
 }
+// The name field is this page's one selectable item: a push on either encoder opens it.
 void UIPatternFilesPage::onInput(const InputEvent& event) {
-    UIPage::onInput(event);
+    if (event.isPush() && !sheet_.open() && ready() && !confirm_)
+        openNameSheet();
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPatternFilesPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -272,16 +274,24 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternFilesPage::getSoftkeys() {
     }
     if (confirm_) {
         keys[0] = {"Cancel", [this] { cancel(); }};
-        keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
+        keys[5] = {"Confirm",
+                   [this] { send(confirm_); },
+                   ready(),
+                   "Waiting for the audio engine",
+                   false,
+                   SoftkeyRole::Primary};
     } else {
-        keys[1] = {"Save copy",
+        // Save copy is the main commit (slot 5). The Shift row is empty: nothing here is rare.
+        keys[1] = {
+            "Load", [this] { choose(SEQ_FILE_LOAD); }, ready(), "Waiting for the audio engine"};
+        keys[2] = {
+            "New", [this] { choose(SEQ_FILE_NEW); }, ready(), "Waiting for the audio engine"};
+        keys[5] = {"Save copy",
                    [this] { choose(SEQ_FILE_SAVE_COPY); },
                    ready(),
-                   "Waiting for the audio engine"};
-        keys[2] = {
-            "Load", [this] { choose(SEQ_FILE_LOAD); }, ready(), "Waiting for the audio engine"};
-        keys[3] = {
-            "New", [this] { choose(SEQ_FILE_NEW); }, ready(), "Waiting for the audio engine"};
+                   "Waiting for the audio engine",
+                   false,
+                   SoftkeyRole::Primary};
     }
     return keys;
 }

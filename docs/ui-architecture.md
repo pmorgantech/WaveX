@@ -254,12 +254,57 @@ from any page.
   steps them, and they stop at their ends) rather than cycling keys. The
   normal row is empty. Shift: Clear lane (1).
 
+### Browser and file keys (2026-12-13)
+
+Stage E of the menu navigation redesign. The `Page n/8`, `Page >`, `< Track` /
+`Track >`, `Open name` and `Previous 20` / `Next 20` keys are gone from these
+pages. `NAV_A` moves one item and `NAV_B` a larger unit; either push opens or
+runs the selection.
+
+- **Voices, Presets and Banks.** `NAV_A` walks the 128 slots and crosses the
+  16-slot pages; `NAV_B` moves a whole page and lands on the same cell of
+  the next, wrapping at the ends. Touch reaches a page through a strip of the
+  numbers 1-8 under the cards (a tap lands on the same cell of that page); it
+  is idle while a prompt, Assign or a name sheet is open. A push opens the
+  focused sound or Preset for editing (Voices, Presets), offers the import on
+  an empty slot, or toggles the selection (Banks, and marking in the Presets
+  export mode). In a Voice picker a push is Choose, and in the picker with
+  preview a push loads the focused Voice for playing (Preview) rather than
+  committing it.
+- **Assign** (Voices, Presets): `NAV_A` picks the Track, `NAV_B` a row of four,
+  a push runs the commit key (Assign to / Replace on / Unassign Tn). The row is
+  Cancel (0) and the commit (5) only.
+- **Voices.** Normal: New Keys... · New Kit... · Duplicate · Rename... · Assign...
+  (Import... on an empty slot). Shift: Copy/Move... · Remove... (the rare and
+  destructive ones). The picker with preview is Cancel · Preview · Audition ·
+  Octave + · Use.
+- **Presets.** Normal: Voices (0) · Edit · New... · Duplicate · Save as Bank... ·
+  Assign... (Import... on an empty slot). Shift: New from Voice... · Rename... ·
+  Remove... · Import... (multi-select Bank grid). The export mode is Cancel ·
+  Mark / Unmark · Mark all · Clear marks · Whole set... · Export marked...
+- **Banks.** Normal: Open... (0) · New... · Select page / Clear page · Replace... ·
+  Save as Bank... · Add selected (5). Shift: All Voices / Named Voices ·
+  Replace all... · Clear all... · Clear selection · Save copy... The single-slot
+  import is Open... (0) and Import to slot n (5) with no Shift row.
+- **Bank Files.** `NAV_A` walks one Bank, `NAV_B` a page of 20, a push opens.
+  Saved / Retry is slot 0 and Open slot 5; the typed-name Open name key is gone.
+- **Projects and Pattern Files.** The name field is the one selectable item: a
+  push of either encoder opens its keyboard. Projects: Save as... · Load · New ·
+  Save (5); Pattern Files: Load · New · Save copy (5). Their Shift rows, which
+  repeated the normal row, are empty. Every prompt (Confirm Load / New, the
+  unsaved-changes question) is Cancel in slot 0 and its commit in slot 5.
+  Load still takes a typed name: the browse protocol lists only Samples, Voices
+  and Banks, so listing saved Projects or Patterns would need a new
+  `BrowseFilter` and a Daisy change.
+- **Every prompt** on these pages (Remove, Replace, Replace all, Save copy,
+  Clear all, name sheets) has an empty Shift row.
+
 ### Back and softkeys
 
 No page has a Back softkey: Back is the BACK key plus the header icon. Softkey
 slot 0 is used only where a page function needed it: Perform (Pads/Keys),
-Mixer (Tracks 1-8 / 9-16), Steps (window `Steps 1-16`... cycles), Voices,
-Presets and Banks (`Page n/8` cycles the 16-slot page), Voice -> Map (Pads/Keys
+Mixer (Tracks 1-8 / 9-16), Steps (window `Steps 1-16`... cycles), Presets
+(Voices) and Banks (Open...) as the view or context, Voice -> Map (Pads/Keys
 map type), Samples (Memory/Card). The Song page's slot 0 is Revert while the
 draft is dirty. A prompt that takes over the row (a name sheet, a picker, a
 Replace or Clear confirmation, a running calibration) puts **Cancel in slot 0**
@@ -1035,8 +1080,8 @@ manual mute has priority, and clearing Solo retains edits made while soloed.
 
 System → Projects opens named Save / Save as... / Load / New (Stage 7c, Project 4.0).
 A Project is the sequence plus its sounds Bank (`sounds.wxb`, in the Project's
-folder). **Save** (key 2) overwrites the Project the session is, by its own name, and
-is disabled until it has one; **Save as...** (key 3) saves under the typed name, never
+folder). **Save** (key 6, the main commit) overwrites the Project the session is, by its own name, and
+is disabled until it has one; **Save as...** (key 2) saves under the typed name, never
 over an existing one. Load and New replace what is in memory. When the Daisy reports
 unsaved changes (`ProjectStatusMessage::dirty`: sounds, sequence or both) they ask
 **Save / Discard / Cancel** instead of the plain confirmation: Cancel (key 1) changes
@@ -1116,10 +1161,12 @@ the cached count/header notice when that identity changes or becomes unavailable
 ### Banks (UI v3, 2026-10-07; Bank 4.0, 2026-10-09)
 
 `UIBankGridPage` shows the open Bank as a 4x4 grid of **Preset** slot cards,
-matching the pads, on eight pages cycled by softkey 1 (`Page n/8`). A Bank holds the Voice
+matching the pads, on eight pages. A Bank holds the Voice
 Pool and Preset Pool, or a subset (Voice/Preset Stage 7c, decision 16).
-The encoder moves the focus ring across all 128 slots and changes page at the
-edges; encoder push or a tap toggles an occupied slot's selection (selected
+`NAV_A` moves the focus ring across all 128 slots and changes page at the
+edges, `NAV_B` moves a whole page; a push of either encoder or a tap toggles an
+occupied slot's selection, and a strip of page numbers under the cards is the
+touch route to a page (selected
 cards fill with the accent). Cards show the slot number, the Preset name or
 "empty", and its type and Voice count (`KEYS 2v`, `DRUM 1v`), or SELECTED, or
 "-> PRESET n" after an Add moved that Preset. The inspector shows the Bank name,
@@ -1129,12 +1176,12 @@ the Tracks that will switch Presets. The page is Preset → Banks, also opened f
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Page n/8 (next page) | All Voices / Named Voices |
-| 2 | Open... (Bank file browser) | New... (name sheet) |
-| 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation); **Add Voices** when importing all Voices with no Presets selected | Clear all... (destructive; see below) |
-| 5 | Replace... | Clear selection |
-| 6 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then Include/Exclude WAVs) |
+| 1 | Open... (Bank file browser) | All Voices / Named Voices |
+| 2 | New... (name sheet) | Replace all... |
+| 3 | Select page / Clear page | Clear all... (destructive; see below) |
+| 4 | Replace... | Clear selection |
+| 5 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then Include/Exclude WAVs) |
+| 6 | **Add selected** (primary, no confirmation); **Add Voices** when importing all Voices with no Presets selected | (none) |
 
 Add selected and Replace bring the Voices the selected Presets name. **All Voices**
 (Shift, key 1) selects importing the Bank's other Voices (`BANK_IMPORT_ALL_VOICES`), and with
@@ -1143,7 +1190,7 @@ Bank Voices no selected Preset used were not imported. Replace all always brings
 Voice. **Save as Bank...** here writes the whole Pools (every Preset and every Voice,
 referenced or not); to save a subset use the Presets page.
 
-**Clear all...** (Shift, key 4; Stage 8a) empties the Voice Pool and the Preset Pool and
+**Clear all...** (Shift, key 3; Stage 8a) empties the Voice Pool and the Preset Pool and
 unbinds every Track. It opens a confirmation that first reads the Daisy's unsaved state
 and the Pool counts, then names what is lost ("Clear 12 Voices and 9 Presets? Tracks 1-4
 go silent."). Unsaved sounds: Cancel (key 1), **Save as Bank...** (key 3: name sheet, the
@@ -1170,8 +1217,8 @@ and Voices saved. Ten seconds without completion reports the outcome as unconfir
 
 Opened from the Presets page's Import... on an empty slot, the page targets that
 one Preset slot instead: one Bank Preset can be selected and **Import to slot n**
-(key 4) sends an Add with that `destination`; Replace, Save as Bank and the Shift
-keys are not offered. A slot filled in the meantime is refused and nothing changes.
+(key 6) sends an Add with that `destination`; Open... stays in key 1, and New..., Replace, Save
+as Bank and the whole Shift row are not offered. A slot filled in the meantime is refused and nothing changes.
 
 Console: `SELECT n` (Bank Preset slot), `NAME text`, `OPEN name`; state keys
 `bankready`, `bankpage`, `bankfocus`, `bankselected`, `bankpresets`, `bankvoices`,
@@ -1186,9 +1233,10 @@ acceptance are HV-048 step 6 and HV-050 step h.
 ### Sounds (UI v3, 2026-10-07)
 
 `UIPoolPage` shows the Project's 128-slot Voice Pool as a 4x4 grid of
-slot cards on eight pages cycled by softkey 1 (`Page n/8`). Encoder moves focus
-across all slots and changes page at edges; encoder push or tap focuses a
-card. Cards show the slot number, the sound name or "empty", mode (KIT/KEYS),
+slot cards on eight pages. `NAV_A` moves focus across all slots and changes page
+at edges, `NAV_B` moves a whole page, a tap focuses a card and a strip of page
+numbers under the cards is the touch route to a page; a push opens the focused
+sound (EDIT), or the import on an empty slot. Cards show the slot number, the sound name or "empty", mode (KIT/KEYS),
 and the Tracks playing it. The inspector shows the focused sound (slot, mode,
 zone count, Tracks that play it), Pool occupancy n/128, sample memory used and
 the last result; during Assign it shows the Track picker and what that Track
@@ -1197,20 +1245,21 @@ is replaced and which Tracks will play the copy.
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Page n/8 | (none) |
-| 2 | **Assign...** (primary); **Import...** on an empty slot | New Keys... (name sheet) |
-| 3 | Duplicate (to first free slot) | New Kit... (name sheet) |
-| 4 | Copy/Move... | (none) |
+| 1 | (none) | (none) |
+| 2 | New Keys... (name sheet) | Copy/Move... |
+| 3 | New Kit... (name sheet) | (none) |
+| 4 | Duplicate (to first free slot) | (none) |
 | 5 | Rename... (name sheet) | Remove... |
-| 6 | Presets | (none) |
+| 6 | **Assign...** (primary); **Import...** on an empty slot | (none) |
 
 Assign opens a 4x4 Track picker (T1–T16) starting at the selected Track; tap,
-the encoder or Prev/Next Track (keys 2/3) change it. Key 6 names what it does:
+`NAV_A` (one Track) or `NAV_B` (a row of four) change it, and a push runs the
+commit key. Key 6 names what it does:
 **Assign to Tn** for an empty Track, **Replace on Tn** when the Track plays
 another sound (the key is the confirmation), **Unassign Tn** when it already
 plays this one. Cancel is key 1.
 
-Import... (key 2 on an empty slot) fills that slot from a file without touching
+Import... (key 6 on an empty slot) fills that slot from a file without touching
 any Track: **From file...** (key 4, primary); Cancel is key 1. It opens the Voice
 browser with an IMPORT TO card naming the slot in place of the Track picker; its
 **Import to slot n** key loads the WXV/SFZ there (`VOICE_OP_FLAG_POOL_SLOT`). A
@@ -1243,7 +1292,7 @@ opening Presets; panel, link and audio acceptance are HV-048 step 8.
 ### Presets (Voice/Preset Stage 6b, 2026-10-09)
 
 `UIPresetsPage` shows the Project's 128-slot Preset Pool exactly as the
-Voices page shows the Voice Pool: a 4x4 grid on eight pages cycled by softkey 1, encoder and tap to focus, the same Track picker. A Preset stacks up
+Voices page shows the Voice Pool: a 4x4 grid on eight pages (`NAV_A` one slot, `NAV_B` a page, a page strip for touch), tap to focus, the same Track picker. A Preset stacks up
 to eight Voice references and carries a drum/melodic type; Tracks play Presets
 (see [roadmap](voice-preset-roadmap.md)). Cards show the slot number, the
 Preset name or "empty", its type (DRUM/KEYS), its Voice count and the Tracks
@@ -1256,18 +1305,18 @@ Tracks that go silent and says the Voices stay in the Voice Pool.
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Page n/8 | (none) |
-| 2 | **Assign...** (primary) | New from Voice... (Voice picker) |
-| 3 | Edit (opens the Preset editor) | Remove... |
-| 4 | Duplicate (to first free slot) | Voices |
-| 5 | Rename... (name sheet) | Import... (Bank grid) |
-| 6 | New... (empty Preset; name sheet) | Save as Bank... (export mode) |
+| 1 | Voices (jumps to Voice → Voices) | (none) |
+| 2 | Edit (opens the Preset editor) | New from Voice... (Voice picker) |
+| 3 | New... (empty Preset; name sheet) | Rename... (name sheet) |
+| 4 | Duplicate (to first free slot) | Remove... |
+| 5 | Save as Bank... (export mode) | Import... (Bank grid, multi-select) |
+| 6 | **Assign...** (primary); **Import...** on an empty slot | (none) |
 
-On an empty focused slot, key 2 is **Import...** (primary) in place of Assign: it
+On an empty focused slot, key 6 is **Import...** (primary) in place of Assign: it
 opens the [Banks](#banks-ui-v3-2026-10-07) grid to import exactly one Bank Preset,
 with its Voices, into that slot. Shift → Import... opens the grid for a multi-select
-Add or Replace. Shift → Save as Bank... opens the export mode (Stage 7c): tapping or
-pushing the encoder on an occupied Preset marks it (MARKED, accent fill; softkey 1 changes page), and the keys become Cancel, Mark / Unmark, Mark all, Clear marks,
+Add or Replace. Save as Bank... opens the export mode (Stage 7c): tapping or
+pushing either encoder on an occupied Preset marks it (MARKED, accent fill), and the keys become Cancel, Mark / Unmark, Mark all, Clear marks,
 **Whole set...** and **Export marked...** (primary, needs a mark). Whole set names a new
 Bank and writes every Preset and every Voice, including Voices no Preset uses; Export
 marked writes the marked Presets and only the Voices they name and says how many Voices
@@ -1278,7 +1327,8 @@ new Bank becomes the open Bank and a successful save leaves the mode.
 Assign works as on the Voices page: **Assign to Tn** for an empty Track,
 **Replace on Tn** when the Track plays another Preset (the key is the
 confirmation and carries `PRESET_CONFIRM` with the Preset the Track must still
-be playing), **Unassign Tn** when it already plays this one; Cancel is key 1.
+be playing), **Unassign Tn** when it already plays this one; Cancel is key 1 and
+no `< Track` / `Track >` keys exist.
 New from Voice... opens the Voice picker (the Voices page in pick mode, which
 offers only Cancel and Choose); the chosen Voice makes a one-ref Preset named
 after it, bound to no Track, in the focused slot when empty, otherwise the first

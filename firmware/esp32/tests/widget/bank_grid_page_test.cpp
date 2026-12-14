@@ -275,7 +275,6 @@ bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
 }
 namespace wavex_ui {
 std::shared_ptr<UIPage> createBankBrowserPage(std::function<void(const char*)> selected,
-                                              const char*,
                                               uint32_t&) {
     bank_browser_selection = std::move(selected);
     return std::make_shared<Root>();
@@ -288,20 +287,20 @@ std::shared_ptr<UIPage> createPresetsPage(bool) {
 
 TEST_F(BankGridPageTest, ReadsTheVisiblePageAndAddsTheSelectionWithoutConfirmation) {
     EXPECT_NE(State().find("bankready=1"), std::string::npos);
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);  // nothing selected
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // nothing selected
     Select(1);
     Select(5);
     EXPECT_NE(State().find("bankselected=2"), std::string::npos);
     EXPECT_NE(State().find("bankpresets=5"), std::string::npos);
     EXPECT_NE(State().find("bankvoices=7"), std::string::npos);
     Preview("WAVEX_BANK_GRID_PREVIEW");
-    Press(3);  // Add selected
+    Press(5);  // Add selected
     ASSERT_EQ(imports.size(), 1u);
     EXPECT_EQ(imports[0].op, BANK_IMPORT_ADD);
     EXPECT_EQ(imports[0].flags, 0);
     EXPECT_EQ(imports[0].revision, 7u);
     EXPECT_EQ(imports[0].selection[0], (1u << 0) | (1u << 4));
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);  // pending
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // pending
     Complete();
     result.request_id = imports[0].request_id;
     result.op = BANK_IMPORT_ADD;
@@ -324,7 +323,7 @@ TEST_F(BankGridPageTest, ReadsTheVisiblePageAndAddsTheSelectionWithoutConfirmati
 }
 TEST_F(BankGridPageTest, ReplacePreviewsTheTracksItSwitchesAndNeedsConfirm) {
     Select(5);  // Rhodes, Bank Preset 5: Track 2 plays Preset slot 5
-    Press(4);   // Replace...
+    Press(3);   // Replace...
     EXPECT_TRUE(imports.empty());
     EXPECT_NE(State().find("bankconfirm=1"), std::string::npos);
     EXPECT_EQ(page->getSoftkeys()[5].label, "Replace");
@@ -337,7 +336,7 @@ TEST_F(BankGridPageTest, ReplacePreviewsTheTracksItSwitchesAndNeedsConfirm) {
     Press(0);  // Cancel
     EXPECT_TRUE(imports.empty());
     EXPECT_NE(State().find("bankconfirm=0"), std::string::npos);
-    Press(4);
+    Press(3);
     Press(5);  // Replace
     ASSERT_EQ(imports.size(), 1u);
     EXPECT_EQ(imports[0].op, BANK_IMPORT_REPLACE);
@@ -346,7 +345,7 @@ TEST_F(BankGridPageTest, ReplacePreviewsTheTracksItSwitchesAndNeedsConfirm) {
 }
 TEST_F(BankGridPageTest, ReplaceAllSendsAnEmptySelectionAfterItsPreview) {
     Select(2);  // ignored by Replace all
-    Press(2, true);
+    Press(1, true);
     EXPECT_NE(State().find("bankconfirm=2"), std::string::npos);
     // Every Track on a Preset is named; one whose slot the Bank lacks gets "(none)".
     Advance(10);  // the Preset slots the Tracks play are read
@@ -362,7 +361,7 @@ TEST_F(BankGridPageTest, ReplaceAllSendsAnEmptySelectionAfterItsPreview) {
         EXPECT_EQ(imports[0].selection[i], 0u);
 }
 TEST_F(BankGridPageTest, SaveAsBankNamesTheNewBankThroughTheSheetAndReportsWhatItLeftOut) {
-    Press(5);  // Save as Bank...
+    Press(4);  // Save as Bank...
     EXPECT_TRUE(exports.empty());
     char reply[16];
     ASSERT_TRUE(page->consoleCommand("NAME Road set", reply, sizeof(reply)));
@@ -384,8 +383,8 @@ TEST_F(BankGridPageTest, SaveAsBankNamesTheNewBankThroughTheSheetAndReportsWhatI
 }
 TEST_F(BankGridPageTest, SaveCopyAsksForAnameThenOffersWavsAndSendsASaveCopy) {
     auto keys = page->getShiftedSoftkeys();
-    EXPECT_EQ(keys[5].label, "Save copy...");
-    Press(5, true);
+    EXPECT_EQ(keys[4].label, "Save copy...");
+    Press(4, true);
     char reply[16];
     ASSERT_TRUE(page->consoleCommand("NAME Road copy", reply, sizeof(reply)));
     Press(5);  // sheet Confirm
@@ -414,7 +413,7 @@ TEST_F(BankGridPageTest, TheGridShowsEachPresetsNameAndType) {
 }
 TEST_F(BankGridPageTest, SizeReportsNameWhichPoolRanOut) {
     Select(5);
-    Press(3);
+    Press(5);
     ASSERT_EQ(imports.size(), 1u);
     Complete(BANK_POOL_FULL);
     result.request_id = imports[0].request_id;
@@ -428,7 +427,7 @@ TEST_F(BankGridPageTest, SizeReportsNameWhichPoolRanOut) {
               std::string::npos)
         << State();
     Select(1);
-    Press(3);
+    Press(5);
     ASSERT_EQ(imports.size(), 2u);
     Complete(BANK_PRESET_FULL);
     result.request_id = imports[1].request_id;
@@ -455,13 +454,14 @@ TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPresetSlotWithNoRep
     wavex_ui::UINavigator::instance().push(import_page);
     Advance(20);
 
-    EXPECT_EQ(import_page->getSoftkeys()[3].label, "Import to slot 5");
-    EXPECT_FALSE(import_page->getSoftkeys()[3].enabled);       // nothing selected yet
-    EXPECT_TRUE(import_page->getSoftkeys()[4].label.empty());  // Replace... not offered
-    EXPECT_TRUE(import_page->getSoftkeys()[5].label.empty());  // Save as Bank... not offered
-    // The shifted row mirrors it: no New..., Replace all..., Presets, etc.
-    EXPECT_EQ(import_page->getShiftedSoftkeys()[3].label, "Import to slot 5");
-    EXPECT_TRUE(import_page->getShiftedSoftkeys()[4].label.empty());
+    EXPECT_EQ(import_page->getSoftkeys()[5].label, "Import to slot 5");
+    EXPECT_FALSE(import_page->getSoftkeys()[5].enabled);  // nothing selected yet
+    for (unsigned i = 1; i < 5; ++i)  // no New..., Select page, Replace... or Save as Bank...
+        EXPECT_TRUE(import_page->getSoftkeys()[i].label.empty()) << i;
+    EXPECT_EQ(import_page->getSoftkeys()[0].label, "Open...");
+    // The Shift row holds nothing: one target slot, no rare actions.
+    for (const auto& key: import_page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
 
     char reply[16];
     ASSERT_TRUE(import_page->consoleCommand("SELECT 1", reply, sizeof(reply)));  // Kick 909
@@ -472,8 +472,8 @@ TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPresetSlotWithNoRep
     EXPECT_NE(std::string(out, n).find("bankselected=1"), std::string::npos) << std::string(out, n);
 
     auto keys = import_page->getSoftkeys();
-    ASSERT_TRUE(keys[3].enabled) << keys[3].why;
-    keys[3].onPress();
+    ASSERT_TRUE(keys[5].enabled) << keys[5].why;
+    keys[5].onPress();
     Advance(1);
     ASSERT_EQ(imports.size(), 1u);
     EXPECT_EQ(imports[0].op, BANK_IMPORT_ADD);
@@ -503,8 +503,8 @@ TEST_F(BankGridPageTest, ImportModeSurfacesAStalePresetSlotWithoutReadingAResult
     char reply[16];
     ASSERT_TRUE(import_page->consoleCommand("SELECT 1", reply, sizeof(reply)));
     auto keys = import_page->getSoftkeys();
-    ASSERT_TRUE(keys[3].enabled) << keys[3].why;
-    keys[3].onPress();
+    ASSERT_TRUE(keys[5].enabled) << keys[5].why;
+    keys[5].onPress();
     Advance(1);
     ASSERT_EQ(imports.size(), 1u);
 
@@ -527,8 +527,99 @@ TEST_F(BankGridPageTest, EncoderCrossesPages) {
     Advance(10);
     EXPECT_NE(State().find("bankpage=2"), std::string::npos);
     EXPECT_NE(State().find("bankfocus=18"), std::string::npos);
-    page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::ButtonPress, 0});
+    page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::ButtonPress,
+                                       static_cast<uint8_t>(wavex_ui::PanelKey::NavAPush)});
     EXPECT_NE(State().find("bankselected=1"), std::string::npos);
+}
+
+// NAV_B moves a whole 16-slot page to the same cell; there is no page softkey, and the strip
+// under the cards is the touch route. Either push selects the focused Preset.
+TEST_F(BankGridPageTest, NavBMovesAPageNoSoftkeyPagesAndEitherPushSelects) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_EQ(key.label.find("Page"), std::string::npos) << key.label;
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_EQ(key.label.find("Page"), std::string::npos) << key.label;
+    const auto turn = [this](wavex_ui::InputType type, int16_t delta) {
+        wavex_ui::InputEvent event{};
+        event.type = type;
+        event.delta = delta;
+        page->onInput(event);
+        Advance(3);
+    };
+    turn(wavex_ui::InputType::EncoderUp, 1);
+    EXPECT_NE(State().find("bankfocus=17"), std::string::npos) << State();
+    EXPECT_NE(State().find("bankpage=2"), std::string::npos);
+    turn(wavex_ui::InputType::EncoderDown, 1);
+    EXPECT_NE(State().find("bankfocus=1"), std::string::npos);
+    turn(wavex_ui::InputType::EncoderDown, 1);  // wraps to the last page
+    EXPECT_NE(State().find("bankfocus=113"), std::string::npos) << State();
+    EXPECT_NE(State().find("bankpage=8"), std::string::npos);
+    turn(wavex_ui::InputType::EncoderRight, 1);
+    EXPECT_NE(State().find("bankfocus=114"), std::string::npos);
+    turn(wavex_ui::InputType::EncoderLeft, 2);
+    EXPECT_NE(State().find("bankfocus=112"), std::string::npos);
+    EXPECT_NE(State().find("bankpage=7"), std::string::npos);
+    // Either push toggles the focused Preset (slot 1 is occupied in the fixture).
+    turn(wavex_ui::InputType::EncoderUp, 1);     // slot 128
+    turn(wavex_ui::InputType::EncoderRight, 1);  // wraps to slot 1
+    ASSERT_NE(State().find("bankfocus=1 "), std::string::npos) << State();
+    for (auto key: {wavex_ui::PanelKey::NavAPush, wavex_ui::PanelKey::NavBPush}) {
+        wavex_ui::InputEvent push{};
+        push.type = wavex_ui::InputType::ButtonPress;
+        push.source_id = static_cast<uint8_t>(key);
+        page->onInput(push);
+        Advance(1);
+        EXPECT_NE(State().find("bankselected=1"), std::string::npos) << State();
+        page->onInput(push);  // a second push of the same selection clears it
+        Advance(1);
+        EXPECT_NE(State().find("bankselected=0"), std::string::npos) << State();
+    }
+}
+
+// Touch reaches every page through the strip under the cards, on the same cell.
+TEST_F(BankGridPageTest, ThePageStripIsTheTouchRouteToTheOtherPages) {
+    lv_obj_t* matrix = nullptr;
+    const uint32_t children = lv_obj_get_child_count(page->root());
+    for (uint32_t i = 0; i < children && !matrix; ++i) {
+        lv_obj_t* well = lv_obj_get_child(page->root(), static_cast<int32_t>(i));
+        if (lv_obj_get_child_count(well) == 1 &&
+            lv_obj_check_type(lv_obj_get_child(well, 0), &lv_buttonmatrix_class) &&
+            lv_buttonmatrix_get_button_text(lv_obj_get_child(well, 0), 7) &&
+            std::strcmp(lv_buttonmatrix_get_button_text(lv_obj_get_child(well, 0), 7), "8") == 0)
+            matrix = lv_obj_get_child(well, 0);
+    }
+    ASSERT_NE(matrix, nullptr) << "page strip not found";
+    lv_buttonmatrix_set_selected_button(matrix, 2);
+    lv_obj_send_event(matrix, LV_EVENT_VALUE_CHANGED, nullptr);
+    Advance(3);
+    EXPECT_NE(State().find("bankpage=3"), std::string::npos) << State();
+    EXPECT_NE(State().find("bankfocus=33"), std::string::npos) << State();
+}
+
+// Browse keeps the common actions on the normal row; Shift holds the rare or destructive ones,
+// and no confirmation or import prompt has a Shift row at all.
+TEST_F(BankGridPageTest, BrowseRowsAndShiftRowsFollowTheConventions) {
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Open...");
+    EXPECT_EQ(keys[1].label, "New...");
+    EXPECT_EQ(keys[2].label, "Select page");
+    EXPECT_EQ(keys[3].label, "Replace...");
+    EXPECT_EQ(keys[4].label, "Save as Bank...");
+    EXPECT_EQ(keys[5].label, "Add selected");
+    EXPECT_EQ(keys[5].role, wavex_ui::SoftkeyRole::Primary);
+    const auto shifted = page->getShiftedSoftkeys();
+    EXPECT_EQ(shifted[0].label, "All Voices");
+    EXPECT_EQ(shifted[1].label, "Replace all...");
+    EXPECT_EQ(shifted[2].label, "Clear all...");
+    EXPECT_EQ(shifted[3].label, "Clear selection");
+    EXPECT_EQ(shifted[4].label, "Save copy...");
+    EXPECT_TRUE(shifted[5].label.empty());
+    Select(2);
+    Press(3);  // Replace... prompt: Cancel 0, Replace 5, Shift row empty
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Cancel");
+    EXPECT_EQ(page->getSoftkeys()[5].label, "Replace");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
 }
 
 // Bank 4.0: Voices no selected Preset names stay in the Bank unless asked for, and the
@@ -537,7 +628,7 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
     EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "All Voices");
     EXPECT_NE(State().find("bankallvoices=0"), std::string::npos);
     Select(1);
-    Press(3);
+    Press(5);
     ASSERT_EQ(imports.size(), 1u);
     EXPECT_EQ(imports[0].flags, 0);  // Presets and the Voices they name only
     Complete();
@@ -547,9 +638,9 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
     Advance(5);
     EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Named Voices");
     // With nothing selected the Add key becomes "Add Voices" and sends no Preset.
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Add Voices");
-    ASSERT_TRUE(page->getSoftkeys()[3].enabled);
-    Press(3);
+    EXPECT_EQ(page->getSoftkeys()[5].label, "Add Voices");
+    ASSERT_TRUE(page->getSoftkeys()[5].enabled);
+    Press(5);
     ASSERT_EQ(imports.size(), 2u);
     EXPECT_EQ(imports[1].op, BANK_IMPORT_ADD);
     EXPECT_EQ(imports[1].flags, BANK_IMPORT_ALL_VOICES);
@@ -559,7 +650,7 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
     Advance(5);
     // Selected Presets plus the flag; Replace carries both flags.
     Select(1);
-    Press(3);
+    Press(5);
     ASSERT_EQ(imports.size(), 3u);
     EXPECT_EQ(imports[2].flags, BANK_IMPORT_ALL_VOICES);
     EXPECT_EQ(imports[2].selection[0], 1u);
@@ -567,7 +658,7 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
     Complete();
     Advance(5);
     Select(1);
-    Press(4);  // Replace...
+    Press(3);  // Replace...
     Press(5);  // Replace
     ASSERT_EQ(imports.size(), 4u);
     EXPECT_EQ(imports[3].flags, BANK_CONFIRM_REPLACE | BANK_IMPORT_ALL_VOICES);
@@ -575,7 +666,7 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
     Complete();
     Advance(5);
     // Replace complete set never sends the flag: it always brings every Voice.
-    Press(2, true);
+    Press(1, true);
     ASSERT_TRUE(page->getSoftkeys()[5].enabled);
     Press(5);
     ASSERT_EQ(imports.size(), 5u);
@@ -585,7 +676,7 @@ TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBri
 }
 TEST_F(BankGridPageTest, TheResultReportsTheBankVoicesNoSelectedPresetUsed) {
     Select(1);
-    Press(3);
+    Press(5);
     ASSERT_EQ(imports.size(), 1u);
     Complete();
     result.request_id = imports[0].request_id;
@@ -612,11 +703,11 @@ TEST_F(BankGridPageTest, NoBackSoftkeyOnEitherRow) {
 // Clear all sounds (Stage 8a, decision 23).
 TEST_F(BankGridPageTest, ClearAllNamesWhatIsLostAndSendsAClearWithoutTheDiscardFlag) {
     auto keys = page->getShiftedSoftkeys();
-    EXPECT_EQ(keys[3].label, "Clear all...");
-    EXPECT_EQ(keys[3].role, wavex_ui::SoftkeyRole::Destructive);
+    EXPECT_EQ(keys[2].label, "Clear all...");
+    EXPECT_EQ(keys[2].role, wavex_ui::SoftkeyRole::Destructive);
     wavex_ui::setCurrentPreset({3, 31, "Pad"}, {5, 51, "Saw"});
     ASSERT_TRUE(wavex_ui::getCurrentPreset().valid());
-    Press(3, true);
+    Press(2, true);
     ASSERT_EQ(project_ops.size(), 1u);  // the Project status read
     EXPECT_EQ(project_ops[0].op, PROJECT_GET);
     Advance(5);  // the counts and the status arrive
@@ -657,7 +748,7 @@ TEST_F(BankGridPageTest, ClearAllNamesWhatIsLostAndSendsAClearWithoutTheDiscardF
 }
 TEST_F(BankGridPageTest, ClearAllOffersSaveAsBankClearOrCancelWhenTheSoundsAreUnsaved) {
     project_status.dirty = PROJECT_DIRTY_SOUNDS;
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     auto keys = page->getSoftkeys();
     EXPECT_EQ(keys[0].label, "Cancel");
@@ -672,7 +763,7 @@ TEST_F(BankGridPageTest, ClearAllOffersSaveAsBankClearOrCancelWhenTheSoundsAreUn
 }
 TEST_F(BankGridPageTest, UnsavedSequenceChangesAloneDoNotAskToSaveTheSounds) {
     project_status.dirty = PROJECT_DIRTY_SEQUENCE;
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     EXPECT_TRUE(page->getSoftkeys()[2].label.empty());
     Press(5);
@@ -680,7 +771,7 @@ TEST_F(BankGridPageTest, UnsavedSequenceChangesAloneDoNotAskToSaveTheSounds) {
 }
 TEST_F(BankGridPageTest, ClearAllSaveAsBankSavesThenClearsOnlyAfterTheFileIsWritten) {
     project_status.dirty = PROJECT_DIRTY_SOUNDS;
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     Press(2);  // Save as Bank...
     char reply[16];
@@ -697,7 +788,7 @@ TEST_F(BankGridPageTest, ClearAllSaveAsBankSavesThenClearsOnlyAfterTheFileIsWrit
 }
 TEST_F(BankGridPageTest, ClearAllNeverClearsWhenTheBankSaveFails) {
     project_status.dirty = PROJECT_DIRTY_SOUNDS;
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     Press(2);
     char reply[16];
@@ -709,21 +800,21 @@ TEST_F(BankGridPageTest, ClearAllNeverClearsWhenTheBankSaveFails) {
     EXPECT_NE(State().find("so_nothing_was_cleared"), std::string::npos) << State();
 }
 TEST_F(BankGridPageTest, ClearAllCancelLeavesEverythingAndAnEmptyPoolOffersNoClear) {
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     Press(0);  // Cancel
     EXPECT_EQ(project_ops.size(), 1u);
     EXPECT_NE(State().find("bankclear=0"), std::string::npos);
     EXPECT_NE(State().find("Cancelled."), std::string::npos);
     voice_count = preset_count = 0;
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // nothing to clear
     Press(0);
     EXPECT_EQ(project_ops.size(), 2u);  // only the second read
 }
 TEST_F(BankGridPageTest, ClearAllAsksAgainWhenTheDaisyFindsNewUnsavedChanges) {
-    Press(3, true);
+    Press(2, true);
     Advance(5);
     Press(5);  // clean when read, no flag
     ASSERT_EQ(project_ops.size(), 2u);

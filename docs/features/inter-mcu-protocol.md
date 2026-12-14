@@ -567,7 +567,7 @@ admissions. Retries use fresh IDs; late replies cannot satisfy them. Exhaustion
 invalidates the partial listing and offers explicit Retry. Navigation and storage
 loss cancel retry state. This read-only recovery does not replay mutations.
 Shifted Previous 20 / Next 20 controls navigate Sample and Voice listings.
-The Banks grid's Open presents saved Banks, with an Open name fallback. A selected
+The Banks grid's Open presents saved Banks (NAV_B pages the list). A selected
 Bank waits for fresh Bank status; a failed or expired read does not replay it.
 
 ### Keyboard Key Map (as built, 2026-09-11)

@@ -220,6 +220,28 @@ class PresetsPageTest : public ::testing::Test {
         ASSERT_TRUE(page->consoleCommand(command, reply, sizeof(reply))) << command;
         Advance(1);
     }
+    // NAV_A (EncoderLeft/Right), NAV_B (EncoderUp/Down) and the pushes.
+    void TurnA(int steps) {
+        Turn(steps > 0 ? wavex_ui::InputType::EncoderRight : wavex_ui::InputType::EncoderLeft,
+             steps);
+    }
+    void TurnB(int steps) {
+        Turn(steps > 0 ? wavex_ui::InputType::EncoderUp : wavex_ui::InputType::EncoderDown, steps);
+    }
+    void Turn(wavex_ui::InputType type, int steps) {
+        wavex_ui::InputEvent event{};
+        event.type = type;
+        event.delta = static_cast<int16_t>(steps < 0 ? -steps : steps);
+        page->onInput(event);
+        Advance(1);
+    }
+    void Push(wavex_ui::PanelKey key) {
+        wavex_ui::InputEvent event{};
+        event.type = wavex_ui::InputType::ButtonPress;
+        event.source_id = static_cast<uint8_t>(key);
+        page->onInput(event);
+        Advance(1);
+    }
     std::string Label(unsigned i, bool shifted = false) {
         return (shifted ? page->getShiftedSoftkeys() : page->getSoftkeys())[i].label;
     }
@@ -340,19 +362,19 @@ TEST_F(PresetsPageTest, ReadsTheGridAndListsTheFocusedPresetsVoicesByName) {
     Preview("WAVEX_PRESETS_PREVIEW");
     // Empty slot: nothing to assign or edit; Import (from a Bank) and New are offered.
     Command("FOCUS 3");
-    EXPECT_EQ(Label(1), "Import...");
-    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
-    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    EXPECT_EQ(Label(5), "Import...");
     EXPECT_TRUE(page->getSoftkeys()[5].enabled);
-    EXPECT_EQ(Label(5), "New...");
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);  // Edit
+    EXPECT_TRUE(page->getSoftkeys()[2].enabled);
+    EXPECT_EQ(Label(2), "New...");
 }
 
 // Stage 6c: a Bank holds Presets plus their Voices.
 TEST_F(PresetsPageTest, ImportOnAnEmptySlotOpensTheBankGridForThatPresetSlot) {
     Command("FOCUS 1");
-    EXPECT_EQ(Label(1), "Assign...");  // an occupied slot keeps Assign
+    EXPECT_EQ(Label(5), "Assign...");  // an occupied slot keeps Assign
     Command("FOCUS 3");
-    Press(1);  // Import...
+    Press(5);  // Import...
     EXPECT_EQ(wavex_ui::bank_imports_opened, 1u);
     EXPECT_EQ(wavex_ui::bank_import_slot, 2);
     wavex_ui::UINavigator::instance().pop();  // the pushed Bank grid
@@ -366,8 +388,8 @@ TEST_F(PresetsPageTest, TheShiftLayerImportsManyPresetsAndSavesTheWholeSetAsABan
     wavex_ui::UINavigator::instance().push(page);
     Advance(10);  // the page reads again
 
-    EXPECT_EQ(Label(5, true), "Save as Bank...");
-    Press(5, true);  // the export mode: the whole set, or just the marked Presets
+    EXPECT_EQ(Label(4), "Save as Bank...");  // common: on the normal row
+    Press(4);  // the export mode: the whole set, or just the marked Presets
     EXPECT_TRUE(Has("presetmode=3"));
     EXPECT_EQ(Label(4), "Whole set...");
     EXPECT_EQ(Label(5), "Export marked...");
@@ -396,7 +418,7 @@ TEST_F(PresetsPageTest, TheShiftLayerImportsManyPresetsAndSavesTheWholeSetAsABan
 }
 // Export selected: only the marked Presets are sent, and the Voices left out are reported.
 TEST_F(PresetsPageTest, ExportSelectedSendsOnlyTheMarkedPresetsAndReportsTheVoicesLeftOut) {
-    Press(5, true);
+    Press(4);  // Save as Bank...
     ASSERT_TRUE(Has("presetmode=3"));
     EXPECT_TRUE(Has("presetmarked=0"));
     Command("MARK 2");
@@ -427,20 +449,20 @@ TEST_F(PresetsPageTest, ExportSelectedSendsOnlyTheMarkedPresetsAndReportsTheVoic
     EXPECT_TRUE(Has("presetmsg=Saved_2_Presets_and_3_Voices_as_a_new_Bank")) << State();
     EXPECT_NE(State().find("5_Voices_the_marked_Pre"), std::string::npos) << State();
     // Cancelling leaves export mode and sends nothing more.
-    Press(5, true);
+    Press(4);
     Press(0);
     EXPECT_TRUE(Has("presetmode=0"));
     EXPECT_EQ(exports.size(), 1u);
 }
 TEST_F(PresetsPageTest, SaveAsBankIsOfferedOnlyWhenThereArePresetsToSave) {
-    EXPECT_TRUE(page->getShiftedSoftkeys()[5].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
     for (auto& entry: presets)
         entry = PresetPageEntry{};
     ++generation;
     Advance(10);
-    EXPECT_EQ(Label(5, true), "Save as Bank...");
-    EXPECT_FALSE(page->getShiftedSoftkeys()[5].enabled);
-    EXPECT_EQ(page->getShiftedSoftkeys()[5].why, "No Presets to save");
+    EXPECT_EQ(Label(4), "Save as Bank...");
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_EQ(page->getSoftkeys()[4].why, "No Presets to save");
 }
 
 // Focusing a Preset moves the cursor: the Preset and its first ref's Voice (Stage 7a).
@@ -489,19 +511,129 @@ TEST_F(PresetsPageTest, AVoiceTheCacheDoesNotKnowYetIsFilledInWithoutOverwriting
     EXPECT_EQ(wavex_ui::getCurrentVoice().id, 77u);
 }
 
-// There is no Back softkey, and softkey 1 names the next page of sixteen Presets (the header's page
-// chips are Preset mode's tabs now).
-TEST_F(PresetsPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
-    EXPECT_EQ(Label(0), "Page 2/8");
-    Press(0);
-    EXPECT_EQ(Label(0), "Page 3/8");
-    for (unsigned i = 0; i < 7; ++i)
-        Press(0);
-    EXPECT_EQ(Label(0), "Page 2/8");
-    for (const auto& key: page->getSoftkeys())
+// NAV_A walks one Preset across the page edge, NAV_B a whole page to the same cell; there is
+// no page softkey and the strip under the cards is the touch route.
+TEST_F(PresetsPageTest, EncodersCrossAllEightPagesAndNoSoftkeyPagesThePool) {
+    for (const auto& key: page->getSoftkeys()) {
+        EXPECT_EQ(key.label.find("Page"), std::string::npos) << key.label;
         EXPECT_NE(key.label, "Back");
-    for (const auto& key: page->getShiftedSoftkeys())
-        EXPECT_NE(key.label, "Back");
+    }
+    EXPECT_TRUE(Has("presetfocus=1")) << State();
+    TurnA(1);
+    EXPECT_TRUE(Has("presetfocus=2"));
+    TurnA(-2);  // wraps to the last Preset slot
+    EXPECT_TRUE(Has("presetfocus=128")) << State();
+    EXPECT_TRUE(Has("presetpage=8"));
+    TurnA(1);
+    for (unsigned i = 0; i < 16; ++i)
+        TurnA(1);
+    EXPECT_TRUE(Has("presetfocus=17")) << State();
+    EXPECT_TRUE(Has("presetpage=2"));
+    TurnB(1);
+    EXPECT_TRUE(Has("presetfocus=33")) << State();
+    TurnB(-3);  // wraps back past the first page
+    EXPECT_TRUE(Has("presetfocus=113")) << State();
+    EXPECT_TRUE(Has("presetpage=8"));
+}
+
+TEST_F(PresetsPageTest, EitherPushOpensThePresetOrOffersTheImportOnAnEmptySlot) {
+    Command("FOCUS 2");
+    Push(wavex_ui::PanelKey::NavBPush);
+    EXPECT_EQ(wavex_ui::editors_opened, 1u);
+    EXPECT_EQ(wavex_ui::editor_slot, 1);
+    page = std::make_shared<wavex_ui::UIPresetsPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 2");
+    Push(wavex_ui::PanelKey::NavAPush);
+    EXPECT_EQ(wavex_ui::editors_opened, 2u);
+    page = std::make_shared<wavex_ui::UIPresetsPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 3");  // empty
+    Push(wavex_ui::PanelKey::NavBPush);
+    EXPECT_EQ(wavex_ui::bank_imports_opened, 1u);
+    EXPECT_EQ(wavex_ui::bank_import_slot, 2);
+    wavex_ui::UINavigator::instance().pop();  // the pushed Bank grid
+}
+
+TEST_F(PresetsPageTest, BrowseRowsHoldTheCommonActionsAndShiftOnlyTheLessFrequentOnes) {
+    EXPECT_EQ(Label(0), "Voices");
+    EXPECT_EQ(Label(1), "Edit");
+    EXPECT_EQ(Label(2), "New...");
+    EXPECT_EQ(Label(3), "Duplicate");
+    EXPECT_EQ(Label(4), "Save as Bank...");
+    EXPECT_EQ(Label(5), "Assign...");
+    EXPECT_TRUE(Label(0, true).empty());
+    EXPECT_EQ(Label(1, true), "New from Voice...");
+    EXPECT_EQ(Label(2, true), "Rename...");
+    EXPECT_EQ(Label(3, true), "Remove...");
+    EXPECT_EQ(Label(4, true), "Import...");
+    EXPECT_TRUE(Label(5, true).empty());
+    for (unsigned i = 0; i < 6; ++i)
+        if (!Label(i, true).empty())
+            EXPECT_NE(Label(i, true), Label(i)) << i;
+}
+
+TEST_F(PresetsPageTest, AssignPicksTheTrackByEncoderAndEveryPromptHasAnEmptyShiftRow) {
+    Command("FOCUS 5");  // Lonely
+    Press(5);            // Assign...
+    ASSERT_TRUE(Has("presetmode=1")) << State();
+    EXPECT_TRUE(Has("presettrack=3"));
+    EXPECT_EQ(Label(0), "Cancel");
+    for (unsigned i = 1; i < 5; ++i)
+        EXPECT_TRUE(Label(i).empty()) << i;  // no < Track / Track >
+    for (unsigned i = 0; i < 6; ++i)
+        EXPECT_TRUE(Label(i, true).empty()) << i;
+    TurnA(1);
+    EXPECT_TRUE(Has("presettrack=4")) << State();
+    TurnB(1);  // a row of four
+    EXPECT_TRUE(Has("presettrack=8")) << State();
+    TurnB(-3);
+    EXPECT_TRUE(Has("presettrack=12")) << State();  // wraps
+    TurnA(-11);
+    EXPECT_TRUE(Has("presettrack=1")) << State();
+    Push(wavex_ui::PanelKey::NavAPush);  // runs the commit key
+    ASSERT_FALSE(ops.empty());
+    EXPECT_EQ(ops.back().track, 0);
+}
+
+TEST_F(PresetsPageTest, ExportModeMarksByPushAndItsShiftRowAndCancelPromptHoldNothing) {
+    Press(4);  // Save as Bank...
+    ASSERT_TRUE(Has("presetmode=3"));
+    EXPECT_EQ(Label(0), "Cancel");
+    EXPECT_EQ(Label(1), "Mark");
+    EXPECT_EQ(Label(5), "Export marked...");
+    for (unsigned i = 0; i < 6; ++i)
+        EXPECT_TRUE(Label(i, true).empty()) << i;
+    Push(wavex_ui::PanelKey::NavBPush);  // marks the focused Preset
+    EXPECT_TRUE(Has("presetmarked=1")) << State();
+    TurnA(1);
+    Push(wavex_ui::PanelKey::NavAPush);
+    EXPECT_TRUE(Has("presetmarked=2"));
+    TurnB(1);  // a page on: the marks stay
+    EXPECT_TRUE(Has("presetpage=2"));
+    EXPECT_TRUE(Has("presetmarked=2"));
+}
+
+TEST_F(PresetsPageTest, ThePageStripIsTheTouchRouteToTheOtherPages) {
+    Command("FOCUS 3");
+    lv_obj_t* matrix = nullptr;
+    const uint32_t children = lv_obj_get_child_count(page->root());
+    for (uint32_t i = 0; i < children && !matrix; ++i) {
+        lv_obj_t* well = lv_obj_get_child(page->root(), static_cast<int32_t>(i));
+        if (lv_obj_get_child_count(well) == 1 &&
+            lv_obj_check_type(lv_obj_get_child(well, 0), &lv_buttonmatrix_class) &&
+            lv_buttonmatrix_get_button_text(lv_obj_get_child(well, 0), 7) &&
+            std::strcmp(lv_buttonmatrix_get_button_text(lv_obj_get_child(well, 0), 7), "8") == 0)
+            matrix = lv_obj_get_child(well, 0);
+    }
+    ASSERT_NE(matrix, nullptr) << "page strip not found";
+    lv_buttonmatrix_set_selected_button(matrix, 1);
+    lv_obj_send_event(matrix, LV_EVENT_VALUE_CHANGED, nullptr);
+    Advance(2);
+    EXPECT_TRUE(Has("presetpage=2")) << State();
+    EXPECT_TRUE(Has("presetfocus=19")) << State();
 }
 
 // EDIT on the Presets list (decision 17): the focused Preset becomes the cursor Preset and
@@ -509,7 +641,7 @@ TEST_F(PresetsPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
 TEST_F(PresetsPageTest, EditSetsTheCursorPresetAndOpensTheEditTab) {
     Command("FOCUS 2");
     ASSERT_TRUE(page->canEdit());
-    EXPECT_EQ(Label(2), "Edit");
+    EXPECT_EQ(Label(1), "Edit");
     EXPECT_TRUE(page->onEdit());
     EXPECT_EQ(wavex_ui::editors_opened, 1u);
     EXPECT_EQ(wavex_ui::editor_slot, 1);

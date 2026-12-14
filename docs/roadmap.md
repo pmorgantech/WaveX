@@ -1634,8 +1634,14 @@ read failures at HV-023 before claiming recovery acceptance.
     and Notes' Mode and Quantize become encoder-driven cards. Known gap: a
     Locks value is changed by encoder only after a push moves the light to
     VALUE; there is no coarse step.
-  - **E:** the Voices, Presets and Banks browsers, Projects and Pattern
-    Files. Load picks from a list, not a typed name.
+  - **E:** the Voices, Presets and Banks browsers, Bank Files, Projects and
+    Pattern Files. Done 2026-12-14 pending HIL (this change): `NAV_B` moves a
+    16-slot page, a page-number strip keeps touch access, and the `Page n/8`,
+    `< Track` / `Track >`, `Open name` and `Previous 20` / `Next 20` keys and
+    the Shift copies of the normal row are gone. Known gap: Load on Projects
+    and Pattern Files still takes a typed name. The browse protocol lists
+    only WAV, Voice and Bank files, so a list of saved Projects or Patterns
+    needs a new `BrowseFilter` value and a Daisy change.
   - **F:** Perform, Arp, Mixer, the Save page and settings.
 
   Each stage updates its widget tests and the HIL label lookups.

@@ -157,7 +157,7 @@ or expired readback cancels the choice.
 The [Presets page](../ui-architecture.md#presets-voicepreset-stage-6b-2026-10-09)
 reaches the Banks grid two ways: **Import…** on an empty Preset slot opens it to
 import exactly one Bank Preset into that slot, and Shift → **Import…** opens the
-multi-select grid. Shift → **Save as Bank…** opens the export mode, where **Whole
+multi-select grid. **Save as Bank…** opens the export mode, where **Whole
 set…** saves every Preset and every Voice and **Export marked…** saves the marked
 Presets with the Voices they name. The Banks grid's own **Save as Bank…** saves the whole
 set, and its Shift → **Voices: Named / All** decides whether Add and Replace also bring
@@ -282,7 +282,7 @@ close and rename as Save copy, and its index opens as the current Bank.
 
 ## Save copy and New
 
-Banks grid → Shift → **New…** creates an empty named Bank. Shift → **Save copy…**
+Banks grid → **New…** creates an empty named Bank. Shift → **Save copy…**
 asks for a separate new name, then for confirmation with **WAVs: Off/On** (reset to
 Off on each entry); On sends `BANK_WITH_SAMPLES` on `BANK_SAVE_COPY`. The active
 Bank and Tracks stay unchanged until the new file is published and its index

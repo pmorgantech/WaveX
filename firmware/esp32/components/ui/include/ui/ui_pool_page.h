@@ -83,6 +83,7 @@ class UIPoolPage : public UIPage {
     void setMode(Mode);
     void pickTrack(uint8_t track);
     void tapped(uint8_t slot);
+    void stripTapped(uint8_t page);
     void send(WaveX::Protocol::PoolOpMessage& request, const char* doing);
     // Assign / Unassign go through the Preset Pool (ui/preset_bridge.h).
     void sendPreset(WaveX::Protocol::PresetOpMessage& request, const char* doing);
@@ -124,6 +125,7 @@ class UIPoolPage : public UIPage {
     lv_obj_t* detail_caption_ = nullptr;
     lv_obj_t* detail_label_ = nullptr;
     lv_obj_t* hint_ = nullptr;
+    Segmented page_strip_{};  // touch route to the eight pages; the encoders cross them
     lv_timer_t* timer_ = nullptr;
     std::array<Segmented, 4> track_rows_{};
     NameSheet sheet_;

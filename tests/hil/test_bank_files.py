@@ -96,7 +96,7 @@ def _operation(esp, daisy, press, op, record_property):
 
 def _new_bank(esp, daisy, name, record_property):
     def press():
-        _shift(esp, True)
+        _shift(esp, False)
         esp.softkey("New...")
         _sheet(esp, name)
 
@@ -320,7 +320,7 @@ def test_presets_export_selected_and_the_whole_set(
 
     # Export selected: mark one Preset, then save it with its Voices.
     _presets(esp)
-    _shift(esp, True)
+    _shift(esp, False)
     esp.softkey("Save as Bank...")
     esp.wait_state(presetmode=3, presetmarked=0)
     esp.page("MARK", 1)
@@ -330,7 +330,7 @@ def test_presets_export_selected_and_the_whole_set(
     saved(1)
 
     # Whole set: every Preset and every Voice, referenced or not.
-    _shift(esp, True)
+    _shift(esp, False)
     esp.softkey("Save as Bank...")
     esp.wait_state(presetmode=3)
     esp.softkey("Whole set...")
