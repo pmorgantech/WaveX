@@ -88,7 +88,7 @@ constexpr int kPairY = kMonitorY + kMonitorH + UI_GUTTER_WIDE;
 constexpr int kMaxLenH = 64;
 constexpr int kMaxLenY = kPairY + kTileH + UI_GUTTER_WIDE;
 constexpr int kStepperW = 180;
-// Below MAX LENGTH: the destination of Shift > To Voice, the cursor Voice by name.
+// Below MAX LENGTH: the destination of To Voice, the cursor Voice by name.
 constexpr int kVoiceY = kMaxLenY + kMaxLenH + UI_GUTTER_WIDE;
 constexpr int kVoiceH = 64;
 
@@ -315,7 +315,7 @@ void UISampleRecordPage::onEnter(lv_obj_t* parent) {
                                    UI_CONTROL_HEIGHT);
     stepperSetOnStep(maxLenStepper_, [this](int d) { adjust(4, d); });
 
-    // ---- TO VOICE: where Shift > To Voice sends the take ----
+    // ---- TO VOICE: where To Voice sends the take ----
     voiceCard_ = cardCreate(root_, kRightX, kVoiceY, kRightW, kVoiceH);
     lv_obj_add_flag(voiceCard_, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(
@@ -467,7 +467,7 @@ void UISampleRecordPage::service() {
                 setCurrentSampleId(received.sample_id);
                 std::snprintf(message_,
                               sizeof(message_),
-                              "Saved: %s. Shift: To Voice assigns it; Done keeps it in the Pool.",
+                              "Saved: %s. To Voice assigns it; Done keeps it in the Pool.",
                               received.path);
             }
         } else if (pending_ && received.active_request_id != pending_ && !received.take_id &&
@@ -635,7 +635,7 @@ void UISampleRecordPage::render() {
     refreshVoiceTarget();
 }
 // Names the cursor Voice under TO VOICE (the chip's text, "V3 Kick"), so the map that
-// Shift > To Voice opens is never a surprise; with no Voice the map's Actions create one.
+// To Voice opens is never a surprise; with no Voice the map's Actions create one.
 void UISampleRecordPage::refreshVoiceTarget() {
     if (!voiceLabel_)
         return;
@@ -675,7 +675,11 @@ void UISampleRecordPage::adjust(uint8_t field, int delta) {
     render();
 }
 void UISampleRecordPage::onInput(const InputEvent& e) {
-    if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft)
+    // NAV_A chooses the field, NAV_B changes its value, a push moves to the next field.
+    if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft) {
+        focus_ = static_cast<uint8_t>(std::clamp(int(focus_) + (e.steps() > 0 ? 1 : -1), 0, 3));
+        render();
+    } else if (e.isNavBTurn())
         adjust(focus_, e.steps());
     else if (e.isPush()) {
         focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
@@ -711,8 +715,15 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleRecordPage::getSoftkeys() {
                [this] { send(REC_AUDITION); },
                ready() && take && status_.frames >= 2,
                "Record a take first"};
-    keys[4] = {
-        "Save", [this] { send(REC_SAVE); }, ready() && take && !status_.path[0], "No unsaved take"};
+    if (take && status_.path[0])
+        // Once saved, the next step is the Voice: one destination, named on the TO
+        // VOICE card (the cursor Voice's map, as the Memory view's To Voice).
+        keys[4] = {"To Voice", [this] { assign(); }, ready(), "Save the take first"};
+    else
+        keys[4] = {"Save",
+                   [this] { send(REC_SAVE); },
+                   ready() && take && !status_.path[0],
+                   "No unsaved take"};
     keys[5] = {status_.path[0] ? "Done" : "Discard",
                [this] { send(REC_DISCARD); },
                ready() && take,
@@ -729,15 +740,8 @@ void UISampleRecordPage::assign() {
         assignment_.Begin(status_, pending_, true);
 }
 std::array<Softkey, NUM_SOFTKEYS> UISampleRecordPage::getShiftedSoftkeys() {
-    if (nameSheet_.open())
-        return getSoftkeys();
-    auto keys = getSoftkeys();
-    const bool saved = ready() && status_.state == REC_READY && status_.path[0];
-    // One destination, named on the TO VOICE card: the cursor Voice's map, which
-    // follows that Voice's pads/keys kind (the Memory view's To Voice).
-    keys[1] = {"To Voice", [this] { assign(); }, saved, "Save the take first"};
-    keys[2] = {};
-    return keys;
+    // Nothing rare or destructive lives here: Discard has its own key.
+    return {};
 }
 size_t UISampleRecordPage::consoleState(char* out, size_t cap, size_t len) {
     if (len >= cap)

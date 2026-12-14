@@ -425,7 +425,7 @@ class RenderReviewTest : public SampleFilePageTest {
 }  // namespace
 TEST_F(RenderReviewTest, ExplicitLoadAndCorrelatedCompletionEnableCompareAndMapping) {
     EXPECT_TRUE(loads.empty());
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     Press(2);
     ASSERT_EQ(loads.size(), 1u);
     EXPECT_STREQ(loads[0].sample.path, "/samples/Night.wav");
@@ -443,8 +443,8 @@ TEST_F(RenderReviewTest, ExplicitLoadAndCorrelatedCompletionEnableCompareAndMapp
     EXPECT_EQ(auditions, (std::vector<uint16_t>{1234, 88}));
     Advance(50);
     EXPECT_EQ(loads.size(), 1u);
-    EXPECT_EQ(page->getSoftkeys()[4].label, "To Voice");
-    Press(4);
+    EXPECT_EQ(page->getSoftkeys()[5].label, "To Voice");
+    Press(5);
     EXPECT_EQ(mapped_sample, 88u);
     EXPECT_EQ(stops, 1u);
     EXPECT_EQ(load_listener, nullptr);
@@ -456,15 +456,15 @@ TEST_F(RenderReviewTest, FailedLoadKeepsSavedFileAvailableForExplicitRetry) {
     const auto first = loads[0].request_id;
     Reply(first, SAMPLE_STATUS_LOAD_FAILED, 0, SAMPLE_LOAD_FAIL_RAM);
     EXPECT_TRUE(page->getSoftkeys()[2].enabled);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     EXPECT_EQ(mapped_sample, 0u);
     Press(2);
     ASSERT_EQ(loads.size(), 2u);
     EXPECT_NE(loads[1].request_id, first);
     Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 77);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     Reply(loads[1].request_id, SAMPLE_STATUS_LOAD_COMPLETE, 88);
-    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
 }
 TEST_F(RenderReviewTest, DisconnectExpiresIdentitiesAndNeverReplaysLoadOrAudition) {
     Press(2);
@@ -478,10 +478,10 @@ TEST_F(RenderReviewTest, DisconnectExpiresIdentitiesAndNeverReplaysLoadOrAuditio
     EXPECT_EQ(loads.size(), 1u);
     EXPECT_EQ(auditions.size(), 1u);
     EXPECT_FALSE(page->getSoftkeys()[1].enabled);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     EXPECT_EQ(page->getSoftkeys()[2].label, "Load result");
     Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 88);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     Press(3);  // Stop stays useful even after the preview identity expired.
     EXPECT_EQ(stops, 1u);
 }
@@ -491,7 +491,7 @@ TEST_F(RenderReviewTest, TimeoutAndExitDiscardLateLoadReplies) {
     Advance(301);
     EXPECT_TRUE(page->getSoftkeys()[2].enabled);
     Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 88);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     Press(2);
     wavex_ui::UINavigator::instance().pop();
     EXPECT_EQ(load_listener, nullptr);

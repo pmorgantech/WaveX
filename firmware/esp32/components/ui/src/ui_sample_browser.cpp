@@ -487,12 +487,13 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
             if (!file_browser_)
                 break;
             // NAV_A (Left/Right) always walks one entry. NAV_B (Up/Down) walks one entry,
-            // except in the Map card picker, which has no Previous 20 / Next 20 keys: there
-            // NAV_B jumps a listing page.
+            // except in the Map card picker and the Samples Card view, which have no
+            // Previous 20 / Next 20 keys: there NAV_B jumps a listing page.
             const bool nav_b =
                 evt.type == InputType::EncoderUp || evt.type == InputType::EncoderDown;
-            const int unit =
-                nav_b && picked_ ? static_cast<int>(file_browser_->entries_per_page) : 1;
+            const int unit = nav_b && (picked_ || !voices_)
+                                 ? static_cast<int>(file_browser_->entries_per_page)
+                                 : 1;
 
             ESP_LOGD(TAG,
                      "Received %s event for file browser scrolling (delta=%d)",
@@ -554,7 +555,8 @@ void UISampleBrowser::changeTagFilter(uint8_t tag) {
 std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
     // The Map card picker has nothing on Shift: both encoders walk the list (NAV_B by a page)
     // and Cancel / Use sample live on the normal row.
-    if (picked_)
+    // The Samples Card view is the same: Cancel / Replace live in the prompt, and NAV_B pages.
+    if (picked_ || !voices_)
         return {};
     auto keys = getSoftkeys();
     const bool ready = file_browser_ && !wavex_file_browser_loading(file_browser_);
@@ -567,19 +569,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
         [this] { wavex_file_browser_move_page(file_browser_, 1); },
         ready && file_browser_->selected_index + 1 < file_browser_->entry_count,
         "Last page or reading directory"};
-    if (!voices_ && !picked_) {
-        // The Card view: the encoders walk entries; Shift pages by a listing page.
-        keys[1] = previous_page;
-        keys[2] = next_page;
-        keys[3] = {};
-        keys[4] = {};
-        keys[5] = {};
-        return keys;
-    }
     keys[1] = previous_page;
     keys[2] = next_page;
-    if (!voices_)
-        return keys;
     keys[3] = {"All tags", [this] { changeTagFilter(0); }, ready, "Reading directory"};
     keys[4] = {"< Tag",
                [this] { changeTagFilter((persistent_state_.tag_filter + 8) % 9); },
@@ -734,9 +725,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         const bool confirm = play_intent_.phase == SamplePlayIntent::Phase::Confirm;
         char action[24];
         std::snprintf(action, sizeof(action), "Replace T%u", play_intent_.before.track + 1u);
-        keys[1] = {selected_dir ? "Open folder"
-                   : confirm    ? action
-                                : "Load & Play",
+        keys[1] = {selected_dir ? "Open folder" : "Load & Play",
                    [this, selected_dir]() {
                        if (selected_dir)
                            openSelectedFolder();
@@ -754,9 +743,18 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                    "Imports to memory without changing a Track"};
         // Cancel takes slot 0 while the Replace prompt owns the row (the Samples tab's
         // Memory/Card toggle yields it); see ui-architecture.md "Back and softkeys".
-        if (confirm)
+        // Confirm sits in slot 5 and the rest of the row is empty.
+        if (confirm) {
+            keys = {};
             keys[0] = {"Cancel", [this] { cancelPlay("Track unchanged"); }};
-        // Both encoders walk the list; Shift only pages by a listing page.
+            keys[5] = {action,
+                       [this]() { loadAndPlay(); },
+                       selected && !busy,
+                       "Waiting for the sample and Track",
+                       false,
+                       SoftkeyRole::Primary};
+        }
+        // Both encoders walk the list (NAV_B by a listing page); Shift is empty.
         return keys;
     }
 

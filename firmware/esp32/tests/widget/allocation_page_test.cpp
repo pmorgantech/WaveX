@@ -8,6 +8,7 @@
 #include "ui/ui_navigator.h"
 #include "ui_theme.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -278,4 +279,37 @@ TEST_F(AllocationPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page_->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// Stage G: Revert is slot 4 and Apply the main commit in slot 5; Shift is empty.
+TEST_F(AllocationPageTest, RevertIsSlotFourAndApplySlotFive) {
+    const auto keys = page_->getSoftkeys();
+    EXPECT_EQ(keys[4].label, "Revert");
+    EXPECT_EQ(keys[5].label, "Apply");
+    for (const auto& key: page_->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+}
+
+// NAV_A picks the field, NAV_B changes it, a push moves on to the next field.
+TEST_F(AllocationPageTest, NavAPicksTheFieldAndNavBChangesIt) {
+    Advance(6);
+    char buf[512];
+    const auto focus = [&] {
+        buf[0] = 0;
+        page_->consoleState(buf, sizeof(buf), 0);
+        const char* p = std::strstr(buf, "allocfocus=");
+        return p ? std::atoi(p + 11) : -1;
+    };
+    ASSERT_EQ(focus(), 1);
+    wavex_ui::InputEvent right{wavex_ui::InputType::EncoderRight};
+    page_->onInput(right);
+    EXPECT_EQ(focus(), 2);
+    ASSERT_EQ(backend_policy.limit, 0);
+    wavex_ui::InputEvent up{wavex_ui::InputType::EncoderUp};
+    page_->onInput(up);
+    EXPECT_EQ(last_request.op, ALLOC_SET);
+    EXPECT_EQ(backend_policy.limit, 1);
+    wavex_ui::InputEvent click{wavex_ui::InputType::EncoderClick};
+    page_->onInput(click);
+    EXPECT_EQ(focus(), 3);
 }

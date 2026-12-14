@@ -129,25 +129,25 @@ TEST_F(PatternSlotsPageTest, CopyNamesTargetAndWaitsForRetainedCompletion) {
     std::strcpy(status.name, "Night");
     Advance(5);
     EXPECT_FALSE(page->getSoftkeys()[2].enabled);
-    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
 }
 TEST_F(PatternSlotsPageTest, OccupiedEmptyStaleAndReentryControlReadiness) {
     EXPECT_TRUE(page->getSoftkeys()[1].enabled);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     status.used = 1;
     std::strcpy(status.name, "Verse");
     Advance(5);
     EXPECT_FALSE(page->getSoftkeys()[1].enabled);
-    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
     respond = false;
     Advance(20);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     const auto before = read_id;
     wavex_ui::UINavigator::instance().pop();
     Advance(20);
     EXPECT_EQ(read_id, before);
     wavex_ui::UINavigator::instance().push(page);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
 }
 TEST_F(PatternSlotsPageTest, Preview) {
     status.used = 1;
@@ -200,19 +200,19 @@ TEST_F(PatternSlotsPageTest, NameSheetOpensOnFieldTapAndClosesOnCancel) {
     lv_obj_send_event(keyboard, LV_EVENT_CANCEL, nullptr);
     Advance(1);  // the sheet's cancel is deferred through lv_async_call
     EXPECT_EQ(FindType(page->root(), &lv_keyboard_class), nullptr);
-    EXPECT_TRUE(page->getSoftkeys()[0].label.empty());  // no Back softkey (decision 18)
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Files");  // no Back softkey (decision 18)
 }
 TEST_F(PatternSlotsPageTest, LaunchIsSingleMutationAndSurvivesQueuedNavigation) {
     status.used = 1;
     Advance(5);
-    Press(4);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SEQ_SLOT_LAUNCH);
     status.queued_pattern = 1;
     Advance(200);
     EXPECT_EQ(mutations.size(), 1u);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
-    EXPECT_TRUE(page->getSoftkeys()[0].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[0].enabled);
     status.busy = 0;
     status.active_request_id = 0;
     status.queued_pattern = 0xff;
@@ -220,7 +220,7 @@ TEST_F(PatternSlotsPageTest, LaunchIsSingleMutationAndSurvivesQueuedNavigation) 
     status.completed_op = SEQ_SLOT_LAUNCH;
     status.error = SEQ_SLOT_CANCELLED;
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
@@ -229,4 +229,47 @@ TEST_F(PatternSlotsPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// Stage G: Files 0, Create 1, Copy active 2, Rename 3, Songs 4, Launch 5; Shift is empty.
+TEST_F(PatternSlotsPageTest, RowsPutLaunchInSlotFiveAndSongsOnTheNormalRow) {
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Files");
+    EXPECT_EQ(keys[1].label, "Create");
+    EXPECT_EQ(keys[2].label, "Copy active");
+    EXPECT_EQ(keys[3].label, "Rename");
+    EXPECT_EQ(keys[4].label, "Songs");
+    EXPECT_EQ(keys[5].label, "Launch");
+    EXPECT_EQ(keys[5].role, wavex_ui::SoftkeyRole::Primary);
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+}
+// NAV_A walks the slots one at a time, NAV_B eight; either push is EDIT.
+TEST_F(PatternSlotsPageTest, EncodersWalkTheSlotsAndPushEdits) {
+    using wavex_ui::InputEvent;
+    using wavex_ui::InputType;
+    const auto slot = [&] {
+        char out[256];
+        page->consoleState(out, sizeof(out), 0);
+        return std::atoi(std::strstr(out, "slot=") + 5);
+    };
+    ASSERT_EQ(slot(), 1);
+    page->onInput(InputEvent{InputType::EncoderRight, 0});
+    EXPECT_EQ(slot(), 2);
+    page->onInput(InputEvent{InputType::EncoderUp, 0});
+    EXPECT_EQ(slot(), 10);
+    page->onInput(InputEvent{InputType::EncoderDown, 0});
+    page->onInput(InputEvent{InputType::EncoderLeft, 0});
+    EXPECT_EQ(slot(), 1);
+    // An empty slot cannot be edited, so a push does nothing; an occupied one
+    // selects it as the working Pattern.
+    mutations.clear();
+    page->onInput(InputEvent{InputType::EncoderClick, 0});
+    EXPECT_TRUE(mutations.empty());
+    status.used = 1;
+    status.active_pattern = 3;
+    Advance(5);
+    page->onInput(InputEvent{InputType::EncoderClick, 0});
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, SEQ_SLOT_SELECT);
 }

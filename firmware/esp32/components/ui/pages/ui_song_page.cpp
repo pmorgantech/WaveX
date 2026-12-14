@@ -134,8 +134,8 @@ void UISongPage::onEnter(lv_obj_t* parent) {
     alive_ = inter_mcu_backend_link_alive();
     std::snprintf(message_,
                   sizeof(message_),
-                  "Select a field and turn the encoder. Apply saves the edit; Revert discards it. "
-                  "Shift reveals arrangement actions.");
+                  "NAV_A walks sections, NAV_B changes the focused field. Apply saves the edit; "
+                  "Revert discards it.");
     read();
     timer_ = lv_timer_create(
         [](lv_timer_t* timer) {
@@ -422,46 +422,60 @@ std::array<Softkey, NUM_SOFTKEYS> UISongPage::getSoftkeys() {
     }
     const bool editable = ready() && status_.used;
     const bool playing = confirmed() && status_.playing_song != 0xff;
+    // Patterns is the page's link (view); Apply / Create is the main commit. Revert and
+    // Loop share slot 4: Loop is off the table while an edit is pending, Revert only
+    // makes sense then.
+    keys[0] = {
+        "Patterns",
+        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequencePatterns); },
+        !dirty_ && !pending_,
+        "Apply or revert first"};
+    keys[1] = {"Insert after",
+               [this] { send(SEQ_SONG_INSERT); },
+               editable && !dirty_ && status_.length < 128,
+               "Stop playback; maximum 128 sections"};
+    keys[2] = {"Remove",
+               [this] { send(SEQ_SONG_REMOVE); },
+               editable && !dirty_ && status_.length > 1,
+               "Keep at least one section"};
+    keys[3] = {playing ? "Stop" : "Play here",
+               [this, playing] { send(playing ? SEQ_SONG_STOP : SEQ_SONG_PLAY); },
+               !pending_ && (playing || (editable && !dirty_)),
+               "Read a Song and apply edits first"};
     if (dirty_)
-        keys[0] = {"Revert", [this] {
+        keys[4] = {"Revert",
+                   [this] {
                        resetDraft();
                        render();
-                   }};
-    keys[1] = {status_.used ? "Apply" : "Create",
+                   },
+                   true,
+                   "",
+                   false,
+                   SoftkeyRole::Destructive};
+    else
+        keys[4] = {loop_ ? "Loop Off" : "Loop On",
+                   [this] {
+                       loop_ = !loop_;
+                       render();
+                   },
+                   ready(),
+                   "Stop playback first"};
+    keys[5] = {status_.used ? "Apply" : "Create",
                [this] {
                    send(!status_.used ? SEQ_SONG_CREATE
                         : focus_ == 3 ? SEQ_SONG_TEMPO
                                       : SEQ_SONG_SET_ENTRY);
                },
                ready() && (!status_.used || dirty_),
-               "Edit a field first; stop playback to arrange"};
-    keys[2] = {"Insert after",
-               [this] { send(SEQ_SONG_INSERT); },
-               editable && !dirty_ && status_.length < 128,
-               "Stop playback; maximum 128 sections"};
-    keys[3] = {"Remove",
-               [this] { send(SEQ_SONG_REMOVE); },
-               editable && !dirty_ && status_.length > 1,
-               "Keep at least one section"};
-    keys[4] = {playing ? "Stop" : "Play here",
-               [this, playing] { send(playing ? SEQ_SONG_STOP : SEQ_SONG_PLAY); },
-               !pending_ && (playing || (editable && !dirty_)),
-               "Read a Song and apply edits first"};
-    keys[5] = {loop_ ? "Loop Off" : "Loop On",
-               [this] {
-                   loop_ = !loop_;
-                   render();
-               },
-               ready() && !dirty_,
-               "Stop playback first"};
+               "Edit a field first; stop playback to arrange",
+               false,
+               SoftkeyRole::Primary};
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UISongPage::getShiftedSoftkeys() {
-    auto keys = getSoftkeys();
     if (sheet_.open())
-        return keys;
-    for (unsigned i = 1; i < keys.size(); ++i)
-        keys[i] = {};
+        return getSoftkeys();
+    std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool editable = ready() && status_.used && !dirty_;
     keys[1] = {"Rename",
                [this] { send(SEQ_SONG_RENAME); },
@@ -476,11 +490,6 @@ std::array<Softkey, NUM_SOFTKEYS> UISongPage::getShiftedSoftkeys() {
                editable && section_ + 1 < status_.length,
                "Select an earlier section"};
     keys[4] = {
-        "Patterns",
-        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequencePatterns); },
-        !dirty_ && !pending_,
-        "Apply or revert first"};
-    keys[5] = {
         "Project",
         [] { UINavigator::instance().openModeTab(UiMode::System, modetab::kSystemProjects); },
         !dirty_ && !pending_,
@@ -510,11 +519,20 @@ bool UISongPage::onEdit() {
 void UISongPage::onInput(const InputEvent& e) {
     if (sheet_.open())
         return;
+    // NAV_A walks the sections; NAV_B changes the focused field (Pattern, Repeats, Tempo),
+    // or pages the sections by six when the Section field has the focus. NAV_A's push is
+    // EDIT; NAV_B's push moves the focus to the next field (tapping a field does too).
     if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
-        adjust(e.steps());
+        section(e.steps());
+    else if (e.isNavBTurn())
+        focus_ ? adjust(e.steps()) : section(6 * (e.steps() > 0 ? 1 : -1));
     else if (e.isSelect())
         onEdit();
-    else
+    else if (e.isPush()) {
+        if (!dirty_ || focus_ < 3)
+            focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
+        render();
+    } else
         UIPage::onInput(e);
 }
 size_t UISongPage::consoleState(char* out, size_t cap, size_t len) {

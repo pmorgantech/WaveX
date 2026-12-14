@@ -269,10 +269,14 @@ TEST_F(PresetEditPageTest, ReadsThePresetAndShowsItsRefs) {
     EXPECT_EQ(ops[0].op, PRESET_EDIT_GET);
     EXPECT_EQ(ops[0].slot, 17);
     Preview("WAVEX_PRESET_EDIT_PREVIEW");
-    Press(2);  // Ref >
+    // A push of either encoder moves to the next ref, wrapping at the end.
+    page->onInput(
+        {wavex_ui::InputType::ButtonPress, static_cast<uint8_t>(wavex_ui::PanelKey::NavAPush)});
     EXPECT_TRUE(Has("editrow=2"));
     EXPECT_TRUE(Has("editkeylo=60"));
-    EXPECT_FALSE(page->getSoftkeys()[2].enabled);  // the last ref
+    page->onInput(
+        {wavex_ui::InputType::ButtonPress, static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush)});
+    EXPECT_TRUE(Has("editrow=1"));
 }
 
 TEST_F(PresetEditPageTest, FieldEditsGoToTheDaisyWithTheRevisionAndComeBack) {
@@ -330,8 +334,36 @@ TEST_F(PresetEditPageTest, ARefusalIsShownAndTheValuesFallBackToTheDaisys) {
     EXPECT_TRUE(Has("editkeylo=10"));
 }
 
+// Stage G: Add Voice... 1, Change Voice... 2, Edit Voice 5; Remove ref alone on Shift.
+TEST_F(PresetEditPageTest, RowsHaveNoPairsAndRemoveRefIsOnShift) {
+    EXPECT_EQ(Label(1), "Add Voice...");
+    EXPECT_EQ(Label(2), "Change Voice...");
+    EXPECT_EQ(Label(5), "Edit Voice");
+    for (unsigned i: {0u, 3u, 4u})
+        EXPECT_TRUE(Label(i).empty());
+    EXPECT_EQ(Label(1, true), "Remove ref");
+    for (unsigned i: {0u, 2u, 3u, 4u, 5u})
+        EXPECT_TRUE(Label(i, true).empty());
+}
+
+// NAV_A picks the field, NAV_B changes it.
+TEST_F(PresetEditPageTest, NavAPicksTheFieldAndNavBChangesIt) {
+    Command("ROW 1");
+    Command("FIELD 4");
+    page->onInput({wavex_ui::InputType::EncoderLeft});
+    EXPECT_TRUE(Has("editfield=3")) << State();
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    EXPECT_TRUE(Has("editfield=5"));
+    Command("FIELD 4");
+    ASSERT_TRUE(Has("editvol=100"));
+    page->onInput({wavex_ui::InputType::EncoderDown});
+    Advance(6);
+    EXPECT_FALSE(Has("editvol=100")) << State();
+}
+
 TEST_F(PresetEditPageTest, AddVoiceOpensReversiblePreviewWithoutEditingThePreset) {
-    Press(3);
+    Press(1);
     EXPECT_EQ(wavex_ui::pickers, 1u);
     const auto& target = wavex_ui::preview_target;
     EXPECT_EQ(target.slot, daisy.slot);
@@ -347,7 +379,7 @@ TEST_F(PresetEditPageTest, AddVoiceOpensReversiblePreviewWithoutEditingThePreset
 
 TEST_F(PresetEditPageTest, RemoveRefAndTheEightVoiceLimit) {
     Command("ROW 1");
-    Press(4);  // Remove ref
+    Press(1, true);  // Remove ref
     Advance(6);
     const auto edits = Edits();
     ASSERT_EQ(edits.size(), 1u);
@@ -361,8 +393,8 @@ TEST_F(PresetEditPageTest, RemoveRefAndTheEightVoiceLimit) {
     ++daisy.revision;
     Advance(8);  // the idle read picks the change up
     EXPECT_TRUE(Has("editcount=8")) << State();
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
-    EXPECT_NE(std::string(page->getSoftkeys()[3].why).find("8"), std::string::npos);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_NE(std::string(page->getSoftkeys()[1].why).find("8"), std::string::npos);
 }
 
 TEST_F(PresetEditPageTest, EditVoiceOpensTheVoiceEditorOnTheFocusedRefsVoice) {
@@ -442,8 +474,8 @@ TEST_F(PresetEditPageTest, NoRefsMeansTheRefFieldsAreInertButThePresetFieldsEdit
     ++daisy.revision;
     Advance(8);
     EXPECT_TRUE(Has("editcount=0")) << State();
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // Edit Voice
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);  // Remove ref
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);         // Edit Voice
+    EXPECT_FALSE(page->getShiftedSoftkeys()[1].enabled);  // Remove ref
     Command("ADJUST 4 -10");
     Advance(4);
     EXPECT_TRUE(Edits().empty());
@@ -477,7 +509,7 @@ TEST_F(PresetEditPageTest, TheEditTabEditsTheCursorPreset) {
     tab->consoleState(out, sizeof(out), 0);
     EXPECT_NE(std::strstr(out, "editslot=18"), nullptr) << out;
     EXPECT_NE(std::strstr(out, "editready=1"), nullptr) << out;
-    EXPECT_STREQ(tab->getSoftkeys()[3].label.c_str(), "Add Voice...");
+    EXPECT_STREQ(tab->getSoftkeys()[1].label.c_str(), "Add Voice...");
     for (const auto& key: tab->getSoftkeys())
         EXPECT_NE(key.label, "Back");
     for (const auto& key: tab->getShiftedSoftkeys())

@@ -52,6 +52,7 @@ class UISampleEditPage : public UIPage {
         PARAM_FADE_OUT,
         PARAM_CROSSFADE,
         PARAM_CHANNEL,
+        PARAM_ZOOM,  ///< the waveform's zoom: NAV_B zooms, anchored on the last marker
         PARAM_COUNT
     };
     // Four cards fit the strip; the fifth (GAIN) shares the last slot and is
@@ -173,6 +174,7 @@ class UISampleEditPage : public UIPage {
     uint32_t view_start_ = 0;
     uint32_t view_frames_ = 0;
     uint8_t focus_ = PARAM_START;
+    uint8_t anchor_ = PARAM_START;  ///< the last marker focused: where ZOOM anchors
     bool auditioning_ = false;
 
     void buildWaveformPanel(lv_obj_t* parent);

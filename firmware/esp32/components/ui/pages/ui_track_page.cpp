@@ -420,7 +420,7 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     }
     // A Track plays a Preset (Voice/Preset roadmap Stage 6b): Assign opens Preset
     // selection, which names what the Track plays now and asks before replacing it.
-    k[1] = Softkey{"Assign...",
+    k[5] = Softkey{"Assign...",
                    [] { UINavigator::instance().push(createPresetsPage(true)); },
                    true,
                    "",
@@ -428,10 +428,10 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
                    SoftkeyRole::Primary};
     // Track setup is the Edit hub's Track card (Stage 7b): the Track's own overrides.
     // Sound editing, mixing and the Bank/Project lists are their own pages.
-    k[2] = {"Polyphony", [] {
+    k[1] = {"Polyphony", [] {
                 UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_TRACK));
             }};
-    k[3] = {model_.State().program_change ? "Program Off" : "Program On",
+    k[2] = {model_.State().program_change ? "Program Off" : "Program On",
             [this] { setProgramChange(!model_.State().program_change); },
             alive_ && model_.Ready(),
             "Reading Track settings"};
@@ -439,18 +439,23 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
 }
 void UITrackPage::onInput(const InputEvent& e) {
     if (pick_) {
-        // The encoder walks the cards; Select takes the focused one.
+        // NAV_A walks the cards one at a time, NAV_B a row of four; a push takes the
+        // focused one.
         if (e.steps()) {
-            focus_ = static_cast<uint8_t>(((static_cast<int>(focus_) + e.steps()) % 16 + 16) % 16);
+            const int step = e.isNavBTurn() ? 4 * e.steps() : e.steps();
+            focus_ = static_cast<uint8_t>(((static_cast<int>(focus_) + step) % 16 + 16) % 16);
             render();
             UINavigator::instance().refreshSoftkeys();
-        } else if (e.isSelect())
+        } else if (e.isPush())
             pick(focus_);
         return;
     }
+    // NAV_A chooses the control, NAV_B changes it, a push moves on to the next.
     if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft)
+        focusControl(e.steps() > 0 ? 1 : 0);
+    else if (e.isNavBTurn())
         adjust(e.steps());
-    else if (e.type == InputType::EncoderClick || e.type == InputType::ButtonPress)
+    else if (e.isPush())
         focusControl(static_cast<uint8_t>((control_ + 1) % 2));
 }
 size_t UITrackPage::consoleState(char* out, size_t cap, size_t len) {

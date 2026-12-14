@@ -188,8 +188,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     copy_path = posixpath.join(posixpath.dirname(sample_path2), name + ".wav")
     bindings = daisy.tracks()
     esp.open_mode("Sample", "Edit")
-    esp.key("SHIFT")
-    esp.softkey("Save as...", esp.wait_state(shift="1", sk4="Save_as..."))
+    esp.softkey("Save as...", esp.wait_state(sk4="Save_as..."))
     esp.wait_state(page="Save_Sample_As", fileready="1")
     esp.page("NAME", name)
     previous = esp.state()["filecompleted"]
@@ -228,8 +227,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     )
     _edit(daisy, restored, start=768, end=3072, gain=-120, crossfade=5)
     esp.open_mode("Sample", "Edit")
-    esp.key("SHIFT")
-    esp.softkey("Save", esp.wait_state(shift="1", sk3="Save"))
+    esp.softkey("Save", esp.wait_state(sk5="Save"))
     esp.wait_state(page="Save_Sample_Edits", fileready="1")
     previous = esp.state()["filecompleted"]
     esp.softkey("Save edits")
@@ -262,7 +260,7 @@ def test_stereo_seam_controls_and_crossfade(edited_samples, daisy):
     esp.open_mode("Sample", "Edit")
     esp.wait_state(editid=sid, xf=0)
     esp.page("FOCUS", 7)
-    esp.enc(20)
+    esp.enc_b(20)
     esp.wait_state(xf=20)
     deadline = time.monotonic() + 5
     while daisy.cmd("SAMPLE", sid).get("xf") != "20":
@@ -271,15 +269,13 @@ def test_stereo_seam_controls_and_crossfade(edited_samples, daisy):
     esp.softkey("Audition")
     stream = _wait_stream(daisy, id=sid, loop=1)
     _wait_stream(daisy, rewinds=lambda n: int(n) > int(stream["rewinds"]) + 3)
-    esp.key("SHIFT")
-    esp.softkey("Check Seam", esp.wait_state(sk2="Check_Seam"))
+    esp.softkey("Check Seam", esp.wait_state(sk3="Check_Seam"))
     checked = esp.wait_state(seampending=0, seamresult=lambda n: int(n) > 0)
     assert checked["seamerror"] == "0"
     previous = checked["seamresult"]
     esp.page("FOCUS", 3)
     before = daisy.cmd("SAMPLE", sid)
-    esp.key("SHIFT")
-    esp.softkey("Snap", esp.wait_state(sk2="Snap"))
+    esp.softkey("Snap", esp.wait_state(sk3="Snap"))
     result = esp.wait_state(
         seampending=0,
         seamresult=lambda n: int(n) > int(previous),
@@ -320,9 +316,9 @@ def test_marker_tiles_and_handles_follow_pointer(edited_samples, daisy):
     esp.open_mode("Sample", "Edit")
     esp.wait_state(editid=sid, start=markers[0], end=markers[1])
     esp.page("FOCUS", 0)
-    esp.key("NAV_B_PUSH")
+    esp.enc(1)  # NAV_A chooses the parameter
     esp.wait_state(focus=1)
-    esp.enc(-2)
+    esp.enc_b(-2)  # NAV_B changes it
     esp.wait_state(end=lambda n: int(n) < markers[1])
 
     def readback(key, before, direction):

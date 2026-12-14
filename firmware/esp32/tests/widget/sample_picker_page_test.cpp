@@ -113,6 +113,7 @@ class SamplePickerTest : public ::testing::Test {
         ASSERT_TRUE(keys[i].onPress);
         keys[i].onPress();
     }
+    void Next() { page->onInput({wavex_ui::InputType::EncoderRight}); }
     std::shared_ptr<wavex_ui::UISampleManagerPage> page;
 };
 }  // namespace
@@ -182,41 +183,45 @@ esp_err_t inter_mcu_send_sample_stop_req() {
 TEST_F(SamplePickerTest, CancelPreservesSelectionAndHasNoDestructiveActions) {
     auto keys = page->getSoftkeys();
     EXPECT_EQ(keys[0].label, "Cancel");
-    EXPECT_EQ(keys[1].label, "Select");
-    EXPECT_FALSE(keys[2].onPress);
-    Press(4);
+    EXPECT_EQ(keys[5].label, "Select");
+    EXPECT_FALSE(keys[1].onPress);
+    EXPECT_FALSE(keys[3].onPress);
+    EXPECT_FALSE(keys[4].onPress);
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    Next();
     Press(0);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 9u);
 }
 TEST_F(SamplePickerTest, SelectReturnsToEditorWithoutAssigningATrack) {
-    Press(4);
-    Press(1);
+    Next();
+    Press(5);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 2u);
     EXPECT_NE(wavex_ui::UINavigator::instance().active(), page);
 }
 TEST_F(SamplePickerTest, RemovedAndDisconnectedSamplesCannotBeSelected) {
     removed = true;
-    Press(1);
+    Press(5);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 9u);
     removed = false;
     alive = false;
-    Press(1);
+    Press(5);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 9u);
 }
 TEST_F(SamplePickerTest, InFlightPageCannotSelectAnOldRow) {
     for (unsigned i = 0; i < 7; ++i)
-        Press(4);
+        Next();
     deliver = false;
-    Press(4);
+    Next();
     ASSERT_EQ(requested, 8u);
-    Press(1);
+    Press(5);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 9u);
     first = requested;
     ++revision;
     ticks += 300;
     lv_timer_handler();
-    Press(4);
-    Press(1);
+    Next();
+    Press(5);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 10u);
 }
 
@@ -252,6 +257,11 @@ class MemoryViewTest : public SamplePickerTest {
         SamplePickerTest::TearDown();
     }
     static inline unsigned mode_opens = 0;
+    // Play on keys, or its Replace prompt's commit once the prompt owns the row.
+    void PlayKey() {
+        const auto keys = manager->getSoftkeys();
+        (keys[5].label.empty() ? keys[1] : keys[5]).onPress();
+    }
     std::shared_ptr<wavex_ui::UISampleManagerPage> manager;
 };
 
@@ -268,6 +278,22 @@ TEST_F(MemoryViewTest, SoftkeysPrioritizePlayingAndVoiceAssignment) {
     }
     for (const auto& key: manager->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+    // Encoders walk, so there is no Previous / Next anywhere; Shift holds Unload and Refresh.
+    const auto shifted = manager->getShiftedSoftkeys();
+    EXPECT_EQ(shifted[3].label, "Unload");
+    EXPECT_EQ(shifted[5].label, "Refresh");
+    EXPECT_TRUE(shifted[1].label.empty());
+    EXPECT_TRUE(shifted[2].label.empty());
+}
+
+// Either encoder push opens the row.
+TEST_F(MemoryViewTest, EitherPushEdits) {
+    wavex_ui::setCurrentSampleId(0);
+    wavex_ui::InputEvent push{};
+    push.type = wavex_ui::InputType::ButtonPress;
+    push.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush);
+    manager->onInput(push);
+    EXPECT_EQ(mode_opens, 1u);
 }
 
 TEST_F(MemoryViewTest, EditSetsTheSampleCursorAndOpensSampleEdit) {
@@ -333,11 +359,11 @@ TEST_F(MemoryViewTest, SamplesWithoutAFileOnTheCardAreMarkedUnsaved) {
 TEST_F(MemoryViewTest, PlayOnKeysBindsOnceAndWaitsForBackendConfirmation) {
     binding_ready = true;
     binding.state = TRACK_BINDING_EMPTY;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_EQ(mutations, 1u);
     EXPECT_EQ(selected_sample, 1);
     EXPECT_FALSE(manager->canLeave());
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_EQ(mutations, 1u);
     ticks += 6000;
     lv_timer_handler();
@@ -350,14 +376,16 @@ TEST_F(MemoryViewTest, OccupiedTrackRequiresExplicitReplacementAndCancelDoesNoth
     binding.state = TRACK_BINDING_PATCH;
     binding.voice_id = 100;
     binding.preset_id = 200;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_EQ(mutations, 0u);
-    EXPECT_EQ(manager->getSoftkeys()[1].label, "Replace T5");
-    EXPECT_EQ(manager->getSoftkeys()[0].label, "Cancel");  // the prompt owns slot 0
+    EXPECT_EQ(manager->getSoftkeys()[5].label, "Replace T5");  // commit in slot 5
+    EXPECT_EQ(manager->getSoftkeys()[0].label, "Cancel");      // the prompt owns slot 0
+    for (const auto& key: manager->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
     manager->getSoftkeys()[0].onPress();
     EXPECT_EQ(mutations, 0u);
-    manager->getSoftkeys()[1].onPress();
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
+    PlayKey();
     EXPECT_EQ(mutations, 1u);
     ticks += 6000;
     lv_timer_handler();
@@ -367,23 +395,23 @@ TEST_F(MemoryViewTest, ReplacementRefusesChangedBindingOrSessionAndUnplayableSam
     binding_ready = true;
     binding.state = TRACK_BINDING_PATCH;
     binding.voice_id = 100;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     binding.voice_id = 101;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_EQ(mutations, 0u);
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     ++test_sample_session.epoch;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_EQ(mutations, 0u);
     samples[0].bits_per_sample = 24;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_EQ(mutations, 0u);
 }
 TEST_F(MemoryViewTest, FailedBindUnlocksPageWithoutClaimingSuccess) {
     binding_ready = true;
     binding.state = TRACK_BINDING_EMPTY;
     select_result = -1;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     EXPECT_TRUE(manager->canLeave());
     EXPECT_EQ(manager->getSoftkeys()[1].label, "Play on keys");
     EXPECT_EQ(mutations, 1u);
@@ -396,7 +424,7 @@ TEST_F(MemoryViewTest, ConfirmedBindingOpensPlayKeysAndFailedReadbackDoesNot) {
                        [] { return std::make_shared<wavex_ui::EditMarker>(); });
     binding_ready = true;
     binding.state = TRACK_BINDING_EMPTY;
-    manager->getSoftkeys()[1].onPress();
+    PlayKey();
     ticks += 300;
     lv_timer_handler();
     EXPECT_EQ(nav.active(), manager);

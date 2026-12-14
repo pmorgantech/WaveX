@@ -198,7 +198,7 @@ void UISampleEditPage::onEnter(lv_obj_t* parent) {
     WaveX::Protocol::SampleMetadata m;
     has_sample_ = currentSampleId() != 0 && inter_mcu_get_sample_meta(currentSampleId(), &m);
     if (!has_sample_) {
-        refreshStatus("No sample selected. Shift > Select chooses a loaded sample.");
+        refreshStatus("No sample selected. Select... chooses a loaded sample.");
         refreshParams();
         return;
     }
@@ -329,7 +329,8 @@ void UISampleEditPage::buildParamCard(uint8_t i) {
                                               "FADE IN",
                                               "FADE OUT",
                                               "CROSSFADE",
-                                              "CHANNEL"};
+                                              "CHANNEL",
+                                              "ZOOM"};
     cards_[i] = valueTileCreate(root_, kMargin, kStripY, kCardW, kCardH, titles[i], nullptr);
     lv_obj_add_event_cb(
         cards_[i].card,
@@ -499,32 +500,28 @@ void UISampleEditPage::onExit() {
 }
 
 void UISampleEditPage::onInput(const InputEvent& evt) {
-    switch (evt.type) {
-        // steps() is the shared encoder contract - magnitude from delta,
-        // direction from the event type. This page open-coded it after
-        // shipping inverted; the helper is what stops the next page repeating
-        // that (roadmap 1.5.2 item 5).
-        case InputType::EncoderRight:
-        case InputType::EncoderUp:
-        case InputType::EncoderLeft:
-        case InputType::EncoderDown:
-            adjustFocused(evt.steps());
-            break;
-        case InputType::ButtonPress:
-            if (evt.key() != PanelKey::NavAPush && evt.key() != PanelKey::NavBPush)
-                break;
-            [[fallthrough]];
-        case InputType::EncoderClick:
-            focus_ = static_cast<uint8_t>((focus_ + 1) % PARAM_COUNT);
+    // NAV_A chooses the parameter, NAV_B changes it, and a push of either encoder runs
+    // Audition / Stop. steps() is the shared encoder contract - magnitude from delta,
+    // direction from the event type (roadmap 1.5.2 item 5).
+    if (evt.type == InputType::EncoderRight || evt.type == InputType::EncoderLeft) {
+        if (seam_pending_)
+            return;
+        const int next = std::clamp(int(focus_) + (evt.steps() > 0 ? 1 : -1), 0, PARAM_COUNT - 1);
+        if (next != focus_) {
+            focus_ = static_cast<uint8_t>(next);
             refreshFocusRing();
-            break;
-        default:
-            break;
+        }
+    } else if (evt.isNavBTurn()) {
+        adjustFocused(evt.steps());
+    } else if (evt.isPush()) {
+        if (has_sample_ && (auditioning_ || !seam_pending_))
+            toggleAudition();
     }
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
+    keys[0] = {"Select...", []() { UINavigator::instance().push(createSamplePickerPage()); }};
     // Toggles to Stop while playing, matching the sample browser. Two keys for
     // one mutually-exclusive action would waste a slot on a row that is
     // already short.
@@ -532,24 +529,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getSoftkeys() {
                [this]() { toggleAudition(); },
                has_sample_ && (auditioning_ || !seam_pending_),
                "Waiting for sample seam"};
-    keys[2] = {"Zoom -", [this]() { setZoom(-1); }};
-    keys[3] = {"Zoom +", [this]() { setZoom(1); }};
-    keys[4] = {"< Param", [this]() {
-                   focus_ = static_cast<uint8_t>((focus_ + PARAM_COUNT - 1) % PARAM_COUNT);
-                   refreshFocusRing();
-               }};
-    keys[5] = {"Param >", [this]() {
-                   focus_ = static_cast<uint8_t>((focus_ + 1) % PARAM_COUNT);
-                   refreshFocusRing();
-               }};
-    return keys;
-}
-
-// Shifted row: sample selection, parameter operations and standalone file saves.
-std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
-    std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Select...", []() { UINavigator::instance().push(createSamplePickerPage()); }};
-    keys[1] = {loop_enabled_ ? "Loop Off" : "Loop On", [this]() {
+    keys[2] = {loop_enabled_ ? "Loop Off" : "Loop On", [this]() {
                    if (!has_sample_ || seam_pending_)
                        return;
                    loop_enabled_ = !loop_enabled_;
@@ -557,7 +537,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
                    sendEdit();
                    UINavigator::instance().refreshSoftkeys();
                }};
-    keys[2] = {
+    keys[3] = {
         focus_ <= PARAM_LOOP_END ? "Snap" : (focus_ == PARAM_GAIN ? "Gain 0dB" : "Check Seam"),
         [this]() {
             if (!has_sample_ || seam_pending_)
@@ -573,7 +553,14 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
     // A ROM waveform (Stage 8b) has no card file to overwrite: Save is refused
     // for it, Save As (a copy on the card) stays available.
     const bool rom_sample = WaveX::Audio::RomWaveforms::IsRomPath(sample_name_);
-    keys[3] = {"Save",
+    keys[4] = {"Save as...",
+               [this] {
+                   if (sampleAvailable())
+                       UINavigator::instance().push(createSampleFilePage(currentSampleId(), true));
+               },
+               has_sample_,
+               "Select a sample"};
+    keys[5] = {"Save",
                [this] {
                    if (sampleAvailable())
                        UINavigator::instance().push(createSampleFilePage(currentSampleId(), false));
@@ -582,16 +569,21 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
                rom_sample ? "ROM waveform is read-only. Use Save As." : "Select a sample",
                false,
                SoftkeyRole::Primary};
-    keys[4] = {"Save as...",
-               [this] {
-                   if (sampleAvailable())
-                       UINavigator::instance().push(createSampleFilePage(currentSampleId(), true));
-               },
-               has_sample_,
-               "Select a sample",
-               false,
-               SoftkeyRole::Primary};
-    keys[5] = {"Reset", [this]() {
+    for (size_t i = 3; i < keys.size(); ++i) {
+        if (!has_sample_ || seam_pending_) {
+            keys[i].enabled = false;
+            keys[i].why = "Waiting for sample";
+        }
+    }
+    keys[2].enabled = keys[3].enabled = has_sample_ && !seam_pending_;
+    return keys;
+}
+
+// Shifted row: the one destructive action.
+std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
+    std::array<Softkey, NUM_SOFTKEYS> keys{};
+    keys[5] = {"Reset",
+               [this]() {
                    if (!has_sample_ || seam_pending_)
                        return;
                    start_frame_ = 0;
@@ -603,13 +595,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
                    zoomToFit();
                    params_dirty_ = true;
                    sendEdit();
-               }};
-    for (size_t i = 1; i < keys.size(); ++i) {
-        if (!has_sample_ || seam_pending_) {
-            keys[i].enabled = false;
-            keys[i].why = "Waiting for sample";
-        }
-    }
+               },
+               has_sample_ && !seam_pending_,
+               "Waiting for sample",
+               false,
+               SoftkeyRole::Destructive};
     return keys;
 }
 
@@ -688,6 +678,12 @@ void UISampleEditPage::clampMarkers() {
 void UISampleEditPage::adjustFocused(int steps) {
     if (!has_sample_ || total_frames_ == 0 || seam_pending_)
         return;
+    if (focus_ == PARAM_ZOOM) {
+        // Clockwise zooms in, one halving per detent.
+        for (int i = 0; i < (steps < 0 ? -steps : steps); ++i)
+            setZoom(steps > 0 ? 1 : -1);
+        return;
+    }
     if (focus_ == PARAM_CHANNEL) {
         channel_mode_ = static_cast<uint8_t>(std::clamp(int(channel_mode_) + steps, 0, 3));
         params_dirty_ = true;
@@ -806,7 +802,7 @@ void UISampleEditPage::setZoom(int direction) {
     // Anchor on the focused marker, not on the view centre: zooming in is
     // nearly always "show me more detail around the thing I am moving".
     uint32_t anchor = view_start_ + view_frames_ / 2;
-    switch (focus_) {
+    switch (focus_ == PARAM_ZOOM ? anchor_ : focus_) {
         case PARAM_START:
             anchor = start_frame_;
             break;
@@ -990,6 +986,15 @@ void UISampleEditPage::refreshParams() {
         valueTileSetTone(cards_[p], ms <= 5 ? TileTone::Positive : TileTone::Neutral);
     }
 
+    if (cards_[PARAM_ZOOM].card) {
+        const uint32_t ratio = view_frames_ ? total_frames_ / view_frames_ : 1;
+        snprintf(buf, sizeof(buf), "1:%lu", (unsigned long)(ratio ? ratio : 1));
+        valueTileSetValue(cards_[PARAM_ZOOM], buf);
+        valueTileSetFill(cards_[PARAM_ZOOM],
+                         total_frames_ ? 1.f - static_cast<float>(view_frames_) /
+                                                   static_cast<float>(total_frames_)
+                                       : 0.f);
+    }
     snprintf(buf, sizeof(buf), "%u ms", unsigned(crossfade_ms_));
     valueTileSetValue(cards_[PARAM_CROSSFADE], crossfade_ms_ ? buf : "off");
     if (cards_[PARAM_CROSSFADE].card)
@@ -1281,9 +1286,11 @@ void UISampleEditPage::onHandleDrag(lv_event_t* e, lv_obj_t* target) {
 void UISampleEditPage::refreshFocusRing() {
     UINavigator::instance().refreshSoftkeys();
     // Focus decides whether the seam is on screen, and every focus change
-    // comes through here - the encoder, the < Param / Param > keys and a
+    // comes through here - the encoder and a
     // handle drag all call it.
     updateWaveformMode();
+    if (focus_ <= PARAM_LOOP_END)
+        anchor_ = focus_;
     // The strip has to follow too. It was laid out only with the values, so
     // Param > onto a card past the visible four put the ring on a hidden
     // card and left the strip where it was until some value changed.

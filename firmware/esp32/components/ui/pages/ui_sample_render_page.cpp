@@ -104,8 +104,10 @@ class SampleRenderPage : public UIPage {
         keys[3] = {"Stop", [this] { stop(true); }, alive_, "Audio engine disconnected"};
         // One destination, as on the Record page: the cursor Voice's map, following that
         // Voice's pads/keys kind.
-        keys[4] = {
+        // It is the page's commit, so slot 5.
+        keys[5] = {
             "To Voice", [this] { assign(); }, ready && result_, "Load the saved result first"};
+        keys[5].role = SoftkeyRole::Primary;
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {

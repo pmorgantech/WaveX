@@ -446,10 +446,16 @@ void UIPresetEditPage::tick(lv_timer_t* timer) {
 }
 
 void UIPresetEditPage::onInput(const InputEvent& event) {
-    if (event.steps()) {
+    // NAV_A chooses the field, NAV_B changes its value, and a push of either moves
+    // the focus to the next ref (a tap on a row does too).
+    if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight) {
+        focusField(std::clamp(static_cast<int>(field_) + (event.steps() > 0 ? 1 : -1),
+                              0,
+                              static_cast<int>(kTiles) - 1));
+    } else if (event.isNavBTurn()) {
         adjust(field_, event.steps());
-    } else if (event.type == InputType::ButtonPress || event.type == InputType::EncoderClick) {
-        focusField(field_ + 1);
+    } else if (event.isPush() && model_.Count()) {
+        focusRow(row_ + 1 < model_.Count() ? row_ + 1 : 0);
     }
 }
 
@@ -588,8 +594,8 @@ void UIPresetEditPage::render() {
         hint = "No Voices yet. Add Voice... stacks the first one.";
     else
         hint =
-            "Encoder edits the focused value; E1-E4 edit its group. Ref > selects a Voice; Edit "
-            "Voice opens its Voice editor.";
+            "NAV_A picks a field, NAV_B changes it, a push selects the next ref; E1-E4 edit its "
+            "group. Edit Voice opens the ref's Voice editor.";
     labelSet(hint_, hint);
     lv_obj_set_style_text_color(hint_, refused_ ? UI_COLOR_ERR : UI_COLOR_DIMMER, 0);
     strip_.Update(encoderBindings());
@@ -600,17 +606,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getSoftkeys() {
     const bool ready = alive_ && !gone_ && model_.Ready();
     const bool has_row = row_ < model_.Count();
     const bool known = has_row && voice_names_.Id(model_.Ref(row_).voice) != 0;
-    keys[1] = {
-        "< Ref", [this] { focusRow(row_ - 1); }, model_.Count() > 1 && row_ > 0, "First ref"};
-    keys[2] = {"Ref >",
-               [this] { focusRow(row_ + 1); },
-               model_.Count() > 1 && row_ + 1 < model_.Count(),
-               "Last ref"};
-    keys[3] = {"Add Voice...",
+    keys[1] = {"Add Voice...",
                [this] { pickVoice(false); },
                ready && model_.Count() < kRows,
                model_.Count() >= kRows ? "A Preset holds 8 Voices" : "Waiting for the Preset"};
-    keys[4] = {"Remove ref", [this] { removeRef(); }, ready && has_row, "Focus a ref first"};
+    keys[2] = {
+        "Change Voice...", [this] { pickVoice(true); }, ready && has_row, "Focus a ref first"};
     keys[5] = {"Edit Voice",
                [this] { editVoice(); },
                ready && known,
@@ -622,15 +623,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getSoftkeys() {
 
 std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    const bool ready = alive_ && !gone_ && model_.Present();
-    keys[1] = {"< Field", [this] { focusField(field_ - 1); }};
-    keys[2] = {"Field >", [this] { focusField(field_ + 1); }};
-    keys[3] = {"Value -", [this] { adjust(field_, -1); }, ready, "Waiting for the Preset"};
-    keys[4] = {"Value +", [this] { adjust(field_, +1); }, ready, "Waiting for the Preset"};
-    keys[5] = {"Change Voice...",
-               [this] { pickVoice(true); },
+    keys[1] = {"Remove ref",
+               [this] { removeRef(); },
                alive_ && !gone_ && model_.Ready() && row_ < model_.Count(),
-               "Focus a ref first"};
+               "Focus a ref first",
+               false,
+               SoftkeyRole::Destructive};
     return keys;
 }
 

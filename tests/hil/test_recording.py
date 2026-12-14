@@ -48,7 +48,6 @@ def test_capture_audition_save_and_assign(at_perform, daisy, source):
     assert saved["recsaved"] == "1", saved
     assert saved["recerror"] == "0", saved
     assert int(saved["recsample"]) == sample
-    esp.key("SHIFT")
     esp.softkey("To Voice")
     prefix = "key" if source == 3 else "kit"
     # To Voice opens the cursor Voice's map for the take. With no cursor Voice

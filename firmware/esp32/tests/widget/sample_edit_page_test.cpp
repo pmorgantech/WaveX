@@ -84,7 +84,7 @@ class SampleEditPageTest : public ::testing::Test {
     }
     void Adjust(int n) {
         wavex_ui::InputEvent e{};
-        e.type = wavex_ui::InputType::EncoderRight;
+        e.type = wavex_ui::InputType::EncoderUp;  // NAV_B changes the value
         e.delta = n;
         page->onInput(e);
         Advance(1);
@@ -173,7 +173,7 @@ TEST_F(SampleEditPageTest, RejectedEnqueueRetainsLatestEditUntilTheLinkAcceptsIt
     EXPECT_NE(State().find("xf=20"), std::string::npos);
     EXPECT_EQ(meta.loop_crossfade_ms, 0u);
     EXPECT_FALSE(page->canLeave());
-    page->getShiftedSoftkeys()[2].onPress();
+    page->getSoftkeys()[3].onPress();
     EXPECT_TRUE(requests.empty());  // seam work cannot overtake the unsent edit
 
     edit_result = ESP_OK;
@@ -211,43 +211,43 @@ TEST_F(SampleEditPageTest, CrossfadeSurvivesDelayedReadbackAndExposesSeamAction)
     acknowledge = true;
     Advance(4);
     EXPECT_NE(State().find("xf=20"), std::string::npos);
-    EXPECT_EQ(page->getShiftedSoftkeys()[2].label, "Check Seam");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Check Seam");
 }
 TEST_F(SampleEditPageTest, SnapCorrelatesReplyAndNeverRetriesOnTimeout) {
     Focus(3);
-    page->getShiftedSoftkeys()[2].onPress();
+    page->getSoftkeys()[3].onPress();
     ASSERT_EQ(requests.size(), 1u);
     EXPECT_EQ(requests[0].generation, 3);
     EXPECT_EQ(requests[0].expected.loop_end, 4096u);
-    EXPECT_FALSE(page->getShiftedSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
     Adjust(2);
     EXPECT_EQ(edits, 0u);
     status.request_id = requests[0].request_id + 1;
     status.sample_id = 1234;
     Advance(2);
-    EXPECT_FALSE(page->getShiftedSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
     Advance(45);
-    EXPECT_TRUE(page->getShiftedSoftkeys()[2].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
     EXPECT_EQ(requests.size(), 1u);
-    page->getShiftedSoftkeys()[2].onPress();
+    page->getSoftkeys()[3].onPress();
     ASSERT_EQ(requests.size(), 2u);
     status.request_id = requests.back().request_id;
     status.generation = 3;
     status.error = SAMPLE_SEAM_NO_CROSSING;
     Advance(1);
-    EXPECT_TRUE(page->getShiftedSoftkeys()[2].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
     EXPECT_NE(State().find("seamerror=3"), std::string::npos);
 }
 TEST_F(SampleEditPageTest, ExitDropsPendingIdentityAndTimer) {
     Focus(3);
-    page->getShiftedSoftkeys()[2].onPress();
+    page->getSoftkeys()[3].onPress();
     wavex_ui::UINavigator::instance().pop();
     Advance(50);
     EXPECT_EQ(requests.size(), 1u);
     wavex_ui::UINavigator::instance().push(page);
     Advance(1);
     EXPECT_NE(State().find("seampending=0"), std::string::npos);
-    EXPECT_TRUE(page->getShiftedSoftkeys()[2].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
 }
 
 esp_err_t inter_mcu_request_sample_meta(uint16_t) {
@@ -269,13 +269,22 @@ lv_point_t Centre(lv_obj_t* obj) {
     return {(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2};
 }
 }  // namespace
-TEST_F(SampleEditPageTest, PanelEncoderPushSelectsTheNextParameter) {
+// NAV_A walks the parameters (stopping at the ends), NAV_B changes the value, and a push
+// of either encoder runs Audition rather than moving the selection.
+TEST_F(SampleEditPageTest, NavAChoosesTheParameterNavBChangesItAndPushAuditions) {
     wavex_ui::InputEvent e{};
+    e.type = wavex_ui::InputType::EncoderLeft;
+    page->onInput(e);
+    EXPECT_NE(State().find("focus=0"), std::string::npos);  // no wrap below the first
+    e.type = wavex_ui::InputType::EncoderRight;
+    page->onInput(e);
+    EXPECT_NE(State().find("focus=1"), std::string::npos);
     e.type = wavex_ui::InputType::ButtonPress;
     e.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush);
     page->onInput(e);
     EXPECT_NE(State().find("focus=1"), std::string::npos);
-    e.type = wavex_ui::InputType::EncoderLeft;
+    EXPECT_EQ(page->getSoftkeys()[1].label, "Stop");
+    e.type = wavex_ui::InputType::EncoderDown;
     e.delta = 3;
     page->onInput(e);
     Advance(15);
@@ -342,7 +351,7 @@ TEST_F(SampleEditPageTest, ChannelControlPublishesCompleteEditAndSeamUsesConfirm
     EXPECT_NE(State().find("channelmode=2"), std::string::npos);
     EXPECT_NE(State().find("wavegen=4"), std::string::npos);
     Focus(0);
-    page->getShiftedSoftkeys()[2].onPress();
+    page->getSoftkeys()[3].onPress();
     ASSERT_FALSE(requests.empty());
     EXPECT_EQ(requests.back().expected.channel_mode, SAMPLE_CH_RIGHT);
     EXPECT_EQ(requests.back().generation, 4);
@@ -398,7 +407,7 @@ TEST_F(SampleEditPageTest, EncoderCannotShrinkEnabledLoopBelowStreamingMinimum) 
     EXPECT_EQ(meta.loop_end, 4096u);
     Focus(3);
     wavex_ui::InputEvent e{};
-    e.type = wavex_ui::InputType::EncoderLeft;
+    e.type = wavex_ui::InputType::EncoderDown;
     e.delta = 100;
     page->onInput(e);
     Advance(12);
@@ -462,7 +471,7 @@ TEST_F(SampleEditPageTest, RebootBeforeNextUiTickCannotSendOldEditsToReusedId) {
 }
 TEST_F(SampleEditPageTest, MissingMetadataRetiresPendingSeamAndDisablesEditing) {
     Focus(3);
-    page->getShiftedSoftkeys()[2].onPress();
+    page->getSoftkeys()[3].onPress();
     ASSERT_EQ(requests.size(), 1u);
     meta.backend_session = 0;
     Advance(2);
@@ -497,6 +506,40 @@ TEST_F(SampleEditPageTest, LinkExpiryDuringMarkerDragCannotFlushOnReleaseOrExit)
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+// Pairs are gone; the normal row holds the common actions and Shift only Reset.
+TEST_F(SampleEditPageTest, RowsHoldNoPairsAndShiftOnlyResets) {
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Select...");
+    EXPECT_EQ(keys[1].label, "Audition");
+    EXPECT_EQ(keys[2].label, "Loop Off");  // the fixture loops
+    EXPECT_EQ(keys[3].label, "Snap");
+    EXPECT_EQ(keys[4].label, "Save as...");
+    EXPECT_EQ(keys[5].label, "Save");
+    for (const auto& key: keys) {
+        EXPECT_NE(key.label, "Zoom -");
+        EXPECT_NE(key.label, "Zoom +");
+        EXPECT_NE(key.label, "< Param");
+        EXPECT_NE(key.label, "Param >");
+    }
+    const auto shifted = page->getShiftedSoftkeys();
+    for (size_t i = 0; i < 5; ++i)
+        EXPECT_TRUE(shifted[i].label.empty());
+    EXPECT_EQ(shifted[5].label, "Reset");
+}
+
+// ZOOM is the last parameter: NAV_B zooms in (clockwise) and out.
+TEST_F(SampleEditPageTest, ZoomIsAParameterNavBChanges) {
+    Focus(9);
+    Adjust(1);
+    EXPECT_NE(FindLabel(lv_screen_active(), "ZOOM"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "1:2"), nullptr);
+    wavex_ui::InputEvent down{};
+    down.type = wavex_ui::InputType::EncoderDown;
+    page->onInput(down);
+    Advance(1);
+    EXPECT_NE(FindLabel(lv_screen_active(), "1:1"), nullptr);
+}
+
 TEST_F(SampleEditPageTest, NoBackSoftkeyOnEitherRow) {
     for (const auto& key: page->getSoftkeys())
         EXPECT_NE(key.label, "Back");
@@ -507,15 +550,15 @@ TEST_F(SampleEditPageTest, NoBackSoftkeyOnEitherRow) {
 // Stage 8b: a ROM waveform has no card file to overwrite. Save is disabled with the
 // reason; Save As (a copy on the card) stays available.
 TEST_F(SampleEditPageTest, RomWaveformCannotBeSavedOverButSaveAsStaysAvailable) {
-    EXPECT_TRUE(page->getShiftedSoftkeys()[3].enabled);  // a card sample saves as usual
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);  // a card sample saves as usual
     wavex_ui::UINavigator::instance().pop();
     std::strcpy(meta.name, "rom:/saw/o4");
     wavex_ui::UINavigator::instance().push(page);
     Advance(2);
-    const auto keys = page->getShiftedSoftkeys();
-    EXPECT_EQ(keys[3].label, "Save");
-    EXPECT_FALSE(keys[3].enabled);
-    EXPECT_NE(keys[3].why.find("read-only"), std::string::npos);
+    const auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[5].label, "Save");
+    EXPECT_FALSE(keys[5].enabled);
+    EXPECT_NE(keys[5].why.find("read-only"), std::string::npos);
     EXPECT_EQ(keys[4].label, "Save as...");
     EXPECT_TRUE(keys[4].enabled);
 }

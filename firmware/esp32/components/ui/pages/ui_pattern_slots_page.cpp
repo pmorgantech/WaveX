@@ -111,7 +111,7 @@ void UIPatternSlotsPage::onEnter(lv_obj_t* parent) {
 
     std::snprintf(message_,
                   sizeof(message_),
-                  "Browse slots with Previous / Next or the encoder. Copy active preserves all "
+                  "Browse slots with the encoders or Previous / Next. Copy active preserves all "
                   "hidden steps and locks. Files imports into the active slot.");
     alive_ = inter_mcu_backend_link_alive();
     valid_ = false;
@@ -269,6 +269,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternSlotsPage::getSoftkeys() {
             "Confirm", [this] { nameSheetConfirm(sheet_); }, true, "", false, SoftkeyRole::Primary};
         return keys;
     }
+    // Files and Songs are the page's two links (view/context); Launch is the main action.
+    keys[0] = {"Files",
+               [] { UINavigator::instance().push(createPatternFilesPage()); },
+               !pending_id_,
+               "Wait for the operation"};
     keys[1] = {"Create",
                [this] { send(SEQ_SLOT_CREATE); },
                ready() && !status_.used,
@@ -281,26 +286,23 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternSlotsPage::getSoftkeys() {
                [this] { send(SEQ_SLOT_RENAME); },
                ready() && status_.used,
                "Choose an occupied slot"};
-    keys[4] = {"Launch",
+    keys[4] = {
+        "Songs",
+        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceSongs); },
+        alive_,
+        "Audio engine disconnected"};
+    keys[5] = {"Launch",
                [this] { send(SEQ_SLOT_LAUNCH); },
                ready() && status_.used,
-               "Choose an occupied slot"};
-    keys[5] = {"Files",
-               [] { UINavigator::instance().push(createPatternFilesPage()); },
-               !pending_id_,
-               "Wait for the operation"};
+               "Choose an occupied slot",
+               false,
+               SoftkeyRole::Primary};
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPatternSlotsPage::getShiftedSoftkeys() {
     if (sheet_.open())
         return getSoftkeys();
-    std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[1] = {
-        "Songs",
-        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceSongs); },
-        alive_,
-        "Audio engine disconnected"};
-    return keys;
+    return {};  // nothing here is rare or destructive
 }
 // EDIT: the focused Pattern becomes the working one (SEQ_SLOT_SELECT installs it now,
 // unlike Launch, which waits for the next loop) and Sequence -> Steps opens on it. The
@@ -320,9 +322,13 @@ bool UIPatternSlotsPage::onEdit() {
 void UIPatternSlotsPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
+    // NAV_A walks the slots one at a time, NAV_B eight at a time; a push of either
+    // encoder is EDIT.
     if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight)
         move(event.steps());
-    else if (event.isSelect())
+    else if (event.isNavBTurn())
+        move(8 * (event.steps() > 0 ? 1 : -1));
+    else if (event.isPush())
         onEdit();
     else
         UIPage::onInput(event);

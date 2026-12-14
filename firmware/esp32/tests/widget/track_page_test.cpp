@@ -230,6 +230,26 @@ TEST_F(TrackPageTest, MeterLeaseSubscribesDrawsPeaksAndUnsubscribesOnExit) {
     wavex_ui::UINavigator::instance().pop();
     EXPECT_EQ(unsubscriptions, 1u);
 }
+// NAV_A chooses MIDI IN or Program Change, NAV_B changes it, a push moves on.
+TEST_F(TrackPageTest, NavAChoosesTheControlAndNavBChangesIt) {
+    Advance(40);
+    using wavex_ui::InputEvent;
+    using wavex_ui::InputType;
+    page_->onInput(InputEvent{InputType::EncoderRight, 0});  // Program Change
+    page_->onInput(InputEvent{InputType::EncoderUp, 0});     // on
+    Advance();
+    EXPECT_EQ(track_states[0].program_change, 1);
+    page_->onInput(InputEvent{InputType::EncoderLeft, 0});  // MIDI IN
+    const auto before = track_states[0].midi_in;
+    page_->onInput(InputEvent{InputType::EncoderDown, 0});
+    Advance();
+    EXPECT_NE(track_states[0].midi_in, before);
+    page_->onInput(InputEvent{InputType::EncoderClick, 0});  // next control
+    page_->onInput(InputEvent{InputType::EncoderDown, 0});   // Program Change off
+    Advance();
+    EXPECT_EQ(track_states[0].program_change, 0);
+}
+
 TEST_F(TrackPageTest, UnchangedReadbackDoesNotRedrawAndAdjustPathsWork) {
     Advance(40);
     flushes = 0;
@@ -255,30 +275,29 @@ TEST_F(TrackPageTest, SoftkeysAreTrackSetupOnlyAndConsoleStateKeysAreTrimmed) {
     auto keys = page_->getSoftkeys();
     ASSERT_EQ(keys.size(), 6u);
     EXPECT_TRUE(keys[0].label.empty());  // no Back softkey (decision 18)
-    EXPECT_EQ(keys[1].label, "Assign...");
-    EXPECT_EQ(keys[1].role, wavex_ui::SoftkeyRole::Primary);
-    EXPECT_EQ(keys[2].label, "Polyphony");
-    EXPECT_EQ(keys[3].label, "Program On");
-    // The jumps and lists that left this page: Edit sound, Mixer, Files, Banks, Presets.
+    EXPECT_EQ(keys[5].label, "Assign...");
+    EXPECT_EQ(keys[5].role, wavex_ui::SoftkeyRole::Primary);
+    EXPECT_EQ(keys[1].label, "Polyphony");
+    EXPECT_EQ(keys[2].label, "Program On");
+    EXPECT_TRUE(keys[3].label.empty());
     EXPECT_TRUE(keys[4].label.empty());
-    EXPECT_TRUE(keys[5].label.empty());
     for (const auto& k: page_->getShiftedSoftkeys())
         EXPECT_TRUE(k.label.empty());
     // A Track plays a Preset: Assign opens Preset selection, not the Voice browser.
     wavex_ui::presets_opened = 0;
-    ASSERT_TRUE(keys[1].enabled);
-    keys[1].onPress();
+    ASSERT_TRUE(keys[5].enabled);
+    keys[5].onPress();
     EXPECT_EQ(wavex_ui::presets_opened, 1u);
     EXPECT_TRUE(wavex_ui::presets_for_track);
     // The poly override is the Track's own, not the Voice's.
-    keys[2].onPress();
+    keys[1].onPress();
     EXPECT_EQ(wavex_ui::allocation_scope, static_cast<unsigned>(ALLOC_TRACK));
     // Program Change is a softkey as well as a card.
-    ASSERT_TRUE(keys[3].enabled);
-    keys[3].onPress();
+    ASSERT_TRUE(keys[2].enabled);
+    keys[2].onPress();
     Advance();
     EXPECT_EQ(track_states[0].program_change, 1);
-    EXPECT_EQ(page_->getSoftkeys()[3].label, "Program Off");
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "Program Off");
     for (const auto& k: keys)
         EXPECT_NE(k.role, wavex_ui::SoftkeyRole::Destructive);
 
@@ -485,4 +504,15 @@ TEST_F(TrackPickerTest, TheEncoderWalksTheCardsAndSelectPicksTheFocusedOne) {
     Advance(2);
     EXPECT_EQ(wavex_ui::getCurrentTrack(), 2);
     EXPECT_EQ(nav.active(), root_);
+}
+
+TEST_F(TrackPickerTest, NavBWalksAWholeRowOfCards) {
+    picker_->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderDown, 0});
+    picker_->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderUp, 0});
+    picker_->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderUp, 0});
+    Advance(2);
+    EXPECT_EQ(picker_->getSoftkeys()[5].label, "Use T5");
+    EXPECT_EQ(picker_->getSoftkeys()[0].label, "Cancel");
+    for (int i = 1; i < 5; ++i)
+        EXPECT_TRUE(picker_->getSoftkeys()[i].label.empty());
 }

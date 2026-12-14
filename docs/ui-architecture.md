@@ -221,8 +221,8 @@ Previous / Next, Previous 8 / Next 8, Previous 20 / Next 20 and `< Pad` /
   encoders walk the list: `NAV_A` one entry. In the Map picker `NAV_B` moves
   a page of listing rows and a push is **Use sample** / **Open folder**
   (slot 5), with Cancel in slot 0, Audition in slot 1 and an empty Shift row.
-  In Samples → Card and Voice import `NAV_B` stays one entry, their Previous /
-  Next keys are removed and Shift keeps Previous 20 / Next 20.
+  In Samples → Card `NAV_B` pages a listing (stage G) and its Previous 20 /
+  Next 20 keys are gone; Voice import keeps them.
 
 ### Sequencer keys (2026-12-13)
 
@@ -345,6 +345,49 @@ on every page below; a push of either encoder runs the selection.
   numbered strip under the cards is the touch route. Freeze / Live is slot 0;
   the Panel page adds LED walk (4) and LED all/off (5).
 
+### Sample, pattern and song keys (2026-12-13)
+
+Stage G of the menu navigation redesign, the last page stage. Rows list slots
+0 to 5; Shift rows not listed are empty.
+
+- **Sample Record.** `NAV_A` moves the field (source, monitor, threshold,
+  pre-roll), `NAV_B` changes it, a push moves to the next field. Normal: Arm /
+  Stop (1) · Start (2) · Audition (3) · Save (4, becomes To Voice once saved) ·
+  Discard / Done (5). The Shift row is empty.
+- **Samples > Memory.** `NAV_A` moves one row, `NAV_B` a page of eight, a push
+  runs Edit. Normal: Card (0) · Play on keys (1) · To Voice (2) · Edit (3) ·
+  Audition / Stop (4). Shift: Unload (3) and Refresh (5). The Replace prompt is
+  Cancel (0) / Replace Tn (5). The Card view keeps Memory (0), Load & Play or
+  Open folder (1), Audition (2) and Load (3); `NAV_B` pages a listing and its
+  Shift row is empty.
+- **Sample picker** (Sample Edit's Select...). Cancel (0) / Select (5); the
+  encoders walk and a push selects; Shift is empty.
+- **Sample Edit.** `NAV_A` chooses the parameter, `NAV_B` changes it, a push
+  runs Audition / Stop. Zoom is the last parameter (`NAV_B` zooms about the last
+  marker you focused). Normal: Select... (0) · Audition / Stop (1) · Loop (2) ·
+  Snap / Gain 0dB / Check Seam (3) · Save as... (4) · Save (5). Shift: Reset (5).
+- **Review.** A: Source (1) · B: Result / Load result (2) · Stop (3) · To Voice
+  (5); Shift is empty.
+- **Patterns.** `NAV_A` moves a slot, `NAV_B` eight, a push opens Steps. Normal:
+  Files (0) · Create (1) · Copy active (2) · Rename (3) · Songs (4) · Launch (5).
+  Shift is empty.
+- **Songs.** `NAV_A` walks sections; `NAV_B` changes the focused field, or pages
+  sections by six when Section is focused; `NAV_A` push is EDIT and `NAV_B`
+  push the next field. Normal: Patterns (0) · Insert after (1) · Remove (2) ·
+  Play here / Stop (3) · Loop (4, Revert while an edit is pending) · Apply /
+  Create (5). Shift: Rename (1) · Move up (2) · Move down (3) · Project (4).
+- **Tracks.** `NAV_A` picks MIDI IN or Program Change, `NAV_B` changes it, a
+  push moves to the next control. Polyphony (1) · Program On / Off (2) ·
+  Assign... (5). The Track picker is Cancel (0) / Use Tn (5).
+- **Polyphony.** `NAV_A` picks the field, `NAV_B` changes it, a push moves on.
+  Revert (4) · Apply (5).
+- **Preset Edit.** `NAV_A` picks the field, `NAV_B` changes its value, a push
+  moves to the next Voice ref. Normal: Add Voice... (1) · Change Voice... (2) ·
+  Edit Voice (5). Shift: Remove ref (1).
+- **Every prompt and name sheet** here has Cancel in slot 0, the commit in slot
+  5 and an empty Shift row. Loading Projects and Pattern Files from a list
+  needs the browse protocol to list `.wxp` / `.wxpat` files.
+
 ### Back and softkeys
 
 No page has a Back softkey: Back is the BACK key plus the header icon. Softkey
@@ -451,7 +494,7 @@ header context names the current source before the child page's context.
   at C4 and binds the Track. Confirmed Track readback opens Play -> Perform in
   Keys view. No manual mapping is needed. Other softkeys: Audition and **Load**
   (memory-only import); either encoder walks the list one entry at a time, and
-  Shift holds Previous 20 / Next 20 for long folders. The **LOAD & PLAY** destination card names the
+  `NAV_B` pages long folders. The **LOAD & PLAY** destination card names the
   current Track and what it holds (`Track 3 - Init Saw`), so a Replace prompt is
   never a surprise; tapping it opens the [Track picker](#track-picker).
   A Track/session change cancels the pending intent; an unconfirmed bind is not
@@ -567,7 +610,7 @@ The selected Track (`ui/current_track.h`) and selected sample
 them from the previous page. Replacing an occupied Track follows the
 confirmation policy in the Track/Voice model.
 
-Sample Edit → Shift → Select opens a resident-sample picker using the Sample
+Sample Edit → Select... opens a resident-sample picker using the Sample
 Manager’s bounded Pool pages. Touch a card or use Previous/Next/the encoder,
 then Select; Cancel leaves the current sample unchanged. Selection changes only
 the shared editor sample, never a Track binding. The editor publishes pending

@@ -111,11 +111,11 @@ bool inter_mcu_get_seq_song_status(SeqSongStatusMessage* out) {
 
 TEST_F(SongPageTest, CreateAndPlaybackWaitForMatchingResults) {
     Name();
-    Press(1);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SEQ_SONG_CREATE);
     EXPECT_STREQ(mutations[0].name, "Night");
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     status.busy = 0;
     status.active_request_id = 0;
     status.completed_request_id = mutations[0].request_id;
@@ -124,8 +124,8 @@ TEST_F(SongPageTest, CreateAndPlaybackWaitForMatchingResults) {
     status.length = 1;
     std::strcpy(status.name, "Night");
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
-    Press(4);
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
+    Press(3);
     ASSERT_EQ(mutations.size(), 2u);
     EXPECT_EQ(mutations[1].op, SEQ_SONG_PLAY);
     status.completed_request_id = mutations[1].request_id;
@@ -134,9 +134,9 @@ TEST_F(SongPageTest, CreateAndPlaybackWaitForMatchingResults) {
     status.playing_repeat = 1;
     Advance(200);
     EXPECT_EQ(mutations.size(), 2u);
-    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
-    EXPECT_STREQ(page->getSoftkeys()[4].label.c_str(), "Stop");
-    Press(4);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_STREQ(page->getSoftkeys()[3].label.c_str(), "Stop");
+    Press(3);
     ASSERT_EQ(mutations.size(), 3u);
     EXPECT_EQ(mutations[2].op, SEQ_SONG_STOP);
 }
@@ -147,10 +147,10 @@ TEST_F(SongPageTest, ArrangeReferenceRepeatsAndReorderWithStagedEdits) {
     Advance(5);
     char reply[64];
     ASSERT_TRUE(page->consoleCommand("FIELD 1", reply, sizeof(reply)));
-    page->onInput({wavex_ui::InputType::EncoderRight});
-    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
-    Press(1);
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SEQ_SONG_SET_ENTRY);
     EXPECT_EQ(mutations[0].pattern, 1);
@@ -174,13 +174,13 @@ TEST_F(SongPageTest, StaleReadbackAndReentryDoNotPermitEdits) {
     Advance(5);
     respond = false;
     Advance(20);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
     const auto before = read_id;
     wavex_ui::UINavigator::instance().pop();
     Advance(20);
     EXPECT_EQ(read_id, before);
     wavex_ui::UINavigator::instance().push(page);
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
 }
 TEST_F(SongPageTest, Preview) {
     status.used = 1;
@@ -289,9 +289,51 @@ TEST_F(SongPageTest, NoBackSoftkeyAndRevertOnlyWhileDraftIsDirty) {
     status.entries[0].repeats = 1;
     std::strcpy(status.name, "Night");
     Advance(6);
-    EXPECT_TRUE(page->getSoftkeys()[0].label.empty());
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Patterns");
+    EXPECT_EQ(page->getSoftkeys()[4].label, "Loop On");
+    char reply[64];
+    ASSERT_TRUE(page->consoleCommand("FIELD 1", reply, sizeof(reply)));
+    page->onInput({wavex_ui::InputType::EncoderUp});  // stage a Pattern edit
+    EXPECT_EQ(page->getSoftkeys()[4].label, "Revert");
+    EXPECT_EQ(page->getSoftkeys()[5].label, "Apply");
+    // Revert is never on the Shift row as well.
     for (const auto& key: page->getShiftedSoftkeys())
-        EXPECT_NE(key.label, "Back");
+        EXPECT_NE(key.label, "Revert");
+    page->getSoftkeys()[4].onPress();
+    EXPECT_EQ(page->getSoftkeys()[4].label, "Loop On");
+}
+
+// Stage G rows: Shift holds Rename, Move up/down and Project; NAV_A walks sections,
+// NAV_B changes the focused field or pages sections.
+TEST_F(SongPageTest, ShiftRowAndEncoderRoles) {
+    status.used = 1;
+    status.length = 8;
+    std::strcpy(status.name, "Night");
+    Advance(6);
+    const auto shifted = page->getShiftedSoftkeys();
+    EXPECT_EQ(shifted[1].label, "Rename");
+    EXPECT_EQ(shifted[2].label, "Move up");
+    EXPECT_EQ(shifted[3].label, "Move down");
+    EXPECT_EQ(shifted[4].label, "Project");
+    EXPECT_TRUE(shifted[0].label.empty());
+    EXPECT_TRUE(shifted[5].label.empty());
+    const auto section = [&] {
+        char out[256];
+        page->consoleState(out, sizeof(out), 0);
+        return std::atoi(std::strstr(out, "section=") + 8);
+    };
+    ASSERT_EQ(section(), 1);
+    page->onInput({wavex_ui::InputType::EncoderRight});
+    EXPECT_EQ(section(), 2);
+    page->onInput({wavex_ui::InputType::EncoderUp});  // Section field: a page of six
+    EXPECT_EQ(section(), 8);
+    page->onInput({wavex_ui::InputType::EncoderLeft});
+    EXPECT_EQ(section(), 7);
+    // A push of NAV_B moves to the Pattern field, so NAV_B now stages an edit.
+    page->onInput(
+        {wavex_ui::InputType::ButtonPress, static_cast<uint8_t>(wavex_ui::PanelKey::NavBPush)});
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    EXPECT_EQ(page->getSoftkeys()[4].label, "Revert");
 }
 
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).

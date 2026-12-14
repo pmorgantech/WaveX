@@ -134,7 +134,7 @@ TEST_F(SampleRecordPageTest, SavedTakeUsesDoneAndCarriesBackendIdentity) {
     std::strcpy(status.path, "/wavex/recordings/Take.wav");
     Advance(5);
     EXPECT_EQ(page->getSoftkeys()[5].label, "Done");
-    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_EQ(page->getSoftkeys()[4].label, "To Voice");
     Press(5);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].take_id, 42u);
@@ -159,10 +159,10 @@ TEST_F(SampleRecordPageTest, AssignmentNavigatesOnlyAfterSuccessfulDoneAcknowled
     status.sample_id = 1234;
     status.frames = status.max_frames = 48000;
     Advance(5);
-    EXPECT_FALSE(page->getShiftedSoftkeys()[1].enabled);
+    EXPECT_EQ(page->getSoftkeys()[4].label, "Save");
     std::strcpy(status.path, "/wavex/recordings/Take.wav");
     Advance(5);
-    auto key = page->getShiftedSoftkeys()[1];
+    auto key = page->getSoftkeys()[4];
     EXPECT_EQ(key.label, "To Voice");
     ASSERT_TRUE(key.enabled);
     key.onPress();
@@ -308,4 +308,26 @@ TEST_F(SampleRecordPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// NAV_A chooses the field, NAV_B changes its value, and Shift is empty.
+TEST_F(SampleRecordPageTest, NavAChoosesTheFieldAndNavBChangesIt) {
+    wavex_ui::InputEvent right{wavex_ui::InputType::EncoderRight};
+    wavex_ui::InputEvent up{wavex_ui::InputType::EncoderUp};
+    char reply[64];
+    ASSERT_TRUE(page->consoleCommand("SOURCE 0", reply, sizeof(reply)));
+    const auto source = [&] {
+        char state[256] = {0};
+        page->consoleState(state, sizeof(state), 0);
+        return std::strstr(state, "recsource=1") ? 1 : 0;
+    };
+    page->onInput(up);  // field 0 = source
+    Advance(1);
+    EXPECT_EQ(source(), 1);
+    page->onInput(right);  // field 1 = monitor: NAV_B no longer moves the source
+    page->onInput(up);
+    Advance(1);
+    EXPECT_EQ(source(), 1);
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_TRUE(key.label.empty());
 }

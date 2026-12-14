@@ -409,7 +409,7 @@ def test_sample_channel_selection_updates_audition_and_next_note_budget(
     prior = 0
     for mode in (1, 2, 3, 0):
         previous = daisy.cmd("SAMPLE", stereo_sample)
-        esp32.enc(mode - prior, steps=False)
+        esp32.enc_b(mode - prior, steps=False)
         esp32.wait_state(channelmode=mode)
         deadline = time.monotonic() + 5
         while True:

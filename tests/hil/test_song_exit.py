@@ -63,7 +63,7 @@ def test_song_exit_keeps_last_section_and_accepts_edits(
         esp.page("SECTION", 2)
         esp.wait_state(section=2, songready=1)
         esp.softkey("Loop On")
-        esp.wait_state(sk5="Loop_Off")
+        esp.wait_state(sk4="Loop_Off")
     try:
         esp.softkey("Play here")
         esp.wait_state(songplaying=1)

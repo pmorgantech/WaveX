@@ -1649,8 +1649,15 @@ read failures at HV-023 before claiming recovery acceptance.
     settings pages lose Edit / Done and Diagnostics gains a page strip for touch.
     Known gaps: the USB import listing has no touch paging; the Diagnostics page
     strip and its smaller cards have not been seen on the panel.
-  - **G:** Sample Record, Samples/Memory, Sample Edit, Review, Patterns, Songs,
-    Tracks, Polyphony and Preset Edit.
+  - **G:** Sample Record, Samples/Memory and its pickers, Sample Edit, Review,
+    Patterns, Songs, Tracks, Polyphony and Preset Edit. Done 2026-12-14
+    pending HIL (this change). Every page the redesign audited is now
+    converted. Known gaps: Songs' Move up / Move down stay Shift keys (no
+    encoder reorder); the Voices > Import browser mode still has Previous 20
+    / Next 20 and tag keys; Sample Edit has no pinch zoom (zoom is a
+    parameter).
+  - **Follow-up:** Load Projects and Pattern Files from a list (needs the
+    browse protocol to list .wxp/.wxpat).
 
   Each stage updates its widget tests and the HIL label lookups.
 

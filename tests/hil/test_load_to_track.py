@@ -145,7 +145,7 @@ def _focus_sample(esp, sample_id, minimum_total=1):
         if int(state["focusid"]) == sample_id:
             return state
         prev = state["focusid"]
-        _shift_softkey(esp, "Next")
+        esp.enc(1)
         state = esp.wait_state(focusid=lambda n: int(n) > 0 and n != prev)
         if int(state["focusid"]) == sample_id:
             return state
@@ -273,7 +273,7 @@ def test_load_and_play_cancel_then_confirm_preserves_other_tracks(
     before, routing = daisy.tracks(), daisy.routing()
     esp32.select_file(_split(sample_path2)[1])
     esp32.softkey("Load & Play")
-    esp32.wait_state(sk1=f"Replace_T{track + 1}", sk0="Cancel")
+    esp32.wait_state(sk5=f"Replace_T{track + 1}", sk0="Cancel")
     esp32.softkey("Cancel")
     assert daisy.tracks() == before
     esp32.softkey("Load & Play")

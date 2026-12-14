@@ -803,16 +803,20 @@ void UISampleManagerPage::onInput(const InputEvent& evt) {
         // to mean forward here - a compensation for a backwards-counting
         // encoder. Direction is set once per encoder in hardware_config.h
         // (WAVEX_*_DIRECTION), never in a page.
+        // NAV_A walks a row, NAV_B a page of rows.
         case InputType::EncoderRight:
         case InputType::EncoderLeft:
+            moveFocus(evt.steps() > 0 ? +1 : -1);
+            break;
         case InputType::EncoderUp:
         case InputType::EncoderDown:
-            moveFocus(evt.steps() > 0 ? +1 : -1);
+            moveFocus(evt.steps() > 0 ? +kMaxRows : -kMaxRows);
             break;
         case InputType::ButtonPress:
         case InputType::EncoderClick:
-            // Select on the list is EDIT (decision 17); the picker's Select is its own.
-            if (!evt.isSelect())
+            // A push of either encoder opens the row: EDIT on the Memory list
+            // (decision 17), Select in the picker.
+            if (!evt.isPush())
                 break;
             if (select_only_)
                 selectFocused();
@@ -828,10 +832,8 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     if (select_only_) {
         keys[0] = {"Cancel", []() { UINavigator::instance().pop(); }};
-        keys[1] = {"Select", [this]() { selectFocused(); }};
-        keys[3] = {"Previous", [this]() { moveFocus(-1); }};
-        keys[4] = {"Next", [this]() { moveFocus(1); }};
-        keys[5] = {"Refresh", [this]() { requestPage(); }};
+        keys[5] = {"Select", [this]() { selectFocused(); }};
+        keys[5].role = SoftkeyRole::Primary;
         return keys;
     }
     const bool have = focusedRow() != nullptr;
@@ -839,11 +841,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
     if (play_intent_.Active()) {
         char label[24];
         std::snprintf(label, sizeof(label), "Replace T%u", play_intent_.before.track + 1u);
-        keys[1] = {play_intent_.Busy() ? "Preparing keys" : label,
+        keys[5] = {play_intent_.Busy() ? "Preparing keys" : label,
                    [this] { playOnKeys(); },
                    !play_intent_.Busy(),
                    "Waiting for Track confirmation"};
-        keys[1].role = SoftkeyRole::Primary;
+        keys[5].role = SoftkeyRole::Primary;
         // Cancel takes slot 0 while the Replace prompt owns the row (the Samples tab's
         // Memory/Card toggle yields it); see ui-architecture.md "Back and softkeys".
         keys[0] = {"Cancel",
@@ -865,12 +867,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getShiftedSoftkeys() {
+    // The picker and the Replace prompt have an empty Shift row.
     if (select_only_ || play_intent_.Active())
-        return getSoftkeys();
+        return {};
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool have = focusedRow() != nullptr;
-    keys[1] = {"Previous", [this]() { moveFocus(-1); }};
-    keys[2] = {"Next", [this]() { moveFocus(+1); }};
     keys[3] = {"Unload", [this] { unloadFocused(); }, have, "No sample selected"};
     keys[3].role = SoftkeyRole::Destructive;
     keys[5] = {"Refresh", [this]() {

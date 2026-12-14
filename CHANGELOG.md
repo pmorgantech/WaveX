@@ -110,6 +110,24 @@ versioning and release process.
 
 ### Changed
 
+- Sample Record, Samples (Memory and Card), the sample picker, Sample Edit,
+  Review, Patterns, Songs, Tracks, Polyphony and Preset Edit follow the
+  navigation conventions (stage G, the last page stage). Sample Record,
+  Polyphony and Tracks walk their fields with `NAV_A` and change them with
+  `NAV_B`; Sample Edit's `NAV_A` chooses the parameter and `NAV_B` changes
+  it, zoom is a new last parameter, Loop, Snap, Gain and Check Seam join the
+  normal row with Save and Save as..., and Shift holds only Reset. Memory and
+  the Card browser lose Previous / Next (`NAV_A` walks, `NAV_B` pages),
+  Unload and Refresh stay on Shift, and the pickers and Replace prompts put
+  Cancel in slot 0 and the commit in slot 5. Preset Edit loses its `< Ref` /
+  `Ref >`, `< Field` / `Field >` and `Value -` / `Value +` pairs: `NAV_A`
+  picks the field, `NAV_B` changes it, a push moves to the next ref, and
+  Change Voice... moves to the normal row with Remove ref on Shift. Patterns
+  and Songs put Launch and Apply in slot 5 with Songs and Patterns as
+  normal-row links; Polyphony is Revert (4) / Apply (5); Tracks' Assign...
+  is slot 5. Sample Record's To Voice replaces Save once saved, so its Shift
+  row is empty. Songs' Move up / Move down remain on Shift.
+
 - Perform, Arp, the Mixer, Save Sample As and the settings pages follow the
   navigation conventions (stage F). On Perform `NAV_A` walks the fields
   (cutoff, resonance, envelope, Track, and now Octave and Semi) and `NAV_B`

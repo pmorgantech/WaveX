@@ -342,14 +342,14 @@ std::array<Softkey, NUM_SOFTKEYS> UIAllocationPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
     const bool dirty = model_.State().dirty;
-    keys[1] = {
+    keys[5] = {
         "Apply",
         [this] { send(ALLOC_APPLY, model_.Effective(), scope_ && model_.State().inherited); },
         ready && dirty,
         "No edits",
         false,
         dirty ? SoftkeyRole::Primary : SoftkeyRole::Normal};
-    keys[2] = {
+    keys[4] = {
         "Revert",
         [this] { send(ALLOC_REVERT, model_.Effective(), scope_ && model_.State().inherited); },
         ready && dirty,
@@ -359,9 +359,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIAllocationPage::getSoftkeys() {
     return keys;
 }
 void UIAllocationPage::onInput(const InputEvent& e) {
-    if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft)
+    // NAV_A chooses the field, NAV_B changes it, a push of either moves on to the next.
+    if (e.type == InputType::EncoderRight || e.type == InputType::EncoderLeft) {
+        const int lo = scope_ ? 0 : 1;
+        const int next = static_cast<int>(focus_) + (e.steps() > 0 ? 1 : -1);
+        focus_ = static_cast<uint8_t>(next < lo ? lo : (next > 3 ? 3 : next));
+        render();
+    } else if (e.isNavBTurn()) {
         adjust(focus_, e.steps());
-    else if (e.type == InputType::EncoderClick || e.type == InputType::ButtonPress) {
+    } else if (e.isPush()) {
         focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
         if (!scope_ && !focus_)
             focus_ = 1;
