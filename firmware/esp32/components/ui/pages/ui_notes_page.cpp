@@ -7,6 +7,7 @@
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/track_kind.h"
+#include "ui/transport_control.h"
 #include "ui/ui_navigator.h"
 
 #include <algorithm>
@@ -184,8 +185,10 @@ void UINotesPage::selectStep(int delta) {
 void UINotesPage::transport(uint8_t command, uint8_t mode, uint8_t quantize) {
     if (!ready_ || state_.read_only)
         return;
-    if (inter_mcu_send_seq_transport(
-            {command, state_.clock_source, mode, quantize, state_.tempo_bpm_x100, 0}) == ESP_OK) {
+    const SeqTransportMessage message{
+        command, state_.clock_source, mode, quantize, state_.tempo_bpm_x100, 0};
+    if (inter_mcu_send_seq_transport(message) == ESP_OK) {
+        noteTransportSent(message);  // the global PLAY_STOP must not send the old mode back
         ready_ = false;
         read();
         render();

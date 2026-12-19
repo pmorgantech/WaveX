@@ -199,6 +199,11 @@ bool inter_mcu_get_seq_playhead(SeqPlayheadMessage* out) {
     *out = playhead;
     return true;
 }
+// The global PLAY_STOP settings cache (transport_control.cpp); its behaviour is
+// covered by input_dispatcher_test.
+namespace wavex_ui {
+void noteTransportSent(const SeqTransportMessage&) {}
+}  // namespace wavex_ui
 esp_err_t inter_mcu_send_seq_transport(const SeqTransportMessage& command) {
     transport_commands.push_back(command);
     return ESP_OK;

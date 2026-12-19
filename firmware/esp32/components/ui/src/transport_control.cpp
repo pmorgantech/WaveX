@@ -155,6 +155,18 @@ bool toggleRecord() {
     return true;
 }
 
+void noteTransportSent(const SeqTransportMessage& message) {
+    if (message.command != SEQ_TRANSPORT_CONFIGURE && message.command != SEQ_TRANSPORT_PLAY)
+        return;
+    if (!s_settings_known)
+        return;  // epoch and Pattern come only from a page read; keep waiting for one
+    s_settings.clock_source = message.clock_source;
+    s_settings.input_mode = message.input_mode;
+    s_settings.quantize = message.quantize;
+    s_settings.tempo_bpm_x100 = message.tempo_bpm_x100;
+    s_settings_at = nowMs();
+}
+
 bool recordArmed() {
     return s_settings_known && armed(s_settings.input_mode);
 }

@@ -423,6 +423,13 @@ versioning and release process.
 
 ### Fixed
 
+- PLAY_STOP right after a change on the Notes page's Mode card (or a tempo
+  edit on the Sequencer page) no longer sends the previous settings back. The
+  global key reuses the settings of the last sequencer page read for 2 s, and
+  the page's own CONFIGURE did not update them, so pressing Play turned Live
+  rec back to Play. Exposed when stage D removed the Notes page's own Play
+  key. Pages now report what they send (`noteTransportSent`).
+
 - The Load list on Project Files and Pattern Files read past its entries once
   the folder held more files than one listing window: the browser keeps one
   window resident, and the page indexed it by the total. It now reads only the

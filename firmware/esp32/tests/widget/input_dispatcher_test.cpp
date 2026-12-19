@@ -285,6 +285,23 @@ TEST_F(InputDispatcherTest, PlayStopWaitsForSettingsWhenNoneAreKnown) {
     EXPECT_FALSE(transportPlayPending());
 }
 
+// A page's CONFIGURE (the Notes Mode card) updates the cached settings: PLAY_STOP
+// right after it must not send the previous page read's mode back and disarm record.
+TEST_F(InputDispatcherTest, PlayStopKeepsTheModeAPageJustConfigured) {
+    provideSettings(78, 12000, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY);
+    input.processAll();  // the settings are now cached and fresh
+    SeqTransportMessage configure{
+        SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0};
+    noteTransportSent(configure);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
+    input.processAll();
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_PLAY);
+    EXPECT_EQ(transport_sent[0].input_mode, SEQ_INPUT_LIVE_RECORD);
+    EXPECT_EQ(transport_sent[0].quantize, 1);
+    EXPECT_TRUE(page_requests.empty());
+}
+
 TEST_F(InputDispatcherTest, PlayStopDoesNothingWithTheLinkDown) {
     link_alive = false;
     ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));

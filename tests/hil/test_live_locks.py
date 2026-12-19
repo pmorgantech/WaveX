@@ -45,7 +45,7 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
             evicted = int(st["lockevictions"]) > previous_evictions
             if saw_feedback and evicted:
                 break
-            assert time.monotonic() < deadline, st
+            assert time.monotonic() < deadline, (saw_feedback, evicted, st)
             time.sleep(esp.POLL_S)
         # A control for another Track cannot overwrite the armed Track.
         daisy.msg(0x01, struct.pack("<BBH", 3, 1, 55555))

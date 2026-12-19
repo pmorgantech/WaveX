@@ -304,8 +304,10 @@ runs the selection.
   unsaved changes, else Confirm; Patterns: Confirm) before the existing Load
   runs. The page is `ui_saved_file_list_page.*`, driven by the `Projects` and
   `Patterns` `BrowseFilter` values (files only: a Project's same-named sounds
-  folder is not listed); console `SELECT name`, state keys `listready`,
-  `listfailed`, `listcount`, `listsel`.
+  folder is not listed); console `SELECT name` (searches the loaded window
+  only: the browser keeps one window resident) and `SEEK index` (selects an
+  entry and fetches its window), state keys `listready`, `listfailed`,
+  `listcount`, `listwindow`, `listsel`.
 - **Every prompt** on these pages (Remove, Replace, Replace all, Save copy,
   Clear all, name sheets) has an empty Shift row.
 

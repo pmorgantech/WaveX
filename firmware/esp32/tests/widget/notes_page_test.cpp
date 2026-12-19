@@ -107,6 +107,11 @@ esp_err_t inter_mcu_send_seq_slot_edit(const SeqSlotEditMessage& message) {
     edits.push_back(message.edit);
     return ESP_OK;
 }
+// The global PLAY_STOP settings cache (transport_control.cpp); its behaviour is
+// covered by input_dispatcher_test.
+namespace wavex_ui {
+void noteTransportSent(const SeqTransportMessage&) {}
+}  // namespace wavex_ui
 esp_err_t inter_mcu_send_seq_transport(const SeqTransportMessage& command) {
     transport_commands.push_back(command);
     if (command.command == SEQ_TRANSPORT_CONFIGURE) {

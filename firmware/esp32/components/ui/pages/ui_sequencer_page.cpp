@@ -8,6 +8,7 @@
 #include "ui/mixer_solo.h"
 #include "ui/parameter_lock_model.h"
 #include "ui/track_kind.h"
+#include "ui/transport_control.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_notes_page.h"
 #include "ui/ui_pattern_slots_page.h"
@@ -903,13 +904,15 @@ void UISequencerPage::adjust(uint8_t parameter, int delta) {
             return;
         const int bpm =
             std::clamp(static_cast<int>(settings_.tempo_bpm_x100) + delta * 100, 2000, 30000);
-        if (inter_mcu_send_seq_transport({SEQ_TRANSPORT_CONFIGURE,
+        const SeqTransportMessage message{SEQ_TRANSPORT_CONFIGURE,
                                           settings_.clock_source,
                                           settings_.input_mode,
                                           settings_.quantize,
                                           static_cast<uint16_t>(bpm),
-                                          0}) != ESP_OK)
+                                          0};
+        if (inter_mcu_send_seq_transport(message) != ESP_OK)
             return;
+        noteTransportSent(message);
         settings_.tempo_bpm_x100 = static_cast<uint16_t>(bpm);
         model_.Invalidate();
         requestRow(0);

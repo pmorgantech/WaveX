@@ -1,6 +1,8 @@
 // WaveX global transport: the PLAY_STOP and REC panel keys, from any page
 #pragma once
 
+#include "spi_protocol/protocol.h"
+
 #include <cstdint>
 
 namespace wavex_ui {
@@ -35,6 +37,11 @@ void serviceTransport();
 bool transportPlayPending();
 /// Whether a REC press is waiting for the settings reply.
 bool transportRecordPending();
+/// A page sent a CONFIGURE or PLAY: cache its clock source, input mode, quantize and
+/// tempo as fresh session settings. Without it a PLAY_STOP within kSettingsFreshMs of
+/// the last page read would send the older settings back and, for example, turn a
+/// record mode the Notes page just set back to Play. UI task only.
+void noteTransportSent(const WaveX::Protocol::SeqTransportMessage& message);
 /// Forget the cached settings and any pending PLAY (backend reboot, tests).
 void resetTransportControl();
 
