@@ -136,18 +136,19 @@
 #error "WAVEX_AUDIO_CHANNEL_BUDGET must be 2..64"
 #endif
 
-// Variable-clock playback budget (Daisy only), in cost units of about 300
-// callback cycles per host frame at 480 MHz and 48 kHz. Each render lane of
-// an EII or DSS-1 note costs Audio::Playback::ClockedCost (sample_playback.hpp);
-// a note that would exceed the budget steals the oldest such note in its
-// steal scope, never a voice in another mode. Sized from the 2026-12-12
-// screen against the 70% gate (callback-performance-log.md); raise it only
-// after a DWT screen at the new count, e.g. on a faster backend.
+// Variable-clock playback budget (Daisy only), in cost units of 7,200 callback
+// cycles per 48-frame block (150 per host frame at 480 MHz and 48 kHz). Each
+// render lane of an EII or DSS-1 note costs Audio::Playback::ClockedCost
+// (sample_playback.hpp); a note that would exceed the budget steals the oldest
+// such note in its steal scope, never a voice in another mode. Measured
+// 2026-12-19 against the 70% gate: 336,000 less the Held peak of 232,128 leaves
+// 103,872 cycles, 14 units (callback-performance-log.md). Raise it only after a
+// DWT screen at the new count, e.g. on a faster backend.
 #ifndef WAVEX_CLOCKED_VOICE_BUDGET
-#define WAVEX_CLOCKED_VOICE_BUDGET 8
+#define WAVEX_CLOCKED_VOICE_BUDGET 14
 #endif
-#if WAVEX_CLOCKED_VOICE_BUDGET < 4 || WAVEX_CLOCKED_VOICE_BUDGET > 255
-#error "WAVEX_CLOCKED_VOICE_BUDGET must be 4..255 (one EII lane costs 4)"
+#if WAVEX_CLOCKED_VOICE_BUDGET < 7 || WAVEX_CLOCKED_VOICE_BUDGET > 255
+#error "WAVEX_CLOCKED_VOICE_BUDGET must be 7..255 (one EII lane costs 7)"
 #endif
 
 // Digital note-slot count (Daisy only). Defaults to the channel budget so

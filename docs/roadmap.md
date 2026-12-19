@@ -531,12 +531,18 @@ measured DOC32 step engine: about 166 cycles per voice per host frame, or
     accurate rendering over a cheaper Held-plus-steps approximation (the
     listening A/B in `logs/listening-ab-20261213/`), so admission now caps
     these notes with a shared budget, `WAVEX_CLOCKED_VOICE_BUDGET`: two EII,
-    four DSS-1, or one EII and two DSS-1 (see
+    three DSS-1, or one EII and one DSS-1 (see
     [voice model](features/voice-model.md#render-channel-reservation-and-mono-persistence)).
-    The cap is estimated from the screen, not yet measured: HV-043j/k must
-    re-screen eight requested voices at the worst case with the cap in
-    place. Profiling one edge and a cheaper step remain open; a faster
-    backend (RT1170) may lift the cap.
+    **Measured 2026-12-19** (the DWT half of HV-043j/k): the Held baseline
+    has risen to a 48.4% peak, so the budget was resized to 14 units of
+    7,200 cycles, EII 7 and DSS-1 4. Two EII beside six Held voices peak at
+    69.2%; four DSS-1 reached 71.0% and are no longer admitted (see the
+    [cap screen](callback-performance-log.md#eii-and-dss-1-voice-cap-screen--2026-12-19)).
+    Two EII sit 0.8% under the gate, so any callback growth needs a
+    re-screen. Not screened: EII at its two-edge bound and the mixed
+    EII + DSS-1 case. Profiling one edge (about 25k cycles to recover the
+    fourth DSS-1) and a cheaper step remain open; a faster backend (RT1170)
+    may lift the cap.
 Stages 14 (Mirage paired oscillators) and 15 (Mirage mic-mode compressor
 and input cutoff) were declined on 2026-12-12; the research for them stays in
 [hardware research](features/vintage-sampler-math.md#hardware-research--2026-12-11).

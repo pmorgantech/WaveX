@@ -5537,6 +5537,11 @@ open, including the separate standalone Save As browse/reload failure.
   voice cap each (two at once). Re-screen eight requested EII notes at +7
   and at the two-edge bound with the cap; **pass:** peak under 70%, no
   underruns, and only EII notes stolen.
+  **2026-12-19 DWT re-screen — passes at +7:** two EII voices beside six
+  Held voices peaked at 69.2% over 610 s, with no underruns or missed
+  windows (a131490d profiling image). See the
+  [cap screen](callback-performance-log.md#eii-and-dss-1-voice-cap-screen--2026-12-19).
+  The two-edge bound, the listening checks and recall remain open.
 - [ ] **043k — DSS-1 playback (2026-12-12):** select Voice → Osc →
   Playback... → each DSS-1 row, 12/10/8/7/6 bits.
   Confirm next-note application, Revert and .wxv/Project recall of each
@@ -5554,6 +5559,13 @@ open, including the separate standalone Save As browse/reload failure.
   **2026-12-13 — capped:** four DSS-1 notes at once under the shared cap.
   Re-screen eight requested DSS-1 notes at the 64 kHz clamp, and a mix of
   one EII and two DSS-1; **pass:** peak under 70%, no underruns.
+  **2026-12-19 DWT re-screen:** four DSS-1 voices at the 64 kHz clamp beside
+  four Held voices peaked at 71.0%, over the gate, so the cap now admits
+  three (the budget was resized; see the
+  [cap screen](callback-performance-log.md#eii-and-dss-1-voice-cap-screen--2026-12-19)).
+  Three DSS-1 and the one EII + one DSS-1 mix are within the measured
+  per-lane costs but not screened directly; listening and recall remain
+  open.
 
 
 **2026-09-30 DOC32 timing/reference validation — partial:** three matched

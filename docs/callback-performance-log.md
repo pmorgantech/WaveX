@@ -10921,6 +10921,47 @@ blocks, callback detail off).
 Captures: `logs/stereo-0-ladder-20261211-{073826,075129}` (`.log`/`.json`);
 images `logs/doc-blep-{before,after}-profile.bin`.
 
+## EII and DSS-1 voice-cap screen — 2026-12-19
+
+The DWT half of HV-043j/k: the worst load the shared EII/DSS-1 cap admits.
+The image is a profiling build of a131490d (QSPI `-O2`, 480 MHz, 48 kHz with
+48-frame blocks, `-DWAVEX_PROFILING_ENABLED=ON -DWAVEX_BUILD_DEBUG=ON`),
+SHA-256 `fd2f944e91c7c0c27d44e0347b60e7f0d9a4bf9083f92839b5e037b4ca6b08ee`.
+
+The workload is the 2026-12-12 one (`bench_stereo_channels.py --stereo 0
+--topology ladder --coarse 7`, eight Mono voices) with the new
+`--clocked-tracks N`: the first N Tracks use the screened mode and the rest
+Held, so all eight voices sound under the cap. Each run lasted about 605 s.
+
+| Run | Callback mean | Callback peak | Callback + context peak | Decision |
+|---|---:|---:|---:|---|
+| Held on 8 Tracks | 146,234 (30.5%) | 232,128 (48.36%) | 230,225 (47.96%) | COMFORTABLE |
+| EII on 2, Held on 6 | 236,820 (49.3%) | 332,266 (69.22%) | 331,361 (69.03%) | STAY |
+| DSS-1 12-bit on 4, Held on 4 | 257,914 (53.7%) | 340,782 (71.00%) | 339,882 (70.81%) | REVIEW: over the gate |
+
+All three runs had zero underruns, drops and missing windows, no inner call
+at or above 70%, and no late or skipped sequencer-context block.
+
+Peak over Held, per lane: **EII 50,069 cycles, DSS-1 27,164.** The
+2026-12-13 estimates (57,600 and 28,800) were close. The budget was not:
+the Held peak has risen from 216,574 to 232,128 since 2026-12-12, leaving
+336,000 − 232,128 = 103,872 cycles, not 119,400. So the budget is now 14
+units of 7,200 cycles (100,800), EII costs 7 and DSS-1 4:
+- two EII (14 units, measured 69.2%) are still admitted;
+- four DSS-1 (16, measured 71.0%) are not; three are (12, about 65.3% by the
+  per-lane cost);
+- one EII and one DSS-1 (11) are admitted; one EII and two DSS-1 (15, about
+  104,400 cycles) are not.
+
+Two EII sit 0.8% under the gate, so any callback growth needs a re-screen.
+Not screened: EII at its two-edge bound, three DSS-1 and the mixed cases
+directly. About 25,000 cycles recovered per block would admit a fourth
+DSS-1; the per-edge profile is the place to look.
+
+Captures: `logs/stereo-0-ladder-20261219-{161101,154900,155948}`
+(`.log`/`.json`; Held, EII, DSS-1); image
+`logs/cap-screen-20261219/cap-profile.bin`.
+
 ## EII and DSS-1 playback screen — 2026-12-12
 
 This screens roadmap Phase 4 "Vintage sampler accuracy" stages 12–13

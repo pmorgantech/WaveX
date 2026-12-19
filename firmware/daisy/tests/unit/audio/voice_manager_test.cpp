@@ -3318,9 +3318,9 @@ TEST(VoiceDss1, ClockRunsFrom64HzTo64kHzInIntegerDivisorSteps) {
 }
 
 TEST(VoiceClockedBudget, CapsEiiAndDss1VoicesAndStealsOnlyWithinThem) {
-    // Budget 8: a mono EII lane costs 4 and a DSS-1 lane 2. Over the budget,
+    // Budget 14: a mono EII lane costs 7 and a DSS-1 lane 4. Over the budget,
     // the oldest variable-clock note goes, never an older note in another mode.
-    static_assert(WAVEX_CLOCKED_VOICE_BUDGET == 8, "test assumes the Daisy budget");
+    static_assert(WAVEX_CLOCKED_VOICE_BUDGET == 14, "test assumes the Daisy budget");
     std::vector<int16_t> pcm(48000, 1000);
     const auto note = [&](uint8_t key, uint8_t playback) {
         auto p = FlatParams(pcm.data(), pcm.size(), key, 100, .5f);
@@ -3351,15 +3351,17 @@ TEST(VoiceClockedBudget, CapsEiiAndDss1VoicesAndStealsOnlyWithinThem) {
     for (uint8_t key = 50; key < 55; ++key)
         dss.Trigger(note(key, Dss1 + key % 5));
     EXPECT_FALSE(playing(dss, 50));
-    for (uint8_t key = 51; key < 55; ++key)
+    EXPECT_FALSE(playing(dss, 51));
+    for (uint8_t key = 52; key < 55; ++key)
         EXPECT_TRUE(playing(dss, key)) << int(key);
     dss.Trigger(note(60, Eii));  // two DSS-1 lanes make room for one EII lane
-    EXPECT_FALSE(playing(dss, 51));
     EXPECT_FALSE(playing(dss, 52));
+    EXPECT_FALSE(playing(dss, 53));
+    EXPECT_TRUE(playing(dss, 54));
     EXPECT_TRUE(playing(dss, 60));
     dss.Trigger(note(61, MirageDoc32));  // unbudgeted modes take free slots
     EXPECT_TRUE(playing(dss, 61));
-    EXPECT_EQ(dss.ActiveVoiceCount(), 4);
+    EXPECT_EQ(dss.ActiveVoiceCount(), 3);
 }
 
 TEST(VoiceDss1, ResolutionTruncatesTheHeldDacLevel) {

@@ -14,8 +14,11 @@ versioning and release process.
 ### Added
 
 - EII and DSS-1 playback share a voice cap sized to the Daisy's callback
-  budget (`WAVEX_CLOCKED_VOICE_BUDGET`): two EII notes, four DSS-1 notes, or
-  one EII and two DSS-1 at once (a stereo note counts twice). A further note
+  budget (`WAVEX_CLOCKED_VOICE_BUDGET`): two EII notes, three DSS-1 notes, or
+  one EII and one DSS-1 at once (a stereo note counts twice). Measured
+  2026-12-19: the worst admitted mix peaks at 69.2% of the block (two EII at
+  +7 semitones beside six Held voices); four DSS-1 reached 71.0%, so the cap
+  admits three. A further note
   steals the oldest EII or DSS-1 note in its steal scope, release tails
   first; notes in other modes are never stolen for it. The Osc page shows
   the limit next to the playback mode. Accurate rendering is kept rather than

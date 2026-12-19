@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "tests/hil"))
 from test_oscillators import _wait_new  # noqa: E402
 from test_pattern_files import _back as pattern_back  # noqa: E402
 from test_pattern_files import _files as pattern_files  # noqa: E402
+from test_pattern_files import _load as pattern_load  # noqa: E402
 from test_project_files import _confirmed as project_confirmed  # noqa: E402
 from test_project_files import _files as project_files  # noqa: E402
 from wavex_target import Daisy, Esp32  # noqa: E402
@@ -90,6 +91,12 @@ def prepare_capture(esp, sample_id, operation):
     esp.wait_state(timeout=60, processbusy=0, processdirty=0, processerror=0)
     esp.home()
     return result
+
+
+def track_mode(args, track):
+    """--playback, or Held (1) past --clocked-tracks."""
+    limit = args.clocked_tracks
+    return args.playback if limit is None or track < limit else 1
 
 
 def playback(daisy, track, mode):
@@ -329,6 +336,12 @@ def main():
     )
     parser.add_argument("--playback", type=int, choices=range(9))
     parser.add_argument(
+        "--clocked-tracks",
+        type=int,
+        help="Apply --playback to the first N Tracks only; the rest use Held "
+        "(1). Screens the worst load the EII/DSS-1 voice cap admits.",
+    )
+    parser.add_argument(
         "--coarse",
         type=int,
         choices=range(-24, 25),
@@ -420,6 +433,8 @@ def main():
     global COARSE
     COARSE = args.coarse
     mode_note = "" if args.playback is None else f"; playback {args.playback}"
+    if args.clocked_tracks is not None:
+        mode_note += f" on {args.clocked_tracks} Tracks, Held on the rest"
     mode_note += f"; coarse {args.coarse:+d}" if args.coarse else ""
     fades = (args.fade_in_ms, args.fade_out_ms)
     if any(value < 0 or value > 65535 for value in fades):
@@ -503,6 +518,7 @@ def main():
         "prepare_capture": args.prepare_capture,
         "render_under_load": args.render_under_load,
         "playback": args.playback,
+        "clocked_tracks": args.clocked_tracks,
         "coarse": args.coarse,
         "record_source": args.record_source,
         "arpeggiator": args.arpeggiator,
@@ -703,7 +719,7 @@ def main():
                 )
             )
             if args.playback is not None:
-                mode = args.playback
+                mode = track_mode(args, track)
                 state = playback(d, track, mode)
                 data["instruments"][-1]["playback"] = [state]
         if args.playback is not None:
@@ -713,7 +729,9 @@ def main():
                 e.track(track)
                 e.open_mode("Voice", "Osc")
                 e.wait_state(oscready=1)
-                oscillator_state = e.wait_state(oscready=1, oscplayback=mode)
+                oscillator_state = e.wait_state(
+                    oscready=1, oscplayback=track_mode(args, track)
+                )
                 data["playback_readback"].append(oscillator_state)
                 e.home()
             e.track(0)
@@ -1024,11 +1042,10 @@ def main():
                     fileready=1,
                     fileerror=0,
                     filename=name.replace(" ", "_"),
-                    sk2="Load",
-                    sk2en=1,
                     timeout=15,
                 )
-                e.softkey("Load")
+                # Load chooses the saved copy from the saved-Pattern list.
+                pattern_load(e, name)
                 e.wait_state(fileconfirm=2)
                 e.softkey("Confirm")
                 e.wait_state(
