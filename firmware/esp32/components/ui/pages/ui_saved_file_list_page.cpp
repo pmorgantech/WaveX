@@ -8,6 +8,7 @@
 
 #include "wxcf/pattern_file.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace wavex_ui {
@@ -101,18 +102,32 @@ class SavedFileListPage : public UIPage {
         len = AppendKvInt(out, cap, len, "listready", ready);
         len = AppendKvInt(out, cap, len, "listfailed", browser_ && browser_->browse_failed);
         len = AppendKvInt(out, cap, len, "listcount", ready ? fileCount() : 0);
+        len = AppendKvInt(out, cap, len, "listwindow", browser_ ? browser_->entries_per_page : 0);
         return AppendKvText(out, cap, len, "listsel", selectedStem(stem) ? stem : "");
     }
-    // SELECT <name> moves the selection to that file (spaces and underscores match).
+    // SELECT <name> moves the selection to that file (spaces and underscores match) when it
+    // is in the loaded window; SEEK <index> selects an entry, fetching its window.
     bool consoleCommand(const char* args, char* reply, size_t cap) override {
-        if (!args || std::strncmp(args, "SELECT ", 7) || !browser_ ||
-            wavex_file_browser_loading(browser_) || browser_->browse_failed)
+        if (!args || !browser_ || wavex_file_browser_loading(browser_) || browser_->browse_failed)
             return false;
-        for (uint32_t i = 0; i < browser_->entry_count; ++i) {
+        if (!std::strncmp(args, "SEEK ", 5)) {
+            const long index = std::strtol(args + 5, nullptr, 10);
+            if (index < 0 || static_cast<uint32_t>(index) >= browser_->entry_count)
+                return false;
+            wavex_file_browser_set_selection(browser_, static_cast<uint32_t>(index));
+            UINavigator::instance().refreshSoftkeys();
+            std::snprintf(reply, cap, "ok");
+            return true;
+        }
+        if (std::strncmp(args, "SELECT ", 7))
+            return false;
+        // Only the current window is resident: entries[] holds one page, not entry_count.
+        const uint32_t first = browser_->current_page * browser_->entries_per_page;
+        for (uint32_t i = first; i < first + browser_->loaded_entries; ++i) {
             char stem[24];
-            const auto& entry = browser_->entries[i];
-            if (!entry.is_directory &&
-                WaveX::Protocol::BrowseStemOf(entry.name, config_.extension, stem, sizeof(stem)) &&
+            const auto* entry = wavex_file_browser_get_entry(browser_, i);
+            if (entry && !entry->is_directory &&
+                WaveX::Protocol::BrowseStemOf(entry->name, config_.extension, stem, sizeof(stem)) &&
                 sameName(stem, args + 7)) {
                 wavex_file_browser_set_selection(browser_, i);
                 UINavigator::instance().refreshSoftkeys();
@@ -133,12 +148,9 @@ class SavedFileListPage : public UIPage {
         }
         return !*a && !*b;
     }
-    uint32_t fileCount() const {
-        uint32_t n = 0;
-        for (uint32_t i = 0; browser_ && i < browser_->entry_count; ++i)
-            n += !browser_->entries[i].is_directory;
-        return n;
-    }
+    // The Projects / Patterns filters list files only (BrowseFilterListsFilesOnly), so the
+    // listing's total is the file count. entries[] holds one window, never index it by total.
+    uint32_t fileCount() const { return browser_ ? browser_->entry_count : 0; }
     bool hasFiles() const {
         return browser_ && fileCount() &&
                std::strcmp(wavex_file_browser_get_current_path(browser_), config_.folder) == 0;

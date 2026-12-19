@@ -423,6 +423,12 @@ versioning and release process.
 
 ### Fixed
 
+- The Load list on Project Files and Pattern Files read past its entries once
+  the folder held more files than one listing window: the browser keeps one
+  window resident, and the page indexed it by the total. It now reads only the
+  loaded window. The page's console gains `SEEK <index>`, so HIL finds a file
+  window by window.
+
 - Daisy keeps UART transmit buffers owned through receive faults and recovers lost
   completions only after the TX DMA stream stops.
 

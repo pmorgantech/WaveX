@@ -13,7 +13,7 @@ import time
 import pytest
 from test_instrument_lfos import _lfo
 from test_sequencer_tracks import _loop
-from wavex_target import reset_sounds
+from wavex_target import TargetError, reset_sounds
 
 
 def _files(esp):
@@ -45,11 +45,23 @@ def _load_pick(esp, name):
     The choice returns to Project Files, which then asks its question.
     """
     esp.softkey("Load")
-    esp.wait_state(listready=1, timeout=15)
-    esp.page("SELECT", name)
+    ready = esp.wait_state(listready=1, timeout=15)
+    # Only one window of the listing is resident: seek window by window.
+    count, window = int(ready["listcount"]), int(ready["listwindow"])
+    for first in range(0, max(count, 1), max(window, 1)):
+        if first:
+            esp.page("SEEK", first)
+            esp.wait_state(listready=1, timeout=15)
+        try:
+            esp.page("SELECT", name)
+            break
+        except TargetError:
+            continue
+    else:
+        raise AssertionError(f"{name!r} not in the {count}-file list")
     esp.wait_state(listsel=name.replace(" ", "_"))
     esp.key("NAV_A_PUSH")
-    esp.wait_state(page="Project_Files", projectready=1, timeout=15)
+    esp.wait_state(tab="Projects", projectready=1, timeout=15)
 
 
 def _confirmed(esp, label, operation, error=0, name=None):

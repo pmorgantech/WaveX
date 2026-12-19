@@ -7,6 +7,7 @@ import pytest
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
+from wavex_target import TargetError
 
 
 def _files(esp):
@@ -34,8 +35,20 @@ def _load(esp, name):
     The choice returns to Pattern Files, which then asks to confirm.
     """
     esp.softkey("Load")
-    esp.wait_state(listready=1, timeout=15)
-    esp.page("SELECT", name)
+    ready = esp.wait_state(listready=1, timeout=15)
+    # Only one window of the listing is resident: seek window by window.
+    count, window = int(ready["listcount"]), int(ready["listwindow"])
+    for first in range(0, max(count, 1), max(window, 1)):
+        if first:
+            esp.page("SEEK", first)
+            esp.wait_state(listready=1, timeout=15)
+        try:
+            esp.page("SELECT", name)
+            break
+        except TargetError:
+            continue
+    else:
+        raise AssertionError(f"{name!r} not in the {count}-file list")
     esp.wait_state(listsel=name.replace(" ", "_"))
     esp.key("NAV_A_PUSH")
     esp.wait_state(page="Pattern_Files", fileready=1)
