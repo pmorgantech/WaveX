@@ -1601,10 +1601,13 @@ read failures at HV-023 before claiming recovery acceptance.
   headroom, not old SRAM percentages.
 - Restore `-Og` SRAM-debug build headroom, then qualify cold boot, debugger
   halt/resume, Voice/Bank/Project persistence and failed SDRAM bring-up
-  (HV-016k). On 2026-12-01 the `-Os` image left about 18 KB above the 16 KiB heap reserve. By 2026-12-12 (develop 6191fd75) that margin was 32 bytes, and 2.S S3's
-  sequencer-context code (about 4.4 KB of AXI `.text` in this layout) puts
-  `make debug-build` 4,448 bytes under the reserve, so it no longer links.
-  The QSPI image is unaffected. Keep debugger timing separate from QSPI capacity/soak evidence.
+  (HV-016k). On 2026-12-21 the `-Os` image links again with about 22 KB above
+  the 16 KiB heap reserve: the Bank session, Project session and sample file
+  job code moved to ITCM in this layout only (57.5 of 64 KB used). On it,
+  `tests/hil/test_sd_alignment.py` fails 3 of 4 by design: the probe buffer is
+  in D2, so the D2-to-AXI bounce takes the transfer before the alignment guard
+  sees it. Run that file on the QSPI image. Keep debugger timing separate from
+  QSPI capacity/soak evidence.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.

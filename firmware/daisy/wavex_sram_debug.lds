@@ -30,6 +30,38 @@ _estack = 0x20020000;
 
 SECTIONS
 {
+    /*
+     * Ahead of .text: the first rule to match an input section claims it, so
+     * .text's generic *(.text*) would otherwise take the objects below.
+     */
+    .itcm_text : ALIGN(4)
+    {
+        /*
+         * Keep code off address 0. libDaisy's QSPIHandle::Impl::Init calls
+         * HAL_QSPI_DeInit before setting the handle's Instance, so
+         * __HAL_QSPI_DISABLE clears bit 0 of the word at address 0. The QSPI
+         * image copies ITCM after DaisySeed::Init and never sees it. Loaded in
+         * place, the first ITCM function's push became an stmdb through r12
+         * and the UART4 IRQ took an imprecise bus fault (2026-12-01).
+         */
+        . += 32;
+        __itcm_text_start__ = .;
+        *(.itcm_text)
+        *(.itcm_text*)
+        *(.wavex_itcm_tail*)
+        /*
+         * Foreground storage code, moved out of the 480 KB SRAM region, which
+         * also holds every other .text and the 16 KiB heap reserve. ITCM loads
+         * in place over SWD, so these run from reset. On 2026-12-21 this
+         * section was 28 KB of 64 KB and SRAM missed the reserve by 4,448 B.
+         */
+        *bank_session.cpp.obj(.text .text.*)
+        *project_session.cpp.obj(.text .text.*)
+        *sample_file_job.cpp.obj(.text .text.*)
+        . = ALIGN(4);
+        __itcm_text_end__ = .;
+    } > ITCMRAM
+
     .isr_vector :
     {
         . = ALIGN(4);
@@ -229,24 +261,6 @@ SECTIONS
         PROVIDE(__dtcmram_bss_end__ = _edtcmram_bss);
     } > DTCMRAM
 
-    .itcm_text : ALIGN(4)
-    {
-        /*
-         * Keep code off address 0. libDaisy's QSPIHandle::Impl::Init calls
-         * HAL_QSPI_DeInit before setting the handle's Instance, so
-         * __HAL_QSPI_DISABLE clears bit 0 of the word at address 0. The QSPI
-         * image copies ITCM after DaisySeed::Init and never sees it. Loaded in
-         * place, the first ITCM function's push became an stmdb through r12
-         * and the UART4 IRQ took an imprecise bus fault (2026-12-01).
-         */
-        . += 32;
-        __itcm_text_start__ = .;
-        *(.itcm_text)
-        *(.itcm_text*)
-        *(.wavex_itcm_tail*)
-        . = ALIGN(4);
-        __itcm_text_end__ = .;
-    } > ITCMRAM
     /*
      * .data and .itcm_text load straight to their run addresses: GDB writes
      * the TCMs over SWD after "reset halt", and nothing resets afterward (a

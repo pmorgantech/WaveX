@@ -426,6 +426,11 @@ versioning and release process.
 
 ### Fixed
 
+- `make daisy-debug` links again. Sequencer work had pushed the SRAM debug
+  image 4,448 bytes past its 16 KiB heap reserve; it now runs the Bank,
+  Project and sample file storage code from ITCM, which that image had
+  mostly free. The normal QSPI image is unchanged.
+
 - PLAY_STOP right after a change on the Notes page's Mode card (or a tempo
   edit on the Sequencer page) no longer sends the previous settings back. The
   global key reuses the settings of the last sequencer page read for 2 s, and
