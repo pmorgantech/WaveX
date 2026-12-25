@@ -4,6 +4,8 @@
 **Consolidates**: the Phase-II material from `archive/daisy_devel.md`, minus its contradictions.
 **Staging**: the analog section ships in two stages selected by build flags (`architecture.md` §5.2/§5.3). This doc's Stage A is buildable today; Stage B is the voice board proper.
 
+**Backend scope** — Stages A and B below describe the Daisy path. After migration to VisionSOM-RT1170, the intended AD1938 replaces both the stereo codec and the PCM1690. Its eight single-ended outputs need different output filters. See [Recording inputs and codec migration](recording-inputs.md).
+
 ## 0. Stage A — Paraphonic Prototype (stereo codec + MCP4728)
 
 Limited-scope analog testing before the voice board exists: all voices sum digitally to the **SAI1 stereo codec output**, which feeds **one shared analog VCF/VCA pair**; a single **MCP4728** provides the CVs.

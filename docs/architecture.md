@@ -1,7 +1,7 @@
 # WaveX System Architecture
 
 **Status**: Canonical architecture document — this file is the single source of truth for system design.
-**Last updated**: 2026-07-02
+**Last updated**: 2026-12-25
 **Supersedes**: `system-architecture.md`, `communication-protocol.md`, `daisy_devel.md` (all moved to `docs/archive/`).
 
 When this document and the code disagree, the code wins for *as-built* sections and this document wins for *target design* sections; each section is labeled. Pin assignments live in exactly one place: `firmware/shared/config/pin_config.h`. Hardware feature flags live in `firmware/shared/config/hardware_config.h`. Do not duplicate pin tables into documentation.
@@ -97,6 +97,13 @@ Older documents (README pin tables, `system-architecture.md`, `daisy_devel.md`) 
 2. **Radio**: ESP32-P4 has **no built-in WiFi/Bluetooth** (the WIFI6 board pairs an ESP32-C6 over SDIO). Older docs saying "WiFi/Bluetooth (disabled)" on the P4 were wrong. Decide whether the C6 is ever used (e.g. Ableton Link, sample transfer) or explicitly out of scope.
 3. **ESP32 flash partition table** (`firmware/esp32/partitions.csv`) only allocates 2 MB of the 16 MB flash and includes a vestigial 640 KB "samples" partition (samples live on the Daisy SD card). Rework: larger app slots + OTA + assets.
 4. **Analog voice count and CV-per-voice** (affects DAC count, TDM slot mapping, panel space): current plan is 8 voices × (cutoff, resonance, VCA, +1 spare). Confirm before PCB.
+
+### 3.4 Recording and backend migration
+
+- **Daisy Seed Rev 7** uses the onboard PCM3060 for stereo recording. The PCM1690 remains the planned eight-voice DAC for the Daisy path.
+- **Intended destination after the backend update** is VisionSOM-RT1170 with one AD1938 for recording and all eight voice outputs. This is a hardware migration target outside the current Daisy bring-up sequence. It does not change the current firmware or phase gates.
+
+See [Recording inputs and codec migration](features/recording-inputs.md) for the shared balanced line inputs, optional microphone path and converter-specific circuits.
 
 ---
 

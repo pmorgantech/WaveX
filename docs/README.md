@@ -10,6 +10,7 @@ Start here. Documents are grouped by whether they describe the system **as it sh
 | [roadmap.md](roadmap.md) | Implementation order (Phases 0–5), library upgrade recommendations (libDaisy, CMSIS-DSP, ESP-IDF) with risk callouts, per-phase test gates |
 | [features/inter-mcu-protocol.md](features/inter-mcu-protocol.md) | As-built SPI wire specification (mirrors `firmware/shared/spi_protocol/protocol.h`) |
 | [features/sequencer.md](features/sequencer.md) | Groovebox sequencer engine design (Phase 2) |
+| [features/recording-inputs.md](features/recording-inputs.md) | Balanced line inputs, optional mic preamps, Daisy PCM3060 and VisionSOM-RT1170 / AD1938 migration |
 | [features/analog-voice-board.md](features/analog-voice-board.md) | PCM1690 TDM-8, per-voice VCF/VCA, CV calibration (Phase 3) |
 | [features/offline-sample-editing.md](features/offline-sample-editing.md) | Offline render-job design for sample editing/mangling DSP (Phase 4) |
 
